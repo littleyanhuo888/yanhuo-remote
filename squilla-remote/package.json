@@ -1,0 +1,13 @@
+{
+	"name": "squilla-remote",
+	"private": true,
+	"description": "手机 → 云端中继 → 电脑:远程驱动 OpenSquilla",
+	"scripts": {
+		"build": "npm --prefix apps/relay run build && npm --prefix apps/web run build",
+		"dev:relay": "npm --prefix apps/relay run dev",
+		"dev:agent": "npm --prefix apps/host-agent run dev",
+		"dev:web": "npm --prefix apps/web run dev",
+		"pack:desktop": "npm --prefix apps/desktop run dist",
+		"pack:apk": "npm --prefix apps/mobile run sync && npm --prefix apps/mobile run apk"
+	}
+}

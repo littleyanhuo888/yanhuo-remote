@@ -1,0 +1,42 @@
+# ===== 本次推送范围外的本地目录 =====
+# 第三方 Paradev 项目副本（自带独立 git 仓库，走 upstream 远程）
+paradev-build/
+paradev-fork/
+# 调研资料
+research/
+
+# ===== 本地数据库与 PostgreSQL 二进制 =====
+tools/pgdata/
+tools/pgsql/
+tools/pgsql.zip
+
+# ===== 用户数据 =====
+yanhuo-chat/data/
+squilla-remote/apps/relay/data-oauth-test/
+*.db
+*.db-shm
+*.db-wal
+
+# ===== 环境变量与密钥 =====
+.env
+.env.*
+!.env.example
+!.env.local.example
+
+# ===== 依赖与构建产物 =====
+node_modules/
+dist/
+build/
+release/
+tmp/
+.tmp-test/
+
+# ===== 日志 =====
+*.log
+
+# ===== yanhuo-remote-v2 原独立仓库 .git 的本地备份 =====
+.git.bak/
+
+# ===== 系统文件 =====
+.DS_Store
+Thumbs.db

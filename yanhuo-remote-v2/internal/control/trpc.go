@@ -1,0 +1,845 @@
+package control
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+type trpcCallResult struct {
+	value any
+	err   error
+}
+
+func (s *Server) handleTRPC(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/api/trpc/")
+	paths := strings.Split(path, ",")
+	sess, user, err := s.session(r)
+	if err != nil {
+		writeTRPCError(w, r, 401, "UNAUTHORIZED", "UNAUTHORIZED", len(paths))
+		return
+	}
+	inputs, err := parseTRPCInputs(r, len(paths))
+	if err != nil {
+		writeTRPCError(w, r, 400, "BAD_REQUEST", "invalid batched tRPC input", len(paths))
+		return
+	}
+	results := make([]trpcCallResult, len(paths))
+	for i, procedure := range paths {
+		value, err := s.dispatchTRPC(r, procedure, inputs[i], sess, user)
+		if err != nil {
+			logRequest("trpc %s failed: %v", procedure, err)
+		} else {
+			logRequest("trpc %s", procedure)
+		}
+		results[i] = trpcCallResult{value: value, err: err}
+	}
+	if wantsTRPCStream(r) {
+		writeTRPCStreamResults(w, results)
+		return
+	}
+	writeTRPCBatchResults(w, r.URL.Query().Get("batch") == "1", results)
+}
+
+func wantsTRPCStream(r *http.Request) bool {
+	accept := r.Header.Get("trpc-accept")
+	if accept == "" {
+		accept = r.Header.Get("accept")
+	}
+	return strings.Contains(accept, "application/jsonl")
+}
+
+func parseTRPCInputs(r *http.Request, count int) ([]json.RawMessage, error) {
+	var raw json.RawMessage
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		value := r.URL.Query().Get("input")
+		if value != "" {
+			raw = json.RawMessage(value)
+		}
+	} else {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		if len(body) > 0 {
+			raw = json.RawMessage(body)
+		}
+	}
+	out := make([]json.RawMessage, count)
+	if len(raw) == 0 {
+		return out, nil
+	}
+	var indexed map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &indexed); err == nil && indexed != nil {
+		allNumeric := len(indexed) > 0
+		for key := range indexed {
+			if _, err := strconv.Atoi(key); err != nil {
+				allNumeric = false
+				break
+			}
+		}
+		if allNumeric {
+			for key, value := range indexed {
+				index, _ := strconv.Atoi(key)
+				if index >= 0 && index < count {
+					out[index] = unwrapSuperJSON(value)
+				}
+			}
+			return out, nil
+		}
+	}
+	if count == 1 {
+		out[0] = unwrapSuperJSON(raw)
+		return out, nil
+	}
+	return nil, fmt.Errorf("batched input missing numeric indexes")
+}
+
+func unwrapSuperJSON(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return raw
+	}
+	if v, ok := obj["json"]; ok {
+		return v
+	}
+	return raw
+}
+
+func inputObject(raw json.RawMessage) map[string]any {
+	if len(raw) == 0 {
+		return map[string]any{}
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return map[string]any{}
+	}
+	return out
+}
+
+type trpcProcedureError struct {
+	code       string
+	message    string
+	httpStatus int
+}
+
+func (e *trpcProcedureError) Error() string { return e.message }
+
+func newTRPCError(code, message string, httpStatus int) error {
+	return &trpcProcedureError{code: code, message: message, httpStatus: httpStatus}
+}
+
+func trpcErrorDetails(err error) (code, message string, httpStatus int) {
+	var procedureError *trpcProcedureError
+	if errors.As(err, &procedureError) {
+		return procedureError.code, procedureError.message, procedureError.httpStatus
+	}
+	return "INTERNAL_SERVER_ERROR", err.Error(), 500
+}
+
+func trpcErrorShape(procedure, code, message string, httpStatus int) map[string]any {
+	jsonRPCCode := -32603
+	switch code {
+	case "BAD_REQUEST":
+		jsonRPCCode = -32600
+	case "UNAUTHORIZED":
+		jsonRPCCode = -32001
+	case "FORBIDDEN":
+		jsonRPCCode = -32003
+	case "NOT_FOUND":
+		jsonRPCCode = -32004
+	}
+	return map[string]any{
+		"message": message,
+		"code":    jsonRPCCode,
+		"data": map[string]any{
+			"code": code, "httpStatus": httpStatus, "path": procedure, "stack": nil,
+		},
+	}
+}
+
+func writeTRPCBatchResults(w http.ResponseWriter, batched bool, results []trpcCallResult) {
+	writeTRPCBatchResultsWithStatus(w, batched, results, 200)
+}
+
+func writeTRPCBatchResultsWithStatus(w http.ResponseWriter, batched bool, results []trpcCallResult, status int) {
+	envelopes := make([]any, len(results))
+	for i, result := range results {
+		envelopes[i] = trpcResultEnvelope(result)
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if batched {
+		_ = json.NewEncoder(w).Encode(envelopes)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(envelopes[0])
+}
+
+func trpcResultEnvelope(result trpcCallResult) map[string]any {
+	if result.err != nil {
+		code, message, status := trpcErrorDetails(result.err)
+		return map[string]any{"error": map[string]any{"json": trpcErrorShape("", code, message, status)}}
+	}
+	return map[string]any{"result": map[string]any{"data": superJSONData(result.value)}}
+}
+
+func writeTRPCStreamResults(w http.ResponseWriter, results []trpcCallResult) {
+	writeTRPCStreamResultsWithStatus(w, results, 200)
+}
+
+func writeTRPCStreamResultsWithStatus(w http.ResponseWriter, results []trpcCallResult, status int) {
+	w.Header().Set("Content-Type", "application/jsonl; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(status)
+	head := make(map[string]any, len(results))
+	for i := range results {
+		outerIndex := i * 3
+		head[strconv.Itoa(i)] = []any{[]any{0}, []any{nil, 0, outerIndex}}
+	}
+	writeTRPCStreamLine(w, head, nil)
+	for i, result := range results {
+		outerIndex := i * 3
+		resultIndex := outerIndex + 1
+		dataIndex := outerIndex + 2
+		if result.err != nil {
+			code, message, status := trpcErrorDetails(result.err)
+			shape := trpcErrorShape("", code, message, status)
+			writeTRPCStreamLine(w, []any{outerIndex, 0, []any{[]any{map[string]any{"error": shape}}}}, nil)
+			continue
+		}
+		writeTRPCStreamLine(w, []any{outerIndex, 0, []any{[]any{map[string]any{"result": 0}}, []any{"result", 0, resultIndex}}}, nil)
+		writeTRPCStreamLine(w, []any{resultIndex, 0, []any{[]any{map[string]any{"data": 0}}, []any{"data", 0, dataIndex}}}, nil)
+		jsonValue, meta := serializeSuperJSON(result.value)
+		prefixed := make(map[string][]string, len(meta))
+		for path, kinds := range meta {
+			prefixed["2.0.0."+path] = kinds
+		}
+		writeTRPCStreamLine(w, []any{dataIndex, 0, []any{[]any{jsonValue}}}, prefixed)
+	}
+}
+
+func writeTRPCStreamLine(w http.ResponseWriter, jsonValue any, meta map[string][]string) {
+	line, err := marshalSuperJSONLine(jsonValue, meta)
+	if err != nil {
+		return
+	}
+	_, _ = w.Write(line)
+	_, _ = w.Write([]byte("\n"))
+}
+
+func writeTRPCError(w http.ResponseWriter, r *http.Request, status int, code, message string, count int) {
+	if count < 1 {
+		count = 1
+	}
+	results := make([]trpcCallResult, count)
+	for i := range results {
+		results[i] = trpcCallResult{err: newTRPCError(code, message, status)}
+	}
+	if wantsTRPCStream(r) {
+		writeTRPCStreamResultsWithStatus(w, results, status)
+		return
+	}
+	writeTRPCBatchResultsWithStatus(w, r.URL.Query().Get("batch") == "1", results, status)
+}
+
+func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.RawMessage, sess *Session, user *User) (any, error) {
+	ctx := r.Context()
+	input := inputObject(inputRaw)
+	_ = input
+	switch procedure {
+	case "organization.list":
+		return s.auth.OrganizationsForUser(ctx, user.ID)
+	case "organization.listMembers":
+		return s.auth.ListOrganizationMembers(ctx, sess.ActiveOrganizationID)
+	case "organization.getActiveFromJwt", "organization.getByIdFromJwt":
+		targetID := sess.ActiveOrganizationID
+		if procedure == "organization.getByIdFromJwt" {
+			if value, ok := input["id"].(string); ok && value != "" {
+				targetID = value
+			}
+		}
+		orgs, err := s.auth.OrganizationsForUser(ctx, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, org := range orgs {
+			if org.ID == targetID {
+				return map[string]any{"id": org.ID, "name": org.Name, "slug": org.Slug, "taskTracker": org.TaskTracker}, nil
+			}
+		}
+		return nil, nil
+	case "userSettings.get":
+		return s.auth.UserSettings(ctx, user.ID)
+	case "userSettings.update":
+		var experimentalChat *bool
+		if value, ok := input["experimentalChat"].(bool); ok {
+			experimentalChat = &value
+		}
+		return s.auth.UpdateUserSettings(ctx, user.ID, experimentalChat)
+	case "automation.latestRuns":
+		return []any{}, nil
+	case "billing.activePlan":
+		return map[string]any{
+			"organizationId":  sess.ActiveOrganizationID,
+			"plan":            "pro",
+			"autumnPlanId":    nil,
+			"planTier":        "pro",
+			"status":          "active",
+			"cancelAt":        nil,
+			"scheduledPlanId": nil,
+			"scheduledAt":     nil,
+			"periodStart":     nil,
+			"periodEnd":       nil,
+			"billingInterval": nil,
+			"lapsed":          false,
+			"paymentState":    map[string]any{"kind": "ok"},
+			"billingProvider": "stripe",
+		}, nil
+	case "user.me":
+		return user, nil
+	case "user.myOrganization", "user.myOrganizations":
+		orgs, err := s.auth.OrganizationsForUser(ctx, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		if procedure == "user.myOrganization" {
+			for _, org := range orgs {
+				if org.ID == sess.ActiveOrganizationID {
+					return map[string]any{"organization": org, "role": "owner"}, nil
+				}
+			}
+			if len(orgs) > 0 {
+				return map[string]any{"organization": orgs[0], "role": "owner"}, nil
+			}
+			return nil, nil
+		}
+		rows := make([]map[string]any, 0, len(orgs))
+		for _, org := range orgs {
+			rows = append(rows, map[string]any{"organization": org, "role": "owner"})
+		}
+		return rows, nil
+	case "host.relayEndpoint":
+		return map[string]any{"url": strings.TrimRight(s.relayURL, "/"), "relayUrl": strings.TrimRight(s.relayURL, "/")}, nil
+	case "host.roster":
+		organizationID := sess.ActiveOrganizationID
+		if value, ok := input["organizationId"].(string); ok && value != "" {
+			organizationID = value
+		}
+		hosts, err := s.auth.ListHostsForUser(ctx, user.ID, organizationID)
+		if err != nil {
+			return nil, err
+		}
+		rows := make([]map[string]any, 0, len(hosts))
+		for _, host := range hosts {
+			rows = append(rows, map[string]any{
+				"machineId":            host.MachineID,
+				"name":                 host.Name,
+				"organizationId":       host.OrganizationID,
+				"version":              host.Version,
+				"platform":             host.Platform,
+				"installSource":        host.InstallSource,
+				"allowCloudWorkspaces": host.AllowCloudWorkspaces,
+			})
+		}
+		return rows, nil
+	case "host.listMembers":
+		return s.auth.ListHostMembers(ctx, sess.ActiveOrganizationID)
+	case "host.ensure":
+		organizationID, err := requiredString(input, "organizationId")
+		if err != nil || !validUUID(organizationID) {
+			return nil, newTRPCError("BAD_REQUEST", "organizationId must be a valid UUID", 400)
+		}
+		machineID, err := requiredString(input, "machineId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		name, err := requiredString(input, "name")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		version, err := optionalString(input, "version", 64)
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		platform, err := optionalString(input, "platform", 32)
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		installSource, err := optionalString(input, "installSource", 32)
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		if installSource != nil {
+			switch *installSource {
+			case "desktop", "cli", "dev", "unknown":
+			default:
+				return nil, newTRPCError("BAD_REQUEST", "installSource is invalid", 400)
+			}
+		}
+		member, err := s.auth.IsOrganizationMember(ctx, user.ID, organizationID)
+		if err != nil {
+			return nil, err
+		}
+		if !member {
+			return nil, newTRPCError("FORBIDDEN", "Not a member of this organization", 403)
+		}
+		host, _, err := s.auth.EnsureHost(ctx, HostRegistration{
+			OrganizationID: organizationID,
+			MachineID:      machineID,
+			Name:           name,
+			Version:        version,
+			Platform:       platform,
+			InstallSource:  installSource,
+		}, user.ID)
+		if errors.Is(err, ErrHostForbidden) {
+			return nil, newTRPCError("FORBIDDEN", "Only a host owner can report its build", 403)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return host, nil
+	case "host.list":
+		organizationID, err := requiredString(input, "organizationId")
+		if err != nil || !validUUID(organizationID) {
+			return nil, newTRPCError("BAD_REQUEST", "organizationId must be a valid UUID", 400)
+		}
+		member, err := s.auth.IsOrganizationMember(ctx, user.ID, organizationID)
+		if err != nil {
+			return nil, err
+		}
+		if !member {
+			return nil, newTRPCError("FORBIDDEN", "Not a member of this organization", 403)
+		}
+		hosts, err := s.auth.ListHostsForUser(ctx, user.ID, organizationID)
+		if err != nil {
+			return nil, err
+		}
+		rows := make([]map[string]any, 0, len(hosts))
+		for _, host := range hosts {
+			rows = append(rows, map[string]any{
+				"id":                   host.MachineID,
+				"name":                 host.Name,
+				"online":               s.IsRelayHostOnline(host.OrganizationID, host.MachineID),
+				"wakeCommand":          host.WakeCommand,
+				"organizationId":       host.OrganizationID,
+				"version":              host.Version,
+				"platform":             host.Platform,
+				"installSource":        host.InstallSource,
+				"allowCloudWorkspaces": host.AllowCloudWorkspaces,
+			})
+		}
+		return rows, nil
+	case "host.checkAccess":
+		hostID, err := requiredString(input, "hostId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		separator := strings.Index(hostID, ":")
+		if separator <= 0 || separator == len(hostID)-1 {
+			return map[string]any{"allowed": false, "paidPlan": false}, nil
+		}
+		organizationID, machineID := hostID[:separator], hostID[separator+1:]
+		member, err := s.auth.IsOrganizationMember(ctx, user.ID, organizationID)
+		if err != nil {
+			return nil, err
+		}
+		if !member {
+			return map[string]any{"allowed": false, "paidPlan": false}, nil
+		}
+		allowed, err := s.auth.UserHasHost(ctx, user.ID, organizationID, machineID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"allowed": allowed, "paidPlan": allowed}, nil
+	case "channel.list":
+		organizationID := sess.ActiveOrganizationID
+		if value, ok := input["organizationId"].(string); ok && value != "" {
+			organizationID = value
+		}
+		if !validUUID(organizationID) {
+			return nil, newTRPCError("BAD_REQUEST", "organizationId must be a valid UUID", 400)
+		}
+		return s.auth.ListChannels(ctx, user.ID, organizationID)
+	case "channel.get":
+		channelID, err := requiredUUID(input, "channelId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		return s.auth.ChannelSummary(ctx, user.ID, channelID)
+	case "channel.members":
+		channelID, err := requiredUUID(input, "channelId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		return s.auth.ListChannelMembers(ctx, user.ID, channelID)
+	case "channel.create":
+		organizationID, err := requiredUUID(input, "organizationId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		name, err := requiredString(input, "name")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		visibility, _ := input["visibility"].(string)
+		description, _ := input["description"].(string)
+		var descriptionPtr *string
+		if description != "" {
+			descriptionPtr = &description
+		}
+		id, err := s.auth.CreateChannel(ctx, user.ID, organizationID, name, descriptionPtr, visibility, stringArrayInput(input, "memberIds"))
+		if err != nil {
+			return nil, err
+		}
+		var channelName string
+		if summary, err := s.auth.ChannelSummary(ctx, user.ID, id); err == nil {
+			channelName, _ = summary["name"].(string)
+			s.publishChannelChanged(ctx, organizationID)
+		}
+		return map[string]any{"id": id, "name": channelName}, nil
+	case "channel.update", "channel.archive", "channel.join", "channel.leave", "channel.markRead", "channel.markUnread", "channel.markAllRead", "channel.setMuted", "channel.setNotify", "channel.setSuppressBroadcasts":
+		channelID, err := requiredUUID(input, "channelId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		switch procedure {
+		case "channel.update":
+			err = s.auth.UpdateChannel(ctx, user.ID, channelID, input)
+		case "channel.archive":
+			err = s.auth.ArchiveChannel(ctx, user.ID, channelID)
+		case "channel.join":
+			err = s.auth.JoinChannel(ctx, user.ID, channelID)
+		case "channel.leave":
+			err = s.auth.LeaveChannel(ctx, user.ID, channelID)
+		case "channel.markRead", "channel.markAllRead":
+			err = s.auth.MarkChannelRead(ctx, user.ID, channelID, inputInt64(input, "seq"))
+		case "channel.markUnread":
+			err = s.auth.MarkChannelUnread(ctx, user.ID, channelID, inputInt64(input, "seq"))
+		case "channel.setMuted", "channel.setNotify", "channel.setSuppressBroadcasts":
+			err = s.auth.UpdateChannelMembershipPrefs(ctx, user.ID, channelID, input)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if ch, chErr := s.auth.channelByID(ctx, channelID); chErr == nil {
+			s.publishChannelChanged(ctx, ch.OrganizationID)
+		}
+		return map[string]any{"id": channelID}, nil
+	case "channel.addMembers":
+		channelID, err := requiredUUID(input, "channelId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		added, err := s.auth.AddChannelMembers(ctx, user.ID, channelID, stringArrayInput(input, "actorIds"))
+		if err == nil {
+			if ch, chErr := s.auth.channelByID(ctx, channelID); chErr == nil {
+				s.publishChannelChanged(ctx, ch.OrganizationID)
+			}
+		}
+		return map[string]any{"added": added}, err
+	case "channel.removeMember":
+		channelID, err := requiredUUID(input, "channelId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		actorID, err := requiredUUID(input, "actorId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		if err := s.auth.RemoveChannelMember(ctx, user.ID, channelID, actorID); err != nil {
+			return nil, err
+		}
+		if ch, chErr := s.auth.channelByID(ctx, channelID); chErr == nil {
+			s.publishChannelChanged(ctx, ch.OrganizationID)
+		}
+		return map[string]any{"actorId": actorID}, nil
+	case "channelMessage.list":
+		channelID, err := requiredUUID(input, "channelId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		return s.auth.ListChannelMessages(ctx, user.ID, channelID, inputInt64(input, "cursor"), int(inputInt64(input, "limit")))
+	case "channelMessage.thread":
+		messageID, err := requiredUUID(input, "messageId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		return s.auth.ListThreadMessages(ctx, user.ID, messageID)
+	case "channelMessage.send":
+		channelID, err := requiredUUID(input, "channelId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		body, err := requiredString(input, "body")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		clientID, _ := input["clientId"].(string)
+		var broadcast *string
+		if value, ok := input["broadcast"].(string); ok {
+			broadcast = &value
+		}
+		message, err := s.auth.SendChannelMessage(ctx, user.ID, channelID, body, optionalUUID(input, "threadRootId"), clientID, stringArrayInput(input, "mentionedIds"), broadcast)
+		if err != nil {
+			return nil, err
+		}
+		s.publishChannelMessage(ctx, channelID, message)
+		if rootID := optionalUUID(input, "threadRootId"); rootID != nil {
+			if root, rootErr := s.auth.messageByID(ctx, *rootID); rootErr == nil {
+				if rows, wireErr := s.auth.wireMessages(ctx, []*channelMessageRow{root}); wireErr == nil && len(rows) > 0 {
+					s.publishChannelMessage(ctx, channelID, rows[0])
+				}
+			}
+		}
+		s.triggerBotsForChannelMessage(user.ID, channelID, stringArrayInput(input, "mentionedIds"), message)
+		return message, nil
+	case "channelMessage.edit":
+		messageID, err := requiredUUID(input, "messageId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		body, err := requiredString(input, "body")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		var broadcast *string
+		if value, ok := input["broadcast"].(string); ok {
+			broadcast = &value
+		}
+		message, err := s.auth.EditChannelMessage(ctx, user.ID, messageID, body, stringArrayInput(input, "mentionedIds"), broadcast)
+		if err != nil {
+			return nil, err
+		}
+		if row, rowErr := s.auth.messageByID(ctx, messageID); rowErr == nil {
+			s.publishChannelMessage(ctx, row.ChannelID, message)
+		}
+		return message, nil
+	case "channelMessage.delete":
+		messageID, err := requiredUUID(input, "messageId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		deleted, parent, err := s.auth.DeleteChannelMessage(ctx, user.ID, messageID)
+		if err != nil {
+			return nil, err
+		}
+		items, err := s.auth.wireMessages(ctx, []*channelMessageRow{deleted})
+		if err != nil {
+			return nil, err
+		}
+		s.publishChannelMessage(ctx, deleted.ChannelID, items[0])
+		if parent != nil {
+			if parentItems, wireErr := s.auth.wireMessages(ctx, []*channelMessageRow{parent}); wireErr == nil && len(parentItems) > 0 {
+				s.publishChannelMessage(ctx, deleted.ChannelID, parentItems[0])
+			}
+		}
+		if ch, chErr := s.auth.channelByID(ctx, deleted.ChannelID); chErr == nil {
+			s.publishChannelChanged(ctx, ch.OrganizationID)
+		}
+		return items[0], nil
+	case "channelMessage.react":
+		messageID, err := requiredUUID(input, "messageId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		emoji, err := requiredString(input, "emoji")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		reacted, _ := input["reacted"].(bool)
+		if err := s.auth.ReactChannelMessage(ctx, user.ID, messageID, emoji, reacted); err != nil {
+			return nil, err
+		}
+		row, rowErr := s.auth.messageByID(ctx, messageID)
+		if rowErr == nil {
+			if rows, wireErr := s.auth.wireMessages(ctx, []*channelMessageRow{row}); wireErr == nil && len(rows) > 0 {
+				s.publishChannelMessage(ctx, row.ChannelID, rows[0])
+			}
+		}
+		return map[string]any{"id": messageID}, nil
+	case "channelThread.list":
+		return []any{}, nil
+	case "channelThread.markRead", "channelThread.markUnread", "channelThread.follow":
+		return map[string]any{"ok": true}, nil
+	case "channelTask.list":
+		return []any{}, nil
+	case "channelNotificationPrefs.get":
+		return map[string]any{"notify": "all", "showPreview": true, "keywords": []any{}, "pausedUntil": nil, "scheduleEnabled": false, "scheduleDays": []any{0, 1, 2, 3, 4, 5, 6}, "scheduleStartMinute": 480, "scheduleEndMinute": 1320, "timeZone": nil, "dockBounce": "off"}, nil
+	case "channelNotificationPrefs.update":
+		return map[string]any{"notify": "all", "showPreview": true, "keywords": []any{}, "pausedUntil": nil, "scheduleEnabled": false, "scheduleDays": []any{0, 1, 2, 3, 4, 5, 6}, "scheduleStartMinute": 480, "scheduleEndMinute": 1320, "timeZone": nil, "dockBounce": "off"}, nil
+	case "agent.list":
+		organizationID := sess.ActiveOrganizationID
+		if value, ok := input["organizationId"].(string); ok && value != "" {
+			organizationID = value
+		}
+		return s.auth.ListAgents(ctx, user.ID, organizationID)
+	case "agent.get":
+		agentID, err := agentIDInput(input)
+		if err != nil {
+			return nil, err
+		}
+		return s.agentGetAPI(ctx, user.ID, agentID)
+	case "agent.activity":
+		agentID, err := agentIDInput(input)
+		if err != nil {
+			return nil, err
+		}
+		cursor, _ := input["cursor"].(string)
+		return s.agentActivityAPI(ctx, user.ID, agentID, cursor)
+	case "agent.create":
+		organizationID, err := requiredUUID(input, "organizationId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		agent, err := s.auth.CreateAgent(ctx, user.ID, organizationID, input)
+		if err == nil {
+			s.publishAgentsChanged(ctx, organizationID, agent["id"].(string))
+		}
+		return agent, err
+	case "agent.update":
+		agentID, err := agentIDInput(input)
+		if err != nil {
+			return nil, err
+		}
+		agent, err := s.auth.UpdateAgent(ctx, user.ID, agentID, input)
+		if err == nil {
+			s.publishAgentsChanged(ctx, agent["organizationId"].(string), agentID)
+		}
+		return agent, err
+	case "agent.pause":
+		agentID, err := agentIDInput(input)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.auth.setAgentPaused(ctx, user.ID, agentID, true); err != nil {
+			return nil, err
+		}
+		if agent, e := s.auth.GetAgent(ctx, user.ID, agentID); e == nil {
+			s.publishAgentsChanged(ctx, agent["organizationId"].(string), agentID)
+		}
+		return map[string]any{"paused": true}, nil
+	case "agent.resume":
+		agentID, err := agentIDInput(input)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.auth.setAgentPaused(ctx, user.ID, agentID, false); err != nil {
+			return nil, err
+		}
+		if agent, e := s.auth.GetAgent(ctx, user.ID, agentID); e == nil {
+			s.publishAgentsChanged(ctx, agent["organizationId"].(string), agentID)
+		}
+		return map[string]any{"paused": false}, nil
+	case "agent.archive":
+		agentID, err := agentIDInput(input)
+		if err != nil {
+			return nil, err
+		}
+		result, err := s.archiveAgentAPI(ctx, user.ID, agentID)
+		if err == nil {
+			if agent, e := s.auth.GetAgent(ctx, user.ID, agentID); e == nil {
+				s.publishAgentsChanged(ctx, agent["organizationId"].(string), agentID)
+			}
+		}
+		return result, err
+	case "agent.openDirectMessage":
+		agentID, err := agentIDInput(input)
+		if err != nil {
+			return nil, err
+		}
+		return s.auth.ensureDirectMessage(ctx, user.ID, agentID)
+	case "agent.interruptTurn":
+		agentID, _ := input["agentId"].(string)
+		sessionID, _ := input["sessionId"].(string)
+		turnID, _ := input["turnId"].(string)
+		return s.interruptAgentTurnAPI(ctx, user.ID, agentID, sessionID, turnID)
+	case "agent.listSessions":
+		organizationID := sess.ActiveOrganizationID
+		if value, ok := input["organizationId"].(string); ok && value != "" {
+			organizationID = value
+		}
+		return s.auth.listAgentSessions(ctx, user.ID, organizationID)
+	case "agent.promptSession":
+		sessionID, err := requiredUUID(input, "sessionId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		promptID, _ := input["promptId"].(string)
+		text, err := requiredString(input, "text")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		return s.promptAgentSession(ctx, user.ID, sessionID, promptID, text)
+	case "agent.sessionStream":
+		return map[string]any{"events": []any{}, "nextCursor": nil}, nil
+	case "agentRoutine.list":
+		agentID, err := agentIDInput(input)
+		if err != nil {
+			return nil, err
+		}
+		return s.agentRoutinesAPI(ctx, user.ID, agentID)
+	case "githubUser.get":
+		return s.githubUserGet(ctx, sess)
+	case "githubUser.connect":
+		return s.githubUserConnect(sess), nil
+	case "githubUser.disconnect":
+		return s.githubUserDisconnect(ctx, sess)
+	case "integration.github.getInstallation":
+		return s.githubInstallation(ctx, sess)
+	case "integration.github.listInstallations":
+		return s.githubInstallations(ctx, sess)
+	case "integration.github.listRepositories":
+		return s.githubRepositories(ctx, sess)
+	case "integration.github.triggerSync":
+		return s.triggerGithubSync(ctx, sess)
+	case "integration.github.disconnect":
+		if _, err := s.githubUserDisconnect(ctx, sess); err != nil {
+			return nil, err
+		}
+		return map[string]any{"success": true}, nil
+	case "integration.github.listPullRequests", "integration.github.listOrganizationPullRequests":
+		return []any{}, nil
+	case "integration.linear.getConnection", "integration.sentry.getConnection", "integration.notion.getConnection", "integration.microsoftTeams.getConnection", "integration.google.getConnection":
+		return nil, nil
+	case "cloudWorkspace.repositories":
+		return []any{}, nil
+	case "v2Workspace.trackCreated":
+		organizationID, err := requiredUUID(input, "organizationId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		member, err := s.auth.IsOrganizationMember(ctx, user.ID, organizationID)
+		if err != nil {
+			return nil, err
+		}
+		if !member {
+			return nil, newTRPCError("FORBIDDEN", "Not a member of this organization", 403)
+		}
+		return map[string]any{"ok": true}, nil
+	case "voice.transcribe":
+		return nil, newTRPCError("PRECONDITION_FAILED", "Dictation is not configured on this server.", 412)
+	case "chat.list", "chatHistory.list", "task.list", "page.list":
+		return []any{}, nil
+	case "cloud.getUsage", "billing.getSubscription", "billing.getUsage":
+		return nil, nil
+	case "plugins.list", "plugins.installed":
+		return []any{}, nil
+	case "environment.list":
+		return []any{}, nil
+	case "integration.list":
+		return []any{}, nil
+	default:
+		if strings.HasPrefix(procedure, "channelMessage.") && strings.HasSuffix(procedure, "thread") {
+			return map[string]any{"items": []any{}, "nextCursor": nil}, nil
+		}
+		return nil, fmt.Errorf("procedure %s is not implemented in local control plane", procedure)
+	}
+}

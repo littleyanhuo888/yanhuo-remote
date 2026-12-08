@@ -1,0 +1,12 @@
+/bin/
+/dist/
+/web/node_modules/
+/web/dist/
+*.log
+*.db
+*.db-shm
+*.db-wal
+.env
+.tmp-test/
+
+/build/

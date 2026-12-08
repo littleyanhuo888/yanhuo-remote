@@ -1,0 +1,7 @@
+{
+  "name": "yanhuo-remote-v2-desktop",
+  "productName": "YanhuoRemote",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.js"
+}

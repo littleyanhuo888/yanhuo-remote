@@ -1,0 +1,25 @@
+[Unit]
+Description=SquillaRemote relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# node22 需要 --experimental-sqlite;node24+ 可去掉该参数
+ExecStart=/usr/bin/node --experimental-sqlite /opt/squilla-remote/relay/index.js
+WorkingDirectory=/opt/squilla-remote
+Environment=SQ_DATA_DIR=/opt/squilla-remote/data
+Environment=SQ_STATIC_DIR=/opt/squilla-remote/web-dist
+Environment=SQ_BIND=127.0.0.1
+Environment=PORT=8787
+Restart=always
+RestartSec=3
+User=root
+# 基本加固
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/squilla-remote/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

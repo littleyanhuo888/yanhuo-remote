@@ -1,0 +1,232 @@
+/* ═══════════════════════════════════════════════════════════════════════
+ * M1 手机端设计令牌 — 以 design/mobile-h5-demo.html 的 paradev dark-only
+ * 令牌为基线(活规格 §"设计令牌"),全部组件 CSS 只允许引用这里的变量。
+ * ═══════════════════════════════════════════════════════════════════════ */
+:root {
+  color-scheme: dark;
+  --bg: #171717;
+  --bg-deep: #0f0f0f;
+  --card: #1c1c1c;
+  --elev: #262626;
+  --secondary: #2f2f2f;
+  --border: rgba(255, 255, 255, 0.1);
+  --hairline: rgba(255, 255, 255, 0.06);
+  --fg: #fafafa;
+  --muted: #a3a3a3;
+  --faint: #737373;
+  --destructive: #ef4444;
+  --amber: #eab308;
+  --working: #f59e0a;
+  --failed: #f04545;
+  --idle: #22c55e;
+  --violet: #a78bfa;
+  --blue: #60a5fa;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Courier New', monospace;
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+}
+
+/* ═══════ 全局基线 ═══════ */
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg-deep);
+}
+
+body {
+  min-height: 100dvh;
+  color: var(--fg);
+  font-family: var(--font);
+  line-height: 1.45;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  touch-action: manipulation;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+code,
+pre,
+.mono {
+  font-family: var(--mono);
+}
+
+/* ═══════ 全局品质:焦点可见 / 细滚动条(镜像 demo 全局品质节) ═══════ */
+:focus-visible {
+  outline: 2px solid rgba(250, 250, 250, 0.4);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2f2f2f transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2f2f2f;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3a3a3a;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ═══════ 命中区补偿:视觉小于 44px 的控件用透明 ::after 扩张热区 ═══════
+ * 用法:给按钮加 class="hit"。注意 ::after 已被占用的元素不要用。 */
+.hit {
+  position: relative;
+}
+
+.hit::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+/* ═══════ 应用骨架:单栏移动优先(镜像 demo #phone,去外框) ═══════ */
+#root {
+  height: 100dvh;
+  background: var(--bg);
+}
+
+.app-frame {
+  position: relative;
+  width: 100%;
+  max-width: 430px;
+  margin: 0 auto;
+  height: 100dvh;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+@media (min-width: 560px) and (min-height: 720px) {
+  body {
+    padding: 24px 0;
+  }
+
+  .app-frame {
+    height: min(880px, calc(100dvh - 48px));
+    border-radius: 34px;
+    border: 1px solid #2f2f2f;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  }
+}
+
+/* 视图容器:滚动、contain、防穿透(镜像 demo .view) */
+.view {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: none;
+  flex-direction: column;
+}
+
+.view.active {
+  display: flex;
+}
+
+.view-scroll {
+  padding: 6px 12px 24px;
+}
+
+.view-head {
+  padding: 10px 16px 6px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* 视图切换动画:前进/返回 180ms(镜像 05 号补丁 E6) */
+.view.view-anim {
+  transition: opacity 180ms ease-out, transform 180ms ease-out;
+}
+
+.view.view-enter-fwd {
+  opacity: 0;
+  transform: translateX(24px);
+}
+
+.view.view-enter-back {
+  opacity: 0;
+  transform: translateX(-24px);
+}
+
+/* 通用卡片/横幅/空态(镜像 demo .banner/.empty-state) */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.banner b {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.empty-state {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  background: var(--card);
+}
+
+.empty-state .big {
+  font-size: 13px;
+  font-family: var(--mono);
+  margin-bottom: 8px;
+  color: var(--faint);
+}
+
+/* 动效降级(镜像 06 号补丁:reduced-motion 通杀) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

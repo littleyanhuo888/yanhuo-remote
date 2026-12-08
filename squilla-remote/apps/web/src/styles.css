@@ -1,0 +1,1411 @@
+/* SquillaRemote PWA —— Paradev 桌面端 "ember" 深色主题移植
+   Token 来源:research/Paradev/apps/desktop/src/renderer/globals.css
+   组件形态来源:Paradev packages/ui(ai-elements/message、ui/button、ui/badge、
+   ui/card、ChatHistorySidebar)与 apps/desktop StatusIndicator */
+
+/* ── Design tokens(照抄 Paradev) ─────────────────────────── */
+:root {
+	/* 色板 —— Paradev ember 深色主题 */
+	--background: #151110;
+	--foreground: #eae8e6;
+	--card: #201e1c;
+	--card-foreground: #eae8e6;
+	--popover: #201e1c;
+	--popover-foreground: #eae8e6;
+	--primary: #eae8e6;
+	--primary-foreground: #151110;
+	--secondary: #2a2827;
+	--secondary-foreground: #eae8e6;
+	--muted: #2a2827;
+	--muted-foreground: #a8a5a3;
+	--accent: #2a2827;
+	--accent-foreground: #eae8e6;
+	--tertiary: #1a1716;
+	--tertiary-active: #252220;
+	--destructive: #cc4444;
+	--destructive-foreground: #ffcccc;
+	--warning: #e5c07b;
+	--warning-foreground: #000000;
+	--success: #5fb37f;
+	--border: #2a2827;
+	--input: #2a2827;
+	--ring: #3a3837;
+	--link: oklch(0.754 0.139 232.661 / 90%);
+	--link-hover: oklch(0.828 0.101 230.318);
+	--sidebar: #1a1716;
+	--sidebar-foreground: #eae8e6;
+	--sidebar-primary: #e07850;
+	--sidebar-primary-foreground: #151110;
+	--sidebar-accent: #252220;
+	--sidebar-accent-foreground: #eae8e6;
+	--sidebar-border: #2a2827;
+	--sidebar-ring: #3a3837;
+	--highlight: #e07850;
+	--highlight-foreground: #151110;
+	/* 侧栏行填充:前景低透明度罩色,随主题联动(Paradev 同款) */
+	--fill-hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+	--fill-selected: color-mix(in oklab, var(--foreground) 10%, transparent);
+	/* 外壳:标题栏 / 抽屉边框,前景与背景的混合(Paradev 同款) */
+	--shell-frame: color-mix(in oklab, var(--foreground) 15%, var(--background));
+	--shell-sidebar: color-mix(in oklab, var(--foreground) 5%, var(--background));
+
+	/* agent / 主机状态点(Paradev StatusIndicator 的 tailwind 色值) */
+	--status-working: #f59e0b; /* amber-500 · agent working */
+	--status-waiting: #eab308; /* yellow-500 · needs input */
+	--status-waiting-ping: #facc15; /* yellow-400 ping */
+	--status-failed: #ef4444; /* red-500 */
+	--status-failed-ping: #f87171; /* red-400 ping */
+	--status-ready: #22c55e; /* green-500 · ready for review */
+
+	/* 圆角 —— Paradev:--radius 0.625rem,sm/md/lg/xl 派生 */
+	--radius: 0.625rem;
+	--radius-sm: calc(var(--radius) - 4px);
+	--radius-md: calc(var(--radius) - 2px);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
+
+	/* 字体栈 —— Tailwind v4 默认(Penadev 全站使用)+ 中文回退 */
+	--font-sans:
+		ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif,
+		"Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji",
+		"PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei";
+	--font-mono:
+		ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+		"Liberation Mono", "Courier New", monospace;
+
+	--topbar-h: 44px;
+	--sidebar-w: 264px;
+	--ring-3: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+/* ── 基础 ─────────────────────────────────────────────────── */
+* {
+	box-sizing: border-box;
+	border-color: var(--border);
+}
+html,
+body,
+#root {
+	height: 100%;
+	margin: 0;
+	overflow-x: hidden;
+	overscroll-behavior: none;
+}
+body {
+	background: var(--background);
+	color: var(--foreground);
+	font-family: var(--font-sans);
+	font-size: 14px;
+	line-height: 1.5;
+	-webkit-font-smoothing: antialiased;
+	overflow: hidden;
+	user-select: none;
+	-webkit-tap-highlight-color: transparent;
+}
+button,
+[role="button"] {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: none;
+	cursor: pointer;
+	padding: 0;
+}
+input,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+code,
+kbd,
+.mono {
+	font-family: var(--font-mono);
+}
+code {
+	user-select: text;
+	cursor: text;
+}
+a {
+	color: var(--link);
+	text-decoration: none;
+}
+a:hover {
+	color: var(--link-hover);
+}
+:focus-visible {
+	outline: none;
+}
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
+/* ── 滚动条(Paradev globals 同款) ───────────────────────── */
+* {
+	scrollbar-width: thin;
+	scrollbar-color: rgb(63 63 70 / 0.5) transparent;
+}
+*::-webkit-scrollbar {
+	width: 12px;
+	height: 12px;
+}
+*::-webkit-scrollbar-track {
+	background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+	background-color: rgb(63 63 70 / 0.5);
+	border-radius: 6px;
+	border: 3px solid transparent;
+	background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+	background-color: rgb(82 82 91 / 0.7);
+}
+*::-webkit-scrollbar-thumb:active {
+	background-color: rgb(113 113 122 / 0.8);
+}
+*::-webkit-scrollbar-corner {
+	background: transparent;
+}
+
+/* ── 动画(Paradev packages/ui motion.css 同款) ───────────── */
+@keyframes ping {
+	75%,
+	100% {
+		transform: scale(2.2);
+		opacity: 0;
+	}
+}
+@keyframes thinking-pulse {
+	0%,
+	100% {
+		opacity: 0.35;
+	}
+	50% {
+		opacity: 0.9;
+	}
+}
+@keyframes block-fade {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes shimmer-sweep {
+	from {
+		background-position: 100% 0;
+	}
+	to {
+		background-position: -100% 0;
+	}
+}
+@keyframes braille-spin {
+	to {
+		transform: translateY(-100%);
+	}
+}
+@keyframes fade-up {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+}
+
+/* ── 按钮(Paradev ui/button 变体) ───────────────────────── */
+.btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	white-space: nowrap;
+	border-radius: var(--radius-md);
+	font-size: 14px;
+	font-weight: 500;
+	transition:
+		color 0.15s,
+		background-color 0.15s,
+		border-color 0.15s,
+		opacity 0.15s,
+		box-shadow 0.15s;
+	flex-shrink: 0;
+}
+.btn:focus-visible {
+	border-color: var(--ring);
+	box-shadow: var(--ring-3);
+}
+.btn:disabled {
+	pointer-events: none;
+	opacity: 0.5;
+}
+.btn svg {
+	flex-shrink: 0;
+}
+.btn-md {
+	height: 36px;
+	padding: 0 16px;
+}
+.btn-sm {
+	height: 32px;
+	padding: 0 12px;
+	font-size: 13px;
+	gap: 6px;
+}
+.btn-icon {
+	height: 36px;
+	width: 36px;
+}
+.btn-icon-sm {
+	height: 32px;
+	width: 32px;
+}
+.btn-icon-xs {
+	height: 28px;
+	width: 28px;
+}
+.btn-primary {
+	background: var(--primary);
+	color: var(--primary-foreground);
+}
+.btn-primary:hover:not(:disabled) {
+	background: color-mix(in oklab, var(--primary) 90%, transparent);
+}
+.btn-secondary {
+	background: var(--secondary);
+	color: var(--secondary-foreground);
+}
+.btn-secondary:hover:not(:disabled) {
+	background: color-mix(in oklab, var(--secondary) 80%, transparent);
+}
+.btn-outline {
+	border: 1px solid var(--border);
+	background: color-mix(in oklab, var(--input) 30%, transparent);
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+}
+.btn-outline:hover:not(:disabled) {
+	background: color-mix(in oklab, var(--input) 50%, transparent);
+}
+.btn-ghost {
+	color: var(--muted-foreground);
+}
+.btn-ghost:hover:not(:disabled) {
+	background: var(--fill-hover);
+	color: var(--foreground);
+}
+.btn-destructive {
+	border: 1px solid color-mix(in oklab, var(--destructive) 45%, transparent);
+	color: var(--destructive);
+}
+.btn-destructive:hover:not(:disabled) {
+	background: color-mix(in oklab, var(--destructive) 12%, transparent);
+}
+
+/* ── 输入框(Paradev ui/input) ───────────────────────────── */
+.input {
+	width: 100%;
+	min-width: 0;
+	height: 36px;
+	border: 1px solid var(--input);
+	border-radius: var(--radius-md);
+	background: color-mix(in oklab, var(--input) 30%, transparent);
+	padding: 0 12px;
+	font-size: 14px;
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+	transition:
+		border-color 0.15s,
+		box-shadow 0.15s,
+		background-color 0.15s;
+	outline: none;
+}
+.input::placeholder {
+	color: var(--muted-foreground);
+}
+.input:focus-visible {
+	border-color: var(--ring);
+	box-shadow: var(--ring-3);
+}
+
+/* ── 徽章(Paradev ui/badge) ─────────────────────────────── */
+.badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	white-space: nowrap;
+	flex-shrink: 0;
+	border-radius: 999px;
+	border: 1px solid transparent;
+	padding: 1px 8px;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 18px;
+	overflow: hidden;
+}
+.badge-secondary {
+	background: var(--secondary);
+	color: var(--secondary-foreground);
+}
+.badge-outline {
+	border-color: var(--border);
+	color: var(--muted-foreground);
+}
+.badge-success {
+	border-color: color-mix(in oklab, var(--success) 40%, transparent);
+	background: color-mix(in oklab, var(--success) 10%, transparent);
+	color: var(--success);
+}
+.badge-warning {
+	border-color: color-mix(in oklab, var(--warning) 50%, transparent);
+	background: color-mix(in oklab, var(--warning) 10%, transparent);
+	color: var(--warning);
+}
+.badge-working {
+	border-color: color-mix(in oklab, var(--status-working) 45%, transparent);
+	background: color-mix(in oklab, var(--status-working) 12%, transparent);
+	color: var(--status-working);
+}
+.badge-destructive {
+	border-color: color-mix(in oklab, var(--destructive) 45%, transparent);
+	background: color-mix(in oklab, var(--destructive) 12%, transparent);
+	color: var(--destructive);
+}
+
+/* ── 卡片(Paradev ui/card) ──────────────────────────────── */
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	background: var(--card);
+	color: var(--card-foreground);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-xl);
+	padding: 20px;
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
+.card-title {
+	font-weight: 600;
+	line-height: 1.25;
+	font-size: 15px;
+}
+.card-desc {
+	color: var(--muted-foreground);
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+/* ── kbd(Paradev ui/kbd) ────────────────────────────────── */
+kbd {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	height: 20px;
+	min-width: 20px;
+	padding: 0 4px;
+	border-radius: var(--radius-sm);
+	background: var(--muted);
+	color: var(--muted-foreground);
+	font-family: var(--font-sans);
+	font-size: 12px;
+	font-weight: 500;
+	user-select: none;
+}
+
+/* ── 状态点(Paradev StatusIndicator:ping 外圈 + 实心点) ── */
+.status-dot {
+	position: relative;
+	display: inline-flex;
+	width: 6px;
+	height: 6px;
+	flex-shrink: 0;
+}
+.status-dot .ping {
+	position: absolute;
+	inset: 0;
+	border-radius: 999px;
+	opacity: 0.75;
+	animation: ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+.status-dot .dot {
+	position: relative;
+	display: inline-flex;
+	width: 100%;
+	height: 100%;
+	border-radius: 999px;
+	background: currentColor;
+}
+
+/* ── 流式指示:盲文 spinner(Paradev braille-spin)+ shimmer 文本 ── */
+.braille {
+	position: relative;
+	display: inline-block;
+	clip-path: inset(0);
+	font-family: var(--font-mono);
+	font-size: 13px;
+	line-height: 1;
+}
+.braille::after {
+	content: "⠋";
+	visibility: hidden;
+}
+.braille::before {
+	content: "⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏";
+	position: absolute;
+	inset: 0 0 auto 0;
+	width: min-content;
+	margin-inline: auto;
+	animation: braille-spin 0.8s steps(10, end) infinite;
+}
+.shimmer {
+	--shimmer-duration: 2s;
+	position: relative;
+	color: transparent;
+	background: linear-gradient(
+		90deg,
+		color-mix(in oklab, var(--foreground) 40%, transparent) 40%,
+		var(--foreground) 50%,
+		color-mix(in oklab, var(--foreground) 40%, transparent) 60%
+	);
+	background-size: 200% 100%;
+	-webkit-background-clip: text;
+	background-clip: text;
+	animation: shimmer-sweep var(--shimmer-duration) linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+	.shimmer,
+	.braille::before {
+		animation-duration: 0s;
+	}
+	.braille::before {
+		content: "⠋";
+	}
+	.status-dot .ping {
+		animation: none;
+		transform: none;
+	}
+	.login-aura,
+	.login-card {
+		animation: none;
+	}
+}
+
+/* ── 登录页 ───────────────────────────────────────────────── */
+.login-bg {
+	position: relative;
+	height: 100%;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	overflow: hidden;
+	background:
+		radial-gradient(
+			85% 60% at 50% -18%,
+			color-mix(in oklab, var(--highlight) 7%, transparent),
+			transparent 72%
+		),
+		var(--background);
+}
+
+/* 两团光晕:只做极缓慢的明暗呼吸,位置固定 —— 不做位移,
+   避免在手机上看起来"左右晃动"。 */
+.login-aura {
+	position: absolute;
+	border-radius: 50%;
+	filter: blur(90px);
+	pointer-events: none;
+	will-change: opacity;
+}
+.login-aura-ember {
+	width: 520px;
+	height: 520px;
+	top: -190px;
+	left: 50%;
+	margin-left: -260px;
+	background: radial-gradient(
+		circle,
+		color-mix(in oklab, var(--highlight) 34%, transparent),
+		transparent 66%
+	);
+	animation: aura-breathe 26s ease-in-out infinite alternate;
+}
+.login-aura-cyan {
+	width: 440px;
+	height: 440px;
+	bottom: -210px;
+	left: 50%;
+	margin-left: -220px;
+	background: radial-gradient(circle, rgb(34 211 238 / 0.14), transparent 66%);
+	animation: aura-breathe 32s ease-in-out infinite alternate-reverse;
+}
+@keyframes aura-breathe {
+	from {
+		opacity: 0.55;
+	}
+	to {
+		opacity: 0.9;
+	}
+}
+
+/* 极细噪点,消除大面积渐变的塑料感 */
+.login-noise {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	opacity: 0.035;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+}
+
+.login-card {
+	position: relative;
+	z-index: 1;
+	width: min(400px, 100%);
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	text-align: center;
+	background: color-mix(in oklab, var(--card) 84%, transparent);
+	backdrop-filter: blur(22px) saturate(1.15);
+	-webkit-backdrop-filter: blur(22px) saturate(1.15);
+	border: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent);
+	border-radius: 20px;
+	padding: 40px 32px 26px;
+	box-shadow:
+		0 24px 70px rgb(0 0 0 / 0.5),
+		inset 0 1px 0 rgb(255 255 255 / 0.05);
+	animation: card-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes card-rise {
+	from {
+		opacity: 0;
+		transform: translateY(14px) scale(0.985);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+.login-brand {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+	margin-bottom: 10px;
+}
+.login-logo {
+	width: 84px;
+	height: 84px;
+	border-radius: 22px;
+	margin: 0 auto;
+	box-shadow:
+		0 0 0 1px rgb(255 255 255 / 0.06),
+		0 12px 36px rgb(0 0 0 / 0.5),
+		0 0 46px color-mix(in oklab, var(--highlight) 20%, transparent);
+}
+.login-card h1 {
+	margin: 16px 0 0;
+	font-size: 22px;
+	font-weight: 600;
+	letter-spacing: 0.3px;
+}
+.login-sub {
+	margin: 2px 0 0;
+	color: var(--muted-foreground);
+	font-size: 13px;
+}
+
+/* 主按钮:烟火社区登录,ember 渐变 + 悬浮发光 */
+.login-oauth {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	width: 100%;
+	height: 48px;
+	margin-top: 8px;
+	border-radius: 12px;
+	background: linear-gradient(135deg, #e07850, #c25a35);
+	color: #17110e;
+	font-weight: 600;
+	font-size: 14.5px;
+	letter-spacing: 0.2px;
+	box-shadow:
+		0 10px 28px color-mix(in oklab, var(--highlight) 30%, transparent),
+		inset 0 1px 0 rgb(255 255 255 / 0.22);
+	transition:
+		transform 0.15s ease,
+		box-shadow 0.15s ease,
+		filter 0.15s ease;
+}
+.login-oauth:hover:not(:disabled) {
+	transform: translateY(-1px);
+	filter: brightness(1.06);
+	box-shadow:
+		0 14px 36px color-mix(in oklab, var(--highlight) 36%, transparent),
+		inset 0 1px 0 rgb(255 255 255 / 0.22);
+}
+.login-oauth:active:not(:disabled) {
+	transform: translateY(0);
+}
+.login-oauth:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+
+.login-divider {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	color: var(--muted-foreground);
+	font-size: 11.5px;
+	margin: 2px 0;
+}
+.login-divider::before,
+.login-divider::after {
+	content: "";
+	height: 1px;
+	flex: 1;
+	background: var(--border);
+}
+
+.login-link-btn {
+	color: var(--muted-foreground);
+	font-size: 13px;
+	padding: 10px;
+	border-radius: 8px;
+	transition:
+		color 0.15s,
+		background 0.15s;
+}
+.login-link-btn:hover {
+	color: var(--foreground);
+	background: var(--fill-hover);
+}
+
+.login-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	text-align: left;
+	animation: block-fade 240ms ease-out both;
+}
+.login-label {
+	display: block;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--muted-foreground);
+	margin-bottom: 6px;
+}
+.login-error {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	border: 1px solid color-mix(in oklab, var(--destructive) 45%, transparent);
+	background: color-mix(in oklab, var(--destructive) 12%, transparent);
+	color: var(--destructive);
+	border-radius: var(--radius-md);
+	padding: 8px 12px;
+	font-size: 13px;
+	line-height: 1.45;
+	text-align: left;
+}
+.login-foot {
+	color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+	font-size: 11.5px;
+	line-height: 1.5;
+	margin: 4px 0 0;
+}
+
+/* OAuth 回调落地时的过渡页 */
+.login-boot {
+	align-items: center;
+}
+.login-boot-label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--muted-foreground);
+	font-size: 13.5px;
+	padding-bottom: 6px;
+}
+
+@media (max-width: 420px) {
+	.login-card {
+		padding: 34px 22px 22px;
+		border-radius: 18px;
+	}
+	.login-logo {
+		width: 72px;
+		height: 72px;
+	}
+}
+
+/* ── 应用骨架 ─────────────────────────────────────────────── */
+.app {
+	height: 100dvh;
+	display: grid;
+	grid-template-rows: var(--topbar-h) 1fr;
+}
+.topbar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 10px;
+	background: var(--shell-frame);
+	border-bottom: 1px solid var(--border);
+	z-index: 10;
+}
+.top-logo {
+	width: 22px;
+	height: 22px;
+	border-radius: var(--radius-sm);
+	flex-shrink: 0;
+}
+.top-title {
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: 0.2px;
+	color: var(--foreground);
+	margin-right: auto;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.body {
+	display: grid;
+	grid-template-columns: var(--sidebar-w) 1fr;
+	min-height: 0;
+}
+
+/* ── 顶部主机状态胶囊 ─────────────────────────────────────── */
+.host-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	height: 26px;
+	padding: 0 11px;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	background: color-mix(in oklab, var(--foreground) 4%, transparent);
+	font-size: 12px;
+	color: var(--muted-foreground);
+	max-width: 46vw;
+}
+.host-pill .host-name {
+	color: var(--foreground);
+	font-weight: 500;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.host-pill .host-status {
+	white-space: nowrap;
+}
+.host-pill.is-online .host-status {
+	color: var(--success);
+}
+.host-pill.is-busy .host-status {
+	color: var(--status-working);
+}
+.host-pill.is-offline .host-status {
+	color: var(--destructive);
+}
+
+/* ── 侧栏(Paradev DashboardSidebar 形态) ────────────────── */
+.sidebar {
+	background: var(--sidebar);
+	border-right: 1px solid var(--sidebar-border);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 10px 8px 8px;
+	min-height: 0;
+}
+.sidebar-section-label {
+	display: flex;
+	align-items: center;
+	height: 26px;
+	padding: 0 8px;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.4px;
+	color: color-mix(in oklab, var(--muted-foreground) 75%, transparent);
+}
+.new-session-btn {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 32px;
+	padding: 0 10px;
+	border-radius: var(--radius-md);
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--foreground);
+	background: var(--tertiary);
+	border: 1px solid var(--sidebar-border);
+	transition:
+		background-color 0.15s,
+		border-color 0.15s;
+}
+.new-session-btn:hover:not(:disabled) {
+	background: var(--tertiary-active);
+}
+.new-session-btn:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+.new-session-btn .kbd-hint {
+	margin-left: auto;
+}
+.sessions {
+	flex: 1;
+	overflow-y: auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	margin: 0 -2px;
+	padding: 0 2px;
+}
+.session-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 30px;
+	padding: 0 8px;
+	border-radius: var(--radius-md);
+	font-size: 13px;
+	color: var(--muted-foreground);
+	transition:
+		background-color 0.12s,
+		color 0.12s;
+	text-align: left;
+	width: 100%;
+	overflow: hidden;
+}
+.session-row:hover {
+	background: var(--fill-hover);
+	color: var(--foreground);
+}
+.session-row.active {
+	background: var(--fill-selected);
+	color: var(--foreground);
+}
+.session-row .session-title {
+	flex: 1;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.session-row .row-dot {
+	animation: thinking-pulse 1.8s ease-in-out infinite;
+}
+.sessions-empty {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	align-items: center;
+	text-align: center;
+	color: var(--muted-foreground);
+	font-size: 12px;
+	line-height: 1.6;
+	padding: 26px 12px;
+}
+.sessions-empty .empty-icon {
+	display: grid;
+	place-items: center;
+	width: 34px;
+	height: 34px;
+	border-radius: var(--radius-md);
+	background: var(--tertiary);
+	color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+	margin-bottom: 3px;
+}
+.sessions-empty span {
+	font-size: 11px;
+	color: color-mix(in oklab, var(--muted-foreground) 80%, transparent);
+}
+.side-nav {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	border-top: 1px solid var(--sidebar-border);
+	padding-top: 7px;
+	/* iOS PWA 安全区 */
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.side-nav .session-row {
+	height: 32px;
+}
+
+/* ── 主区 ─────────────────────────────────────────────────── */
+.main {
+	min-height: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	background:
+		radial-gradient(
+			50% 24% at 50% 0%,
+			color-mix(in oklab, var(--highlight) 3%, transparent),
+			transparent 70%
+		),
+		var(--background);
+}
+.pane {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+}
+.chat-view {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+.view {
+	width: 100%;
+	max-width: 760px;
+	margin: 0 auto;
+	padding: 32px 24px 24px;
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+	animation: block-fade 320ms ease-out both;
+}
+.chat-view .view {
+	padding: 24px 24px 12px;
+	gap: 24px;
+}
+.view-header {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.view-header h2 {
+	margin: 0;
+	font-size: 18px;
+	font-weight: 600;
+	letter-spacing: 0.1px;
+}
+.view-header p {
+	margin: 0;
+	color: var(--muted-foreground);
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+/* ── 欢迎页 ───────────────────────────────────────────────── */
+.welcome {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	text-align: center;
+	gap: 6px;
+	padding: 26px 0 6px;
+}
+.welcome-icon {
+	width: 72px;
+	height: 72px;
+	border-radius: var(--radius-xl);
+	box-shadow: 0 0 0 1px var(--border), 0 8px 24px rgb(0 0 0 / 0.35);
+}
+.welcome h2 {
+	margin: 8px 0 0;
+	font-size: 18px;
+	font-weight: 600;
+}
+.welcome p {
+	margin: 0;
+	max-width: 400px;
+	color: var(--muted-foreground);
+	font-size: 13px;
+	line-height: 1.6;
+}
+.welcome .m1-tag {
+	margin-top: 10px;
+}
+
+/* ── 消息气泡(Paradev ai-elements/message 形态,为 M1 预置) ── */
+.chat-stream {
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+}
+.msg {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	animation: block-fade 320ms ease-out both;
+}
+.msg.user {
+	align-items: flex-end;
+}
+.msg-bubble {
+	max-width: 85%;
+	background: var(--secondary);
+	color: var(--secondary-foreground);
+	border-radius: var(--radius-lg);
+	padding: 12px 16px;
+	font-size: 14px;
+	line-height: 1.625;
+	white-space: pre-wrap;
+	overflow-wrap: break-word;
+	user-select: text;
+	text-align: left;
+}
+.msg-assistant {
+	width: 100%;
+	font-size: 14px;
+	line-height: 1.7;
+	user-select: text;
+}
+.msg-meta {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--muted-foreground);
+	font-size: 12px;
+}
+.msg-meta .msg-time {
+	font-family: var(--font-mono);
+	font-size: 11px;
+}
+.stream-header {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--tertiary);
+	width: fit-content;
+	max-width: 100%;
+}
+.stream-header .shimmer {
+	font-size: 12px;
+	font-weight: 500;
+}
+
+/* ── 输入区(Paradev PromptInput 形态,为 M1 预置) ────────── */
+.composer-wrap {
+	padding: 0 24px calc(16px + env(safe-area-inset-bottom, 0px));
+	max-width: 760px;
+	margin: 0 auto;
+	width: 100%;
+}
+.composer {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+	background: var(--card);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-xl);
+	padding: 8px 8px 8px 14px;
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+	transition:
+		border-color 0.15s,
+		box-shadow 0.15s;
+}
+.composer:focus-within {
+	border-color: var(--ring);
+	box-shadow: var(--ring-3);
+}
+.composer textarea {
+	flex: 1;
+	min-height: 24px;
+	max-height: 40vh;
+	background: transparent;
+	border: none;
+	outline: none;
+	resize: none;
+	overflow-y: auto;
+	font-size: 14px;
+	line-height: 24px;
+	padding: 4px 0;
+}
+.composer textarea::placeholder {
+	color: var(--muted-foreground);
+	opacity: 0.6;
+}
+.composer textarea:disabled {
+	cursor: default;
+}
+.composer-send {
+	height: 32px;
+	width: 32px;
+	border-radius: var(--radius-md);
+	background: var(--primary);
+	color: var(--primary-foreground);
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+	transition:
+		opacity 0.15s,
+		background-color 0.15s;
+}
+.composer-send:hover:not(:disabled) {
+	background: color-mix(in oklab, var(--primary) 90%, transparent);
+}
+.composer-send:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.composer-hint {
+	margin-top: 8px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: color-mix(in oklab, var(--muted-foreground) 80%, transparent);
+	font-size: 11px;
+	justify-content: center;
+}
+
+/* ── 主机卡片 / agent 徽章 ───────────────────────────────── */
+.host-card {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+.host-card-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.host-card-head b {
+	font-size: 14px;
+	font-weight: 600;
+}
+.host-card-head .host-status-text {
+	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--muted-foreground);
+	font-size: 12px;
+}
+.agent-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.agent-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	border: 1px solid var(--border);
+	background: var(--tertiary);
+	color: var(--secondary-foreground);
+	border-radius: 999px;
+	padding: 3px 10px;
+	font-size: 12px;
+	line-height: 18px;
+}
+.agent-badge .agent-name {
+	font-weight: 500;
+}
+.agent-badge .agent-state {
+	color: var(--muted-foreground);
+}
+.agent-badge.is-working .agent-state {
+	color: var(--status-working);
+}
+.agent-badge.is-ready .agent-state {
+	color: var(--success);
+}
+.host-card-meta {
+	color: var(--muted-foreground);
+	font-size: 12px;
+	line-height: 1.55;
+}
+.host-card-meta code {
+	font-size: 11px;
+	color: color-mix(in oklab, var(--muted-foreground) 90%, var(--foreground));
+}
+
+/* ── 成本页占位 ───────────────────────────────────────────── */
+.stat-grid {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 12px;
+}
+.stat-card {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	background: var(--card);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	padding: 16px;
+}
+.stat-label {
+	font-size: 12px;
+	color: var(--muted-foreground);
+}
+.stat-value {
+	font-size: 22px;
+	font-weight: 600;
+	letter-spacing: 0.2px;
+	font-variant-numeric: tabular-nums;
+}
+.stat-hint {
+	font-size: 11px;
+	color: color-mix(in oklab, var(--muted-foreground) 75%, transparent);
+}
+.cost-bars {
+	display: flex;
+	align-items: flex-end;
+	gap: 4px;
+	height: 88px;
+}
+.cost-bars .bar {
+	flex: 1;
+	border-radius: 3px 3px 0 0;
+	background: color-mix(in oklab, var(--highlight) 55%, var(--secondary));
+	min-height: 4px;
+}
+.cost-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.cost-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--tertiary);
+}
+.cost-row .cost-agent {
+	flex: 1;
+	font-size: 13px;
+	font-weight: 500;
+}
+.cost-row .cost-val {
+	font-family: var(--font-mono);
+	font-size: 12px;
+	color: var(--muted-foreground);
+}
+
+/* ── 设置页 ───────────────────────────────────────────────── */
+.settings-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.settings-row {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	padding: 12px 14px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--tertiary);
+}
+.settings-row .row-label {
+	font-size: 13px;
+	font-weight: 500;
+	flex-shrink: 0;
+}
+.settings-row .row-desc {
+	font-size: 11px;
+	color: var(--muted-foreground);
+	margin-top: 2px;
+	line-height: 1.5;
+}
+.settings-row code {
+	margin-left: auto;
+	font-size: 12px;
+	color: var(--foreground);
+	word-break: break-all;
+	text-align: right;
+	user-select: text;
+	max-width: 55%;
+}
+.settings-danger {
+	margin-top: 4px;
+}
+
+/* ── 抽屉与窄屏 ───────────────────────────────────────────── */
+.backdrop {
+	display: none;
+}
+.nav-toggle {
+	display: none;
+}
+@media (max-width: 768px) {
+	.nav-toggle {
+		display: inline-flex;
+	}
+	.body {
+		grid-template-columns: 1fr;
+	}
+	.sidebar {
+		position: fixed;
+		top: var(--topbar-h);
+		bottom: 0;
+		left: 0;
+		width: min(288px, 84vw);
+		z-index: 40;
+		background: var(--shell-sidebar);
+		backdrop-filter: blur(12px);
+		transform: translateX(-100%);
+		transition: transform 0.2s ease;
+		box-shadow: 12px 0 32px rgb(0 0 0 / 0.35);
+	}
+	.sidebar.open {
+		transform: none;
+	}
+	.backdrop {
+		display: block;
+		position: fixed;
+		inset: var(--topbar-h) 0 0 0;
+		background: rgb(0 0 0 / 0.45);
+		z-index: 30;
+		animation: block-fade 200ms ease-out both;
+	}
+	.view {
+		padding: 24px 16px 16px;
+	}
+	.composer-wrap {
+		padding-left: 16px;
+		padding-right: 16px;
+	}
+	.stat-grid {
+		grid-template-columns: 1fr;
+	}
+}
+@media (max-width: 420px) {
+	.host-pill .host-name {
+		display: none;
+	}
+	.top-title {
+		max-width: 34vw;
+	}
+}
+
+/* 手机端:关闭毛玻璃与光晕动画 —— backdrop-filter 与模糊层在移动
+   WebView 里会随合成层重绘产生抖动/左右漂移感。 */
+@media (max-width: 768px) {
+	.login-aura {
+		animation: none;
+		opacity: 0.7;
+	}
+	.login-card {
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		background: var(--card);
+	}
+	.login-noise {
+		display: none;
+	}
+}

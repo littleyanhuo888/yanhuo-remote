@@ -1,0 +1,18 @@
+[Unit]
+Description=YanhuoRemote relayd
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/yanhuo-remote
+ExecStart=/opt/yanhuo-remote/relayd --addr :4735 --state /opt/yanhuo-remote/data/relay-state.json --web /opt/yanhuo-remote/web
+Restart=always
+RestartSec=2
+User=yanhuo
+Group=yanhuo
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

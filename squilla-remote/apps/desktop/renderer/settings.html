@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'" />
+		<title>设置 - SquillaRemote</title>
+		<style>
+			:root {
+				--bg: #0b0d10;
+				--panel: #11151b;
+				--panel-2: #161b23;
+				--border: #1f242c;
+				--text: #e6edf3;
+				--muted: #8b949e;
+				--accent: #2dd4bf;
+				--accent-2: #22d3ee;
+				--danger: #f85149;
+				--radius: 10px;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				min-height: 100vh;
+				display: flex;
+				align-items: flex-start;
+				justify-content: center;
+				padding: 24px;
+				background: var(--bg);
+				color: var(--text);
+				font: 14px/1.7 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
+				-webkit-user-select: none;
+				user-select: none;
+			}
+			.card {
+				width: min(460px, 100%);
+				background: var(--panel);
+				border: 1px solid var(--border);
+				border-radius: var(--radius);
+				padding: 20px;
+			}
+			h1 {
+				margin: 0 0 4px;
+				font-size: 16px;
+			}
+			p.sub {
+				margin: 0 0 16px;
+				color: var(--muted);
+				font-size: 12px;
+			}
+			label {
+				display: block;
+				margin: 12px 0 6px;
+				font-size: 13px;
+				color: var(--muted);
+			}
+			input {
+				width: 100%;
+				padding: 9px 12px;
+				background: var(--bg);
+				border: 1px solid var(--border);
+				border-radius: var(--radius);
+				color: var(--text);
+				font: inherit;
+				outline: none;
+				-webkit-user-select: text;
+				user-select: text;
+			}
+			input:focus {
+				border-color: var(--accent);
+			}
+			.hint {
+				margin: 6px 0 0;
+				font-size: 12px;
+				color: var(--muted);
+			}
+			.error {
+				display: none;
+				margin: 10px 0 0;
+				padding: 8px 12px;
+				border-radius: var(--radius);
+				background: rgba(248, 81, 73, 0.12);
+				border: 1px solid rgba(248, 81, 73, 0.4);
+				color: var(--danger);
+				font-size: 12px;
+			}
+			.notice {
+				display: none;
+				margin: 14px 0 0;
+				padding: 8px 12px;
+				border-radius: var(--radius);
+				background: rgba(34, 211, 238, 0.1);
+				border: 1px solid rgba(34, 211, 238, 0.35);
+				color: var(--accent-2);
+				font-size: 12px;
+			}
+			.saved {
+				display: none;
+				margin: 14px 0 0;
+				padding: 10px 12px;
+				border-radius: var(--radius);
+				background: rgba(45, 212, 191, 0.1);
+				border: 1px solid rgba(45, 212, 191, 0.4);
+				color: var(--accent);
+				font-size: 12px;
+			}
+			.row {
+				display: flex;
+				gap: 10px;
+				margin-top: 16px;
+			}
+			button {
+				flex: 1;
+				padding: 9px 14px;
+				border: none;
+				border-radius: var(--radius);
+				font: inherit;
+				font-weight: 600;
+				cursor: pointer;
+			}
+			button.primary {
+				background: linear-gradient(135deg, var(--accent), var(--accent-2));
+				color: #04241f;
+			}
+			button.ghost {
+				flex: 0 0 auto;
+				background: var(--panel-2);
+				border: 1px solid var(--border);
+				color: var(--muted);
+			}
+			button.ghost:hover {
+				color: var(--text);
+			}
+			footer {
+				margin-top: 18px;
+				padding-top: 12px;
+				border-top: 1px solid var(--border);
+				font-size: 11px;
+				color: var(--muted);
+				word-break: break-all;
+			}
+			footer a {
+				color: var(--accent);
+				cursor: pointer;
+				text-decoration: none;
+			}
+		</style>
+	</head>
+	<body>
+		<div class="card">
+			<h1>中继服务器</h1>
+			<p class="sub">桌面端所有 API / WebSocket 流量经本机反代转发到该地址,修改后重启生效。</p>
+
+			<label for="relay">中继地址</label>
+			<input id="relay" type="text" spellcheck="false" placeholder="http://45.32.49.78" />
+			<p class="hint">以 http:// 或 https:// 开头,默认 http://45.32.49.78</p>
+
+			<div id="error" class="error"></div>
+			<div id="envNotice" class="notice"></div>
+			<div id="savedBox" class="saved"></div>
+
+			<div class="row">
+				<button id="save" class="primary" type="button">保存</button>
+				<button id="relaunch" class="ghost" type="button" style="display: none">立即重启</button>
+			</div>
+
+			<footer>
+				配置文件:<span id="configPath"></span><br />
+				<a id="reveal">打开所在文件夹</a> · SquillaRemote <span id="version"></span>
+			</footer>
+		</div>
+
+		<script>
+			"use strict";
+			const $ = (id) => document.getElementById(id);
+			const api = window.squillaDesktop;
+
+			async function init() {
+				const config = await api.getConfig();
+				$("relay").value = config.relayUrl || "";
+				$("configPath").textContent = config.configFile || "";
+				$("version").textContent = config.version || "";
+				if (config.envOverridden) {
+					const env = $("envNotice");
+					env.textContent =
+						"注意:当前由环境变量 SQ_RELAY_URL 强制指定中继地址,保存的配置在清除该环境变量前不会生效。";
+					env.style.display = "block";
+				}
+			}
+
+			function showError(msg) {
+				const el = $("error");
+				el.textContent = msg;
+				el.style.display = "block";
+			}
+			function clearMsg() {
+				$("error").style.display = "none";
+				$("envNotice").style.display = "none";
+				$("savedBox").style.display = "none";
+				$("relaunch").style.display = "none";
+			}
+
+			$("save").addEventListener("click", async () => {
+				clearMsg();
+				const value = $("relay").value.trim();
+				if (!/^https?:\/\/.+/i.test(value)) {
+					showError("中继地址必须以 http:// 或 https:// 开头");
+					return;
+				}
+				try {
+					await api.saveConfig(value);
+					const box = $("savedBox");
+					box.textContent = "已保存。重启应用后生效。";
+					box.style.display = "block";
+					$("relaunch").style.display = "";
+				} catch (err) {
+					showError(`保存失败:${err.message || String(err)}`);
+				}
+			});
+
+			$("relaunch").addEventListener("click", () => api.relaunch());
+			$("reveal").addEventListener("click", () => api.revealConfig());
+
+			init().catch((err) => showError(`加载配置失败:${err.message || String(err)}`));
+		</script>
+	</body>
+</html>

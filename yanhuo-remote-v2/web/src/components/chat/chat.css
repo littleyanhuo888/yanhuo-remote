@@ -1,0 +1,493 @@
+/* ═══════════════════════════════════════════════════════════════════════
+ * 聊天流样式 — 基线:design/mobile-h5-demo.html 聊天流段(L159-350)
+ * + 补丁 01(markdown-lite / 2px 光标 / 粘底 80px / 36px 回底钮 / 载入更早胶囊)
+ * + 补丁 02(工具卡 0fr→1fr 160ms / diff 着色 / 40 行截断 / 计划卡折叠)。
+ * 颜色全部引用 styles/tokens.css 的 var(--*);唯一字面色:#7ab8ff(diff @@ 行,任务指定)。
+ * 动画只用 transform/opacity;grid-template-rows 过渡均为 160ms 小范围展开。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 滚动容器 ── */
+.chat-stream {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-inner {
+  flex: 0 0 auto;
+  padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  contain: layout paint;
+}
+
+/* ── 「载入更早消息」胶囊(流顶部,居中,--elev 底) ── */
+.chat-earlier {
+  flex: 0 0 auto;
+  align-self: center;
+  border-radius: 999px;
+  background: var(--elev);
+  padding: 7px 16px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.chat-earlier:active { opacity: 0.7; }
+.chat-earlier:disabled { color: var(--faint); opacity: 0.7; }
+
+/* ── Working… 呼吸行(turn 活跃且尾部无流式光标时) ── */
+.chat-working {
+  flex: 0 0 auto;
+  padding: 2px 2px 0;
+  font-size: 17px;
+  color: var(--muted);
+}
+.chat-working-text { animation: chat-breathe 1.6s ease-in-out infinite; }
+
+/* ── 粘底「回到最新」悬浮钮:sticky 于滚动视口底缘,36px 圆形 ──
+ * 负 margin 抵消自身高度,不产生额外滚动空间;显隐走 opacity/visibility。 */
+.chat-jump {
+  position: sticky;
+  bottom: 14px;
+  flex: 0 0 auto;
+  align-self: center;
+  width: 36px;
+  height: 36px;
+  margin-top: -36px;
+  border-radius: 999px;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 6;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 140ms ease, visibility 140ms ease;
+}
+.chat-jump.chat-show {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  animation: chat-jump-in 140ms ease-out;
+}
+.chat-jump:active { background: var(--elev); }
+
+@keyframes chat-jump-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 呼吸(Working… / 思考省略号共用;reduced-motion 下静态) */
+@keyframes chat-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* ── 审批条目:renderApproval 槽位 / 无渲染器时的占位卡 ── */
+.chat-approval-slot { width: 100%; }
+.chat-ap-fallback {
+  width: 100%;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--amber);
+  border-radius: 12px;
+  padding: 12px;
+}
+.chat-ap-title { font-size: 14px; font-weight: 500; line-height: 1.35; color: var(--fg); }
+.chat-ap-wait { margin-top: 4px; font-size: 12px; color: var(--muted); }
+
+/* ── 消息气泡 ── */
+.msg-row { display: flex; flex-direction: column; }
+.msg-user { align-items: flex-end; }
+.msg-agent { align-items: stretch; }
+.msg-bubble {
+  max-width: 82%;
+  border-radius: 22px;
+  padding: 10px 16px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.msg-user .msg-bubble { background: var(--secondary); }
+.msg-agent .msg-bubble {
+  max-width: 100%;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 10px 14px;
+}
+
+/* agent 气泡同时是 markdown-lite 容器 */
+.msg-md {
+  font-size: 14.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── 流式光标:2px var(--fg) 竖块,0.9s 闪烁 ── */
+.msg-md.msg-streaming::after,
+.th-body.th-streaming::after {
+  content: '';
+  display: inline-block;
+  width: 2px;
+  height: 0.95em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  background: var(--fg);
+  animation: chat-blink 0.9s steps(1) infinite;
+}
+@keyframes chat-blink {
+  50% { opacity: 0; }
+}
+
+/* ── markdown-lite 元素 ── */
+.chat-md-ic {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--bg-deep);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+.chat-md-code { position: relative; margin: 8px 0; max-width: 100%; }
+.chat-md-code pre {
+  margin: 0;
+  background: var(--bg-deep);
+  border-radius: 8px;
+  padding: 10px 56px 10px 12px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--fg);
+  white-space: pre;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+}
+.chat-md-copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  border-radius: 0 8px 0 8px;
+}
+.chat-md-copy:active { background: var(--secondary); color: var(--fg); }
+.chat-md-copy.copied { color: var(--idle); }
+.chat-md-ul { margin: 6px 0; padding-left: 20px; }
+.chat-md-ol { margin: 6px 0; padding-left: 24px; }
+.chat-md-ul li,
+.chat-md-ol li { margin: 3px 0; }
+.chat-md-h1 { font-size: 16px; font-weight: 600; margin: 8px 0 2px; }
+.chat-md-h2 { font-size: 15px; font-weight: 600; margin: 8px 0 2px; }
+a.chat-md-link {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+/* ── 思考卡:左侧 2px var(--violet) 竖条 ── */
+.th-card {
+  border-left: 2px solid var(--violet);
+  padding-left: 10px;
+}
+.th-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 2px;
+  color: var(--muted);
+  text-align: left;
+}
+.th-toggle:active { opacity: 0.7; }
+.th-label {
+  flex: 1 1 auto;
+  font-size: 13px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.th-dots { animation: chat-breathe 2s ease-in-out infinite; }
+.th-chev { flex: 0 0 auto; color: var(--faint); transition: transform 160ms ease-out; }
+.th-card.th-open .th-chev { transform: rotate(180deg); }
+.th-body {
+  margin: 0 0 6px 2px;
+  padding-left: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ── 工具卡 ── */
+.tool-row {
+  width: 100%;
+  text-align: left;
+  border-radius: 8px;
+}
+.tool-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 4px;
+  border-radius: 8px;
+}
+.tool-head:active { background: var(--elev); }
+.tool-head:disabled { cursor: default; }
+.tool-st { flex: 0 0 auto; }
+.tool-st-done { color: var(--idle); }
+.tool-st-fail { color: var(--failed); }
+.tool-st-off { color: var(--faint); }
+.tool-st-run { color: var(--working); animation: tool-spin 0.9s linear infinite; }
+@keyframes tool-spin { to { transform: rotate(360deg); } }
+.tool-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-chev { flex: 0 0 auto; color: var(--faint); transition: transform 160ms ease-out; }
+.tool-row.tool-open .tool-chev { transform: rotate(90deg); }
+
+/* 展开/收起:grid-template-rows 0fr→1fr(160ms ease-out),内容 min-height:0 溢出 hidden */
+.tool-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin: 0 0 0 8px;
+  transition: grid-template-rows 160ms ease-out;
+}
+.tool-row.tool-open .tool-body { grid-template-rows: 1fr; }
+.tool-clip { overflow: hidden; min-height: 0; }
+.tool-pad {
+  margin: 2px 0 4px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tool-io-wrap { min-width: 0; }
+.tool-cap { font-family: var(--mono); font-size: 11px; color: var(--muted); margin: 0 0 3px; }
+.tool-io {
+  margin: 0;
+  background: var(--bg-deep);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+
+/* 行首特征着色:行号前缀灰、+ 绿、- 红、@@ 蓝、$ 命令行加粗 */
+.tool-lnum { color: var(--faint); }
+.tool-ln-add { color: var(--idle); }
+.tool-ln-del { color: var(--destructive); }
+.tool-ln-hunk { color: #7ab8ff; }
+.tool-ln-cmd { color: var(--fg); font-weight: 600; }
+
+/* 超 40 行的「+N 行已折叠 · 点击展开全部」amber 胶囊(单向展开) */
+.tool-more {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 0;
+  border-radius: 999px;
+  background: var(--secondary);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--amber);
+  text-align: center;
+}
+.tool-more:active { opacity: 0.7; }
+
+/* ── 计划卡 ── */
+.plan-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0 12px 10px;
+}
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+}
+.plan-head:active { opacity: 0.7; }
+.plan-ico { flex: 0 0 auto; color: var(--muted); }
+.plan-label { flex: 0 0 auto; font-size: 13px; font-weight: 600; color: var(--fg); }
+.plan-count {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.plan-chev { flex: 0 0 auto; color: var(--faint); transition: transform 160ms ease-out; }
+.plan-card.plan-collapsed .plan-chev { transform: rotate(-90deg); }
+.plan-steps-wrap {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 160ms ease-out;
+}
+.plan-card.plan-collapsed .plan-steps-wrap { grid-template-rows: 0fr; }
+.plan-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow: hidden;
+  min-height: 0;
+  padding: 2px 0 4px;
+}
+.plan-step {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.plan-mark {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+.plan-step.plan-pending .plan-mark { color: var(--faint); }
+.plan-step.plan-in-progress .plan-mark { color: var(--working); }
+.plan-step.plan-completed .plan-mark { color: var(--idle); }
+.plan-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.plan-step.plan-completed .plan-text {
+  color: var(--faint);
+  text-decoration: line-through;
+  text-decoration-color: var(--faint);
+}
+
+/* ── 通知卡:左侧 3px 色条 + 三色图标 + 13px 文本 ── */
+.notice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-left: 3px solid var(--faint);
+  border-radius: 0 8px 8px 0;
+}
+.notice-card.notice-info { border-left-color: var(--idle); }
+.notice-card.notice-warning { border-left-color: var(--amber); }
+.notice-card.notice-error { border-left-color: var(--failed); }
+.notice-ico { flex: 0 0 auto; margin-top: 2px; }
+.notice-card.notice-info .notice-ico { color: var(--idle); }
+.notice-card.notice-warning .notice-ico { color: var(--amber); }
+.notice-card.notice-error .notice-ico { color: var(--failed); }
+.notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── 未识别更新卡 ── */
+.unk-card {
+  width: 100%;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0 12px;
+}
+.unk-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.unk-head:active { opacity: 0.7; }
+.unk-ico { flex: 0 0 auto; }
+.unk-title { flex: 0 0 auto; }
+.unk-variant {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--amber);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.unk-chev { flex: 0 0 auto; color: var(--faint); transition: transform 160ms ease-out; }
+.unk-card.unk-open .unk-chev { transform: rotate(180deg); }
+.unk-body { padding: 0 0 10px; }
+.unk-body pre {
+  margin: 0;
+  background: var(--bg-deep);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+
+/* ── reduced-motion:光标/旋转/呼吸全部静态化(兜住 tokens.css 的 0.01ms 通杀) ── */
+@media (prefers-reduced-motion: reduce) {
+  .msg-md.msg-streaming::after,
+  .th-body.th-streaming::after,
+  .tool-st-run,
+  .chat-working-text,
+  .th-dots {
+    animation: none;
+  }
+}

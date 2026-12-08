@@ -1,0 +1,280 @@
+/* ═══════════════════════════════════════════════════════════════════
+ * 审批卡(聊天流内嵌)——类名前缀 ap-
+ * 视觉基线:design/mobile-h5-demo.html「审批卡」节 + 补丁 04
+ * (入场 translateY(8px)+180ms 淡入 / amber 左边框 1.2s 后淡出 /
+ *  已决 160ms 高度过渡收拢成单行 + 结果 chip / 撤回 200ms 溶解残行)。
+ * 三态由组件按 item.state 挂类切换:ap-pending / ap-answered / ap-stale。
+ * ═══════════════════════════════════════════════════════════════════ */
+
+/* 卡体:z-index:0 建立层叠上下文,让 ::after 底板(z:-1)稳定垫在内容之下。
+ * 可见的背景+边框画在底板上,stale 溶解时底板以纯 opacity 淡出。 */
+.ap-card {
+  position: relative;
+  z-index: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+}
+
+.ap-card::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  transition: opacity 200ms ease-out;
+  pointer-events: none;
+}
+
+/* 撤回溶解:底板透明度淡出,原地只留一行 11px faint 残行 */
+.ap-card.ap-stale::after {
+  opacity: 0;
+}
+
+/* 入场:translateY(8px)→0 + 180ms 淡入 */
+.ap-card.ap-enter {
+  animation: ap-enter 180ms ease-out;
+}
+
+@keyframes ap-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 左侧 2px amber 强调条:fresh 挂 1.2s,摘类后 400ms 透明度淡出为常规卡 */
+.ap-card::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--amber);
+  opacity: 0;
+  transition: opacity 400ms ease-out;
+  pointer-events: none;
+}
+
+.ap-card.ap-fresh::before {
+  opacity: 1;
+}
+
+/* 已决/撤回收拢:组件量高后挂类,高度过渡 160ms(stale 覆盖为 200ms) */
+.ap-card.ap-collapsing {
+  overflow: hidden;
+  transition: height 160ms ease-out;
+}
+
+.ap-card.ap-collapsing.ap-stale {
+  transition: height 200ms ease-out;
+}
+
+/* busy:顶部 2px amber 不定进度条(300ms 循环,镜像 demo ap-indet) */
+.ap-busybar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ap-busybar::before {
+  content: '';
+  display: block;
+  height: 100%;
+  width: 34%;
+  background: var(--amber);
+  animation: ap-indet 300ms ease-in-out infinite;
+}
+
+@keyframes ap-indet {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* ── pending:标题行 + 描述 + 选项大按钮 ── */
+.ap-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ap-shield {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.ap-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.ap-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* 超长描述折叠为 10 行 + 「展开全部/收起」 */
+.ap-desc-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 10;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ap-more {
+  align-self: flex-start;
+  padding: 4px 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.ap-more:active {
+  opacity: 0.6;
+}
+
+.ap-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 全宽 ≥44px 圆角 12 大按钮:reject 红字,allow var(--elev) 底白字;
+ * 按下 scale .97(ap-pressed 在 200ms 响应窗口内保持) */
+.ap-btn {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  transition: transform 120ms ease-out, opacity 160ms ease-out;
+  touch-action: manipulation;
+}
+
+.ap-btn:active {
+  transform: scale(0.97);
+}
+
+.ap-btn.ap-pressed {
+  transform: scale(0.97);
+}
+
+.ap-btn.ap-dim {
+  opacity: 0.5;
+}
+
+.ap-btn:disabled {
+  cursor: default;
+}
+
+.ap-btn-allow {
+  background: var(--elev);
+  color: var(--fg);
+}
+
+.ap-btn-deny {
+  background: transparent;
+  color: var(--failed);
+}
+
+/* ── answered:单行(盾牌 + 标题截断 + 结果 chip)── */
+.ap-done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  animation: ap-line-in 180ms ease-out both;
+}
+
+.ap-done-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 结果 chip:11px 圆角 pill;allow_ → idle 系,reject_ → failed 系,其余 muted */
+.ap-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.ap-chip-allow {
+  color: var(--idle);
+  border-color: var(--idle);
+}
+
+.ap-chip-deny {
+  color: var(--failed);
+  border-color: var(--failed);
+}
+
+/* ── stale:原地留一行 11px faint 残行(延迟 80ms 淡入)── */
+.ap-wline {
+  display: block;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--faint);
+  padding: 0 20px;
+  animation: ap-line-in 160ms ease-out 80ms both;
+}
+
+@keyframes ap-line-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

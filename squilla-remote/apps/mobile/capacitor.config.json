@@ -1,0 +1,13 @@
+{
+  "appId": "top.yanhuo.squillaremote",
+  "appName": "SquillaRemote",
+  "webDir": "../web/dist",
+  "server": {
+    "url": "https://sq.yanhuo888.top",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#151110"
+  }
+}

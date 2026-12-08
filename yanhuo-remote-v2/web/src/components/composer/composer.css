@@ -1,0 +1,385 @@
+/* ═══════════════════════════════════════════════════════════════════
+ * 底部输入区 composer — 对应补丁 03(design/patches/03-composer.md)
+ * 与 design/mobile-h5-demo.html 底栏;类名前缀 composer- / qs-。
+ * 颜色仅引用 styles/tokens.css 的 var(--*);悬浮层 z-index 44/45,
+ * 刻意低于 Sheets 体系的 50(镜像 demo 分层)。
+ * ═══════════════════════════════════════════════════════════════════ */
+
+.composer {
+  position: relative;
+  flex: 0 0 auto;
+  z-index: 25;
+  background: var(--bg);
+  border-top: 1px solid var(--hairline);
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+}
+
+/* 图片气泡菜单打开时抬升整条层级,让全屏 scrim 压过兄弟层 */
+.composer.composer-layered {
+  z-index: 45;
+}
+
+/* 主机离线:顶部 1px amber 细线(信息层,busy 中也保持可见) */
+.composer.composer-offline {
+  border-top-color: var(--amber);
+}
+
+/* 离线守卫:整条 opacity .45 + 断指针;busy 时让位长按停止通道 */
+.composer.composer-guard {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.composer.composer-guard .composer-input {
+  opacity: 1; /* 抵消 :disabled 的 .5,避免与容器 .45 叠加成全灰 */
+}
+
+/* 键盘占位位移:visualViewport 差值向上顶(120ms) */
+.composer-shift {
+  transition: transform 120ms ease-out;
+}
+
+/* ═══ 快捷选择条(qs-):位于输入行上方,有内容或 busy 时展开 ═══ */
+.qs-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-height: 0;
+  opacity: 0;
+  visibility: hidden;
+  overflow: hidden;
+  transition:
+    max-height 160ms ease-out,
+    opacity 160ms ease-out,
+    visibility 160ms ease-out;
+}
+
+.qs-strip.qs-open {
+  max-height: 38px;
+  opacity: 1;
+  visibility: visible;
+  margin-bottom: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.qs-strip.qs-open::-webkit-scrollbar {
+  display: none;
+}
+
+.qs-modes,
+.qs-configs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.qs-configs {
+  margin-left: auto; /* 右段;空间不足时自动回流到左段之后 */
+}
+
+.qs-configs.qs-divided {
+  padding-left: 6px;
+  border-left: 1px solid var(--hairline);
+}
+
+.qs-chip {
+  flex: 0 0 auto;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 8px;
+  padding: 0 11px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--muted);
+  background: var(--elev); /* 不支持 color-mix 的兜底 */
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  white-space: nowrap;
+}
+
+.qs-chip:active {
+  background: var(--secondary);
+  background: color-mix(in srgb, var(--fg) 16%, transparent);
+}
+
+.qs-chip.qs-sel {
+  color: var(--fg);
+  background: var(--secondary);
+  background: color-mix(in srgb, var(--fg) 14%, transparent); /* 当前模式:白 14% 底 */
+}
+
+.qs-val {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+/* ═══ 输入行:图片钮 / 自增长 textarea / 发送钮 ═══ */
+.composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.composer-attach {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--elev);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.composer-attach:active {
+  background: var(--secondary);
+}
+
+.composer-input {
+  flex: 1 1 auto;
+  min-height: 36px;
+  max-height: 234px; /* 10 行 × 行高 22 + 上下 padding 14 */
+  border-radius: 11px;
+  background: transparent;
+  border: 0;
+  outline: none;
+  padding: 7px 12px;
+  font-size: 16px; /* 硬规则:输入 ≥16px,防 iOS 聚焦自动放大 */
+  line-height: 22px;
+  resize: none;
+  overflow-y: auto; /* 超 10 行内部滚动 */
+  overscroll-behavior: contain;
+  transition: height 120ms ease-out; /* 配合组件 autoGrow 的双拍手法 */
+}
+
+.composer-input::placeholder {
+  color: var(--faint);
+}
+
+.composer-input:disabled {
+  opacity: 0.5;
+}
+
+/* 发送钮三态:空=灰禁用 / 有内容=白底深色箭头 / busy=红底方块(长按停止) */
+.composer-send {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--elev);
+  color: var(--faint);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 120ms ease-out;
+}
+
+.composer-send:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.composer-send.composer-ready {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.composer-send.composer-stop {
+  background: var(--destructive);
+  color: var(--fg);
+}
+
+.composer-send.composer-armed {
+  transform: scale(0.96);
+}
+
+.composer-send.composer-pulse {
+  animation: composer-send-pulse 60ms ease-out;
+}
+
+@keyframes composer-send-pulse {
+  from {
+    transform: scale(0.98);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+/* 长按停止细条:"松开以停止" */
+.composer-hint {
+  max-height: 0;
+  opacity: 0;
+  visibility: hidden;
+  overflow: hidden;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 22px;
+  color: var(--amber);
+  transition:
+    max-height 120ms ease-out,
+    opacity 120ms ease-out,
+    visibility 120ms ease-out;
+}
+
+.composer-hint.composer-hint-show {
+  max-height: 22px;
+  opacity: 1;
+  visibility: visible;
+}
+
+/* ═══ 悬浮层:全屏 scrim(z44)+ 图片气泡菜单(z45)═══ */
+.composer-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: var(--bg-deep);
+  opacity: 0.45;
+}
+
+.composer-att-pop {
+  position: absolute;
+  left: 12px;
+  bottom: calc(100% + 6px);
+  min-width: 148px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+  z-index: 45;
+  box-shadow: 0 12px 34px var(--secondary); /* color-mix 不可用时的兜底 */
+  box-shadow: 0 12px 34px color-mix(in srgb, var(--bg-deep) 55%, transparent);
+  transform-origin: bottom left;
+  animation: composer-pop-in 140ms ease-out;
+}
+
+.composer-att-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--fg);
+}
+
+.composer-att-item:active {
+  background: var(--secondary);
+}
+
+.composer-att-item + .composer-att-item {
+  border-top: 1px solid var(--hairline);
+  border-radius: 0 0 8px 8px;
+}
+
+.composer-att-item:first-child {
+  border-radius: 8px 8px 0 0;
+}
+
+.composer-att-item:last-child {
+  border-radius: 0 0 8px 8px;
+}
+
+.composer-att-item:only-child {
+  border-radius: 8px;
+}
+
+.composer-att-ico {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.composer-att-cancel {
+  color: var(--muted);
+}
+
+@keyframes composer-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ═══ 配置值弹层(绝对定位小卡,列表项 ≥44px)═══ */
+.qs-pop {
+  position: absolute;
+  width: 216px;
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+  z-index: 45;
+  box-shadow: 0 12px 34px var(--secondary);
+  box-shadow: 0 12px 34px color-mix(in srgb, var(--bg-deep) 55%, transparent);
+  transform-origin: bottom center;
+  animation: composer-pop-in 140ms ease-out;
+}
+
+.qs-pop-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.qs-pop-item:active {
+  background: var(--secondary);
+}
+
+.qs-pop-item + .qs-pop-item {
+  border-top: 1px solid var(--hairline);
+  border-radius: 0 0 8px 8px;
+}
+
+.qs-pop-item:first-child {
+  border-radius: 8px 8px 0 0;
+}
+
+.qs-pop-item:last-child {
+  border-radius: 0 0 8px 8px;
+}
+
+.qs-pop-item:only-child {
+  border-radius: 8px;
+}
+
+.qs-pop-item.qs-pop-sel {
+  color: var(--fg);
+}
+
+.qs-pop-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qs-pop-check {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--fg);
+}

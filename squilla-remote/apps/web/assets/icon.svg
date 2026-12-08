@@ -1,0 +1,41 @@
+<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <!-- SquillaRemote 图标:深色圆角底 + 渐变螳螂虾,锤肢敲出三道信号弧 -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#2dd4bf"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.55" cy="0.5" r="0.65">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#0d1117"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#glow)"/>
+
+  <!-- 信号弧:以锤头为圆心,三道递减的波 -->
+  <g stroke="#22d3ee" fill="none" stroke-linecap="round">
+    <path d="M 395.5 125.7 A 48 48 0 0 0 364.4 99.6" stroke-width="20" opacity="0.9"/>
+    <path d="M 420.9 113.9 A 76 76 0 0 0 371.7 72.6" stroke-width="15" opacity="0.6"/>
+    <path d="M 446.3 102 A 104 104 0 0 0 378.9 45.6" stroke-width="11" opacity="0.35"/>
+  </g>
+
+  <!-- 尾扇 -->
+  <path d="M 176 296 C 140 330 96 348 52 350 L 66 322 C 100 312 128 296 152 272 Z" fill="url(#body)" opacity="0.85"/>
+
+  <!-- 头胸甲 -->
+  <circle cx="210" cy="258" r="64" fill="url(#body)"/>
+
+  <!-- 甲壳高光 -->
+  <path d="M 172 226 A 56 56 0 0 1 236 204" stroke="#ffffff" stroke-opacity="0.22"
+        stroke-width="7" stroke-linecap="round" fill="none"/>
+
+  <!-- 锤肢:两节 + 锤头(信号弧圆心) -->
+  <line x1="240" y1="218" x2="298" y2="172" stroke="url(#body)" stroke-width="38" stroke-linecap="round"/>
+  <line x1="298" y1="172" x2="344" y2="150" stroke="url(#body)" stroke-width="26" stroke-linecap="round"/>
+  <circle cx="352" cy="146" r="17" fill="url(#body)"/>
+
+  <!-- 眼点 -->
+  <circle cx="236" cy="238" r="7" fill="#0d1117"/>
+</svg>

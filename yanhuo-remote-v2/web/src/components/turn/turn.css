@@ -1,0 +1,125 @@
+/* ═══════════════════════════════════════════════════════════════════
+ * Turn 状态条(聊天视图底缘)——类名前缀 turn-
+ * 左:状态区(等待审批 amber 呼吸点 / 处理中盲文 spinner / 已中断感叹 / 空闲绿点)
+ * 右:数据区(tabular-nums 上下文 + 成本;backoff 时覆盖为「重连中…」)
+ * 视觉基线:design/mobile-h5-demo.html 状态条/注意力点节 + 补丁 04 编辑 1。
+ * ═══════════════════════════════════════════════════════════════════ */
+
+.turn-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 12px;
+  background: var(--bg);
+  border-top: 1px solid var(--hairline);
+}
+
+.turn-status {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.turn-label {
+  font-size: 12.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.turn-text-amber {
+  color: var(--amber);
+}
+
+.turn-text-working {
+  color: var(--working);
+}
+
+.turn-text-faint {
+  color: var(--faint);
+}
+
+/* 等待审批:7px amber 呼吸点(scale 1→1.6,1.5s 循环)+ 4px 微光晕 */
+.turn-ping {
+  position: relative;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--amber);
+  animation: turn-breathe 1.5s ease-in-out infinite;
+}
+
+.turn-ping::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  background: var(--amber);
+  opacity: 0.15;
+}
+
+@keyframes turn-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.6);
+  }
+}
+
+/* 处理中:盲文 spinner(mono,working 色;reduced-motion 时组件输出静态帧) */
+.turn-braille {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 1;
+  color: var(--working);
+}
+
+/* 已中断:感叹图标(amber) */
+.turn-warn {
+  flex: 0 0 auto;
+  color: var(--amber);
+}
+
+/* 空闲:8px 绿实心点 */
+.turn-idle-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--idle);
+}
+
+/* 右侧数据区:等宽数字 12px muted */
+.turn-stats {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.turn-stat {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* backoff:右侧整体覆盖为「重连中…」 */
+.turn-backoff {
+  color: var(--amber);
+  font-size: 12.5px;
+  white-space: nowrap;
+}

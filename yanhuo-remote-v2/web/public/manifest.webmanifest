@@ -1,0 +1,19 @@
+{
+  "name": "烟火远程控制台",
+  "short_name": "烟火远程",
+  "description": "查看在线主机并调用远程 RPC 的 M0 原型。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#eff6ff",
+  "theme_color": "#1d4ed8",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

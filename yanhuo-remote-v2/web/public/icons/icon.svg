@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="烟火远程">
+  <defs>
+    <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#1d4ed8"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#fde68a"/>
+      <stop offset="0.55" stop-color="#fb923c"/>
+      <stop offset="1" stop-color="#ef4444"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="172" fill="none" stroke="#bfdbfe" stroke-width="18" opacity="0.35"/>
+  <circle cx="256" cy="256" r="116" fill="none" stroke="#dbeafe" stroke-width="14" opacity="0.5"/>
+  <path fill="url(#flame)" d="M267 91c12 62-46 88-46 148 0 35 24 61 57 61 36 0 63-28 63-67 0-54-52-76-74-142Zm-8 251c-56 0-98-43-98-101 0-20 5-39 14-57-36 20-58 59-58 103 0 77 62 134 139 134s139-57 139-134c0-17-3-34-9-49-18 51-66 104-127 104Z"/>
+  <circle cx="256" cy="256" r="18" fill="#eff6ff"/>
+</svg>
