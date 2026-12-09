@@ -24,6 +24,24 @@
   animation: app-view-in 180ms ease-out;
 }
 
+/* 返回向进入动画(M1-b 导航方向记录):从左侧 -24px 滑入,
+   与前进向 keyframes 成对;transform/opacity only,180ms。 */
+@keyframes app-view-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.app-view-back {
+  animation: app-view-in-back 180ms ease-out;
+}
+
 /* ═══════ 顶部状态条(全局,替代 demo #app-header 的宿主) ═══════ */
 .app-strip {
   flex: 0 0 auto;
@@ -370,4 +388,15 @@
 .pair-tip code {
   font-family: var(--mono);
   color: var(--fg);
+}
+
+.app-inline-warning {
+  margin: -2px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #fbbf24;
+  font-size: 12px;
+  line-height: 1.55;
 }

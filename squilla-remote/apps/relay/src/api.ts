@@ -38,7 +38,7 @@ const requireAuth: MiddlewareHandler<Env> = async (c, next) => {
 api.get("/me", requireAuth, (c) => c.json({ id: c.get("userId") }));
 
 api.get("/hosts", requireAuth, (c) => {
-	const rows = q.listHosts.all() as Array<{
+	const rows = q.listHostsForUser.all(c.get("userId")) as Array<{
 		id: string;
 		name: string;
 		agentsJson: string;

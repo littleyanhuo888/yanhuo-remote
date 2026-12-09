@@ -2,9 +2,11 @@ package control
 
 import (
 	"context"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"database/sql"
 	"encoding/base64"
@@ -13,6 +15,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,9 +26,10 @@ import (
 )
 
 const (
-	defaultUserEmail = "admin@local.test"
-	defaultUserName  = "Local Admin"
-	defaultPassword  = "supersetdev"
+	defaultUserEmail         = "admin@local.test"
+	defaultUserName          = "Local Admin"
+	adminPasswordEnv         = "YH_CONTROLD_ADMIN_PASSWORD"
+	passwordPBKDF2Iterations = 210_000
 )
 
 type AuthStore struct {
@@ -263,9 +267,64 @@ func timeFromMillis(v sql.NullInt64) *time.Time {
 }
 func isoTime(ms int64) time.Time { return time.UnixMilli(ms).UTC() }
 
-func passwordHash(password string) string {
+func legacyPasswordHash(password string) string {
 	sum := sha256.Sum256([]byte("yanhuo-local-v1\x00" + password))
 	return hex.EncodeToString(sum[:])
+}
+
+// passwordHash creates a fresh salted PBKDF2-SHA256 hash. The encoded form is
+// self-describing so the iteration count can be raised without a schema migration.
+func passwordHash(password string) string {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return legacyPasswordHash(password)
+	}
+	key, err := pbkdf2.Key(sha256.New, password, salt, passwordPBKDF2Iterations, 32)
+	if err != nil {
+		return legacyPasswordHash(password)
+	}
+	return fmt.Sprintf("pbkdf2$sha256$%d$%s$%s", passwordPBKDF2Iterations,
+		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key))
+}
+
+func verifyPasswordHash(stored, password string) (valid bool, needsUpgrade bool) {
+	if strings.HasPrefix(stored, "pbkdf2$") {
+		parts := strings.Split(stored, "$")
+		if len(parts) != 5 || parts[0] != "pbkdf2" || parts[1] != "sha256" {
+			return false, false
+		}
+		var iterations int
+		if _, err := fmt.Sscanf(parts[2], "%d", &iterations); err != nil || iterations < 1 {
+			return false, false
+		}
+		salt, err := base64.RawStdEncoding.DecodeString(parts[3])
+		if err != nil {
+			return false, false
+		}
+		expected, err := base64.RawStdEncoding.DecodeString(parts[4])
+		if err != nil {
+			return false, false
+		}
+		actual, err := pbkdf2.Key(sha256.New, password, salt, iterations, len(expected))
+		if err != nil || len(actual) != len(expected) {
+			return false, false
+		}
+		valid = subtle.ConstantTimeCompare(actual, expected) == 1
+		return valid, valid && iterations < passwordPBKDF2Iterations
+	}
+	legacy := legacyPasswordHash(password)
+	valid = subtle.ConstantTimeCompare([]byte(stored), []byte(legacy)) == 1
+	return valid, valid
+}
+
+func initialAdminPassword() string {
+	if configured := strings.TrimSpace(os.Getenv(adminPasswordEnv)); configured != "" {
+		return configured
+	}
+	generated := randomToken()
+	// Printed exactly when the first local identity is initialized.
+	log.Printf("[control] generated initial admin password for %s: %s", defaultUserEmail, generated)
+	return generated
 }
 
 func randomToken() string {
@@ -288,7 +347,7 @@ func (s *AuthStore) ensureLocalIdentity(ctx context.Context) error {
 	short := strings.ReplaceAll(userID[:13], "-", "")
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO users(id,email,name,image,email_verified,password_hash,onboarded_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-		userID, defaultUserEmail, defaultUserName, nil, 0, passwordHash(defaultPassword), now, now, now); err != nil {
+		userID, defaultUserEmail, defaultUserName, nil, 0, passwordHash(initialAdminPassword()), now, now, now); err != nil {
 		return err
 	}
 	if _, err := s.db.ExecContext(ctx,
@@ -346,8 +405,13 @@ func (s *AuthStore) VerifyPassword(ctx context.Context, email, password string) 
 	if err := row.Scan(&hash); err != nil {
 		return nil, err
 	}
-	if hash != passwordHash(password) {
+	valid, needsUpgrade := verifyPasswordHash(hash, password)
+	if !valid {
 		return nil, errors.New("invalid email or password")
+	}
+	if needsUpgrade {
+		// Transparently move legacy rows to the current salted slow-hash format.
+		_, _ = s.db.ExecContext(ctx, `UPDATE users SET password_hash=?,updated_at=? WHERE email=?`, passwordHash(password), nowMillis(), email)
 	}
 	return s.UserByEmail(ctx, email)
 }

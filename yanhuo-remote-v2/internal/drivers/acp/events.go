@@ -82,6 +82,10 @@ type NormalizedEvent struct {
 	// Raw is the untouched update object (or notification params for
 	// non-update events). Never nil for events that came off the wire.
 	Raw json.RawMessage `json:"raw,omitempty"`
+
+	// barrier is internal synchronization state for acp_event_barrier. It is
+	// deliberately unexported and omitted from the wire/journal representation.
+	barrier *eventBarrierState
 }
 
 // ToolCallEvent is a loose view over the tool_call / tool_call_update

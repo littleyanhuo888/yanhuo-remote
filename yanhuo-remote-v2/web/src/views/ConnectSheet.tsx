@@ -39,6 +39,13 @@ export function ConnectSheet({ open, settings, onClose, onSave, onUseDemo }: Con
   }
 
   const valid = relayUrl.trim() !== '' && ownerToken.trim() !== '';
+  let plaintextWarning = false;
+  try {
+    const parsed = new URL(relayUrl.trim());
+    plaintextWarning = parsed.protocol === 'http:' && parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost';
+  } catch {
+    plaintextWarning = false;
+  }
 
   return (
     <>
@@ -76,6 +83,11 @@ export function ConnectSheet({ open, settings, onClose, onSave, onUseDemo }: Con
             onChange={(event) => setOwnerToken(event.target.value)}
           />
         </label>
+        {plaintextWarning ? (
+          <div className="app-inline-warning" role="alert">
+            当前 Relay 使用非本机明文 http://，Owner Token 与会话内容可能在局域网中暴露；仅建议在受信调试网络中临时使用，正式远程访问请改用 https://。
+          </div>
+        ) : null}
         <button type="button" className="app-btn" disabled={!valid} onClick={() => onSave(relayUrl.trim(), ownerToken.trim())}>
           保存并连接
         </button>

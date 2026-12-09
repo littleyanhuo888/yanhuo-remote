@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -40,11 +42,18 @@ type hostConn struct {
 	connected  time.Time
 }
 
+type pairFailures struct {
+	count        int
+	windowStart  time.Time
+	blockedUntil time.Time
+}
+
 type Server struct {
 	mu             sync.Mutex
 	statePath      string
 	state          persistedState
 	pairingCodes   map[string]time.Time
+	pairFailures   map[string]*pairFailures
 	hosts          map[string]*hostConn
 	bootstrapToken string
 	webDir         string
@@ -54,6 +63,7 @@ func NewServer(statePath, webDir string) (*Server, error) {
 	s := &Server{
 		statePath:    statePath,
 		pairingCodes: map[string]time.Time{},
+		pairFailures: map[string]*pairFailures{},
 		hosts:        map[string]*hostConn{},
 		webDir:       webDir,
 	}
@@ -114,6 +124,62 @@ func (s *Server) saveState() error {
 	return os.Rename(tmp, s.statePath)
 }
 
+func constantTimeEqual(a, b string) bool {
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+func (s *Server) prunePairingCodesLocked(now time.Time) {
+	for code, expires := range s.pairingCodes {
+		if now.After(expires) {
+			delete(s.pairingCodes, code)
+		}
+	}
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (s *Server) pairRateLimited(ip string) bool {
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, item := range s.pairFailures {
+		if now.After(item.windowStart.Add(10*time.Minute)) && now.After(item.blockedUntil) {
+			delete(s.pairFailures, key)
+		}
+	}
+	item := s.pairFailures[ip]
+	return item != nil && now.Before(item.blockedUntil)
+}
+
+func (s *Server) notePairFailure(ip string) {
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item := s.pairFailures[ip]
+	if item == nil || now.After(item.windowStart.Add(time.Minute)) {
+		item = &pairFailures{windowStart: now}
+		s.pairFailures[ip] = item
+	}
+	item.count++
+	if item.count >= 5 {
+		item.blockedUntil = now.Add(time.Minute)
+		item.count = 0
+		item.windowStart = now
+	}
+}
+
+func (s *Server) notePairSuccess(ip string) {
+	s.mu.Lock()
+	delete(s.pairFailures, ip)
+	s.mu.Unlock()
+}
+
 func (s *Server) handlePairingCodes(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -130,6 +196,7 @@ func (s *Server) handlePairingCodes(w http.ResponseWriter, r *http.Request) {
 	}
 	expires := time.Now().Add(10 * time.Minute)
 	s.mu.Lock()
+	s.prunePairingCodesLocked(time.Now())
 	s.pairingCodes[code] = expires
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, protocol.PairingCode{Code: code, ExpiresAt: expires})
@@ -140,23 +207,31 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	if s.pairRateLimited(clientIP(r)) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed pairing attempts"})
+		return
+	}
 	var req protocol.PairRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
+	now := time.Now()
 	s.mu.Lock()
+	s.prunePairingCodesLocked(now)
 	expires, ok := s.pairingCodes[req.Code]
-	if ok && time.Now().Before(expires) {
+	if ok && now.Before(expires) {
 		delete(s.pairingCodes, req.Code)
 	} else {
 		ok = false
 	}
 	s.mu.Unlock()
 	if !ok {
+		s.notePairFailure(clientIP(r))
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "invalid or expired pairing code"})
 		return
 	}
+	s.notePairSuccess(clientIP(r))
 	hostID, err := randomToken("host")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -280,12 +355,13 @@ func (s *Server) handleTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	hc := &hostConn{registered: registered, session: session, ws: c, connected: time.Now()}
 	s.mu.Lock()
-	if old := s.hosts[registered.ID]; old != nil {
+	old := s.hosts[registered.ID]
+	s.hosts[registered.ID] = hc
+	s.mu.Unlock()
+	if old != nil {
 		_ = old.ws.Close(protocol.CloseReplaced, "replaced by newer connection")
 		_ = old.session.Close()
 	}
-	s.hosts[registered.ID] = hc
-	s.mu.Unlock()
 	<-session.CloseChan()
 	s.mu.Lock()
 	if s.hosts[registered.ID] == hc {
@@ -300,7 +376,7 @@ func (s *Server) findHostByToken(token string) (registeredHost, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, host := range s.state.Hosts {
-		if host.TokenHash == h {
+		if constantTimeEqual(host.TokenHash, h) {
 			return host, true
 		}
 	}
@@ -309,7 +385,7 @@ func (s *Server) findHostByToken(token string) (registeredHost, bool) {
 
 func (s *Server) ownerAuthorized(r *http.Request) bool {
 	token := bearerToken(r)
-	return token != "" && hashToken(token) == s.state.OwnerTokenHash
+	return token != "" && constantTimeEqual(hashToken(token), s.state.OwnerTokenHash)
 }
 
 func (s *Server) hostSummaries() []protocol.HostSummary {

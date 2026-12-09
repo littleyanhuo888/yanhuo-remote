@@ -81,6 +81,11 @@ function relayUpgrade(target, req, socket, head, log) {
 	for (const name of Object.keys(headers)) {
 		if (HOP_BY_HOP.has(name.toLowerCase())) delete headers[name];
 	}
+	headers.connection = "Upgrade";
+	headers.upgrade = req.headers.upgrade || "websocket";
+	for (const name of Object.keys(req.headers)) {
+		if (name.toLowerCase().startsWith("sec-websocket-")) headers[name] = req.headers[name];
+	}
 	const proxyReq = pickModule(target).request(target, {
 		method: req.method,
 		headers,
@@ -100,6 +105,12 @@ function relayUpgrade(target, req, socket, head, log) {
 		};
 		socket.on("error", drop);
 		proxySocket.on("error", drop);
+	});
+	proxyReq.on("response", (proxyRes) => {
+		// A non-101 upstream response means no upgrade happened; drain and close
+		// both sides instead of leaking a half-open socket pair.
+		proxyRes.resume();
+		socket.destroy();
 	});
 	proxyReq.on("error", (err) => {
 		log(`ws proxy error: ${err.message}`);

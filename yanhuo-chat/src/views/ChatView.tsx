@@ -103,6 +103,7 @@ export function ChatView({
 	const [chatError, setChatError] = useState<string | null>(null);
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const inputRef = useRef<HTMLTextAreaElement>(null);
+	const localFirstStreamRef = useRef<string | null>(null);
 
 	// 切会话:载入历史,并切回该会话用过的模型
 	useEffect(() => {
@@ -110,6 +111,9 @@ export function ChatView({
 		setInput("");
 		if (!sessionId) {
 			setMessages([]);
+			return;
+		}
+		if (localFirstStreamRef.current === sessionId) {
 			return;
 		}
 		let alive = true;
@@ -142,6 +146,7 @@ export function ChatView({
 			if (!sid) {
 				const created = await api.createSession(model);
 				sid = created.id;
+				localFirstStreamRef.current = sid;
 				onOpenSession(sid);
 				onSessionsChanged();
 			}
@@ -219,6 +224,7 @@ export function ChatView({
 			setChatError((err as Error).message);
 		} finally {
 			setStreaming(false);
+			if (sid && localFirstStreamRef.current === sid) localFirstStreamRef.current = null;
 			onSessionsChanged();
 			inputRef.current?.focus();
 		}

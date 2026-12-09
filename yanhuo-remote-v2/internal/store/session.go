@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 )
 
@@ -18,6 +19,7 @@ var ErrSessionNotFound = errors.New("store: session not found")
 type Session struct {
 	ID              string `json:"id"`
 	WorkspaceID     string `json:"workspaceId"`
+	Cwd             string `json:"cwd,omitempty"`
 	ProfileID       string `json:"profileId"`
 	NativeSessionID string `json:"nativeSessionId,omitempty"`
 	Title           string `json:"title,omitempty"`
@@ -34,6 +36,7 @@ type Session struct {
 type CreateSessionInput struct {
 	ID              string // empty generates a random id
 	WorkspaceID     string // required
+	Cwd             string // informational; runtime resolves workspace records
 	ProfileID       string // required
 	NativeSessionID string
 	Title           string
@@ -76,6 +79,7 @@ func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	sess.Cwd = s.workspaceCwd(ctx, sess.WorkspaceID)
 	return sess, nil
 }
 
@@ -124,7 +128,16 @@ func (s *Store) ListSessions(ctx context.Context, filter ListSessionsFilter) ([]
 		}
 		out = append(out, sess)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for _, sess := range out {
+		sess.Cwd = s.workspaceCwd(ctx, sess.WorkspaceID)
+	}
+	return out, nil
 }
 
 func (s *Store) UpdateSessionStatus(ctx context.Context, id, status string) error {
@@ -151,6 +164,65 @@ func (s *Store) UpdateSessionStatus(ctx context.Context, id, status string) erro
 		return err
 	}
 	if n == 0 {
+		return ErrSessionNotFound
+	}
+	return nil
+}
+
+func (s *Store) workspaceCwd(ctx context.Context, workspaceID string) string {
+	var cwd string
+	if err := s.db.QueryRowContext(ctx, `SELECT cwd_path FROM workspaces WHERE id=?`, workspaceID).Scan(&cwd); err != nil {
+		return ""
+	}
+	return cwd
+}
+
+// EnsureWorkspace returns the workspace representing cwd, creating the local
+// default project/workspace rows when needed. The caller owns cwd validation.
+func (s *Store) EnsureWorkspace(ctx context.Context, cwd string) (string, error) {
+	if cwd == "" {
+		return "", fmt.Errorf("store: cwd is required")
+	}
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM workspaces WHERE cwd_path=? ORDER BY id LIMIT 1`, cwd).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if err != sql.ErrNoRows {
+		return "", err
+	}
+	now := time.Now().UnixMilli()
+	if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO projects(id,name,root_path,created_at) VALUES('project-local','Local Projects',?,?)`, cwd, now); err != nil {
+		return "", err
+	}
+	id = newID()
+	name := filepath.Base(cwd)
+	if name == "." || name == string(filepath.Separator) || name == "" {
+		name = cwd
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO workspaces(id,project_id,name,cwd_path) VALUES(?,?,?,?)`, id, "project-local", name, cwd); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+func (s *Store) UpdateSessionNativeID(ctx context.Context, id, nativeID string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE sessions SET native_session_id=?,updated_at=? WHERE id=?`, nullString(nativeID), time.Now().UnixMilli(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrSessionNotFound
+	}
+	return nil
+}
+
+func (s *Store) UpdateSessionConfig(ctx context.Context, id, model, mode, effort string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE sessions SET active_model=NULLIF(?,''),active_mode=NULLIF(?,''),active_effort=NULLIF(?,''),updated_at=? WHERE id=?`, model, mode, effort, time.Now().UnixMilli(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrSessionNotFound
 	}
 	return nil

@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -87,16 +88,43 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/hosts/", s.handleRelayHosts)
 }
 
+func trustedControlOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme == "app" {
+		return true
+	}
+	if scheme == "http" || scheme == "https" {
+		host := strings.ToLower(u.Hostname())
+		if host == "localhost" {
+			return true
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return true
+		}
+	}
+	trimmed := strings.TrimRight(origin, "/")
+	for _, trusted := range strings.Split(os.Getenv("YH_CONTROLD_TRUSTED_ORIGINS"), ",") {
+		if trusted = strings.TrimSpace(trusted); trusted != "" && strings.TrimRight(trusted, "/") == trimmed {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin != "" {
+		if origin != "" && trustedControlOrigin(origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
 		requestHeaders := r.Header.Get("Access-Control-Request-Headers")
-		if requestHeaders != "" {
+		if requestHeaders != "" && origin != "" && trustedControlOrigin(origin) {
 			w.Header().Set("Access-Control-Allow-Headers", requestHeaders)
 		} else {
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type,trpc-accept,x-trpc-source,x-superset-client,x-superset-organization-id")
@@ -453,14 +481,16 @@ func (s *Server) handleDesktopConnect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"message": "state and protocol are required"})
 		return
 	}
-	user, err := s.auth.DefaultUser(r.Context())
-	if err != nil {
-		writeJSON(w, 500, map[string]any{"message": err.Error()})
+	protocol = strings.ToLower(strings.TrimSpace(protocol))
+	switch protocol {
+	case "yanhuoremote", "paradev", "superset":
+	default:
+		writeJSON(w, 400, map[string]any{"message": "unsupported desktop protocol"})
 		return
 	}
-	sess, err := s.auth.CreateSession(r.Context(), user.ID, remoteIP(r), r.UserAgent())
+	sess, _, err := s.session(r)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"message": err.Error()})
+		writeJSON(w, 401, map[string]any{"error": "UNAUTHORIZED", "message": "sign in before connecting the desktop app"})
 		return
 	}
 	target := fmt.Sprintf("%s://auth/callback?token=%s&expiresAt=%s&state=%s", protocol, sess.Token, urlQueryEscape(sess.ExpiresAt.Format(time.RFC3339Nano)), urlQueryEscape(state))

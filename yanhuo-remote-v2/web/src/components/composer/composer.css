@@ -118,6 +118,30 @@
   font-weight: 500;
 }
 
+/* ═══ P2-5:快捷条右缘 20px 渐隐提示「右侧还有内容,可横滑」═══
+ * 仅在超宽且未滑到尽头时出现(.qs-fade 由组件按测量结果挂上);
+ * 渐隐层 pointer-events:none,不拦截 chips 点击;显隐只走 opacity,无新动画。 */
+.qs-strip-wrap {
+  position: relative;
+}
+
+.qs-strip-wrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 20px;
+  background: linear-gradient(to right, transparent, var(--bg));
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.qs-strip-wrap.qs-fade::after {
+  opacity: 1;
+}
+
 /* ═══ 输入行:图片钮 / 自增长 textarea / 发送钮 ═══ */
 .composer-row {
   display: flex;

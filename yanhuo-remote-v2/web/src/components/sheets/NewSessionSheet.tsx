@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { AgentStatus } from '../../lib/types';
 import './sheets.css';
 
@@ -7,7 +7,18 @@ import './sheets.css';
  * 纯展示 + 本地 UI 状态(选中代理 / cwd / 标题 / 未安装提示);
  * 每次打开都会重置表单;creating 期间创建钮禁用并显示"创建中…"。
  * 入场 160ms 上滑;backdrop 点击与 Esc 均关闭。
+ * 焦点管理:打开时记录打开前焦点并移入弹层,关闭/卸载时还原;
+ * Tab 圈禁(与 Esc 合并为单一 keydown 监听,避免两个监听打架)。
  */
+
+/** 圈禁候选:弹层内可聚焦且未禁用的控件(按钮/输入;隐藏目标排除)。 */
+function focusableIn(root: HTMLElement): HTMLElement[] {
+  return Array.from(
+    root.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]',
+    ),
+  ).filter((el) => el.offsetWidth > 0 || el.offsetHeight > 0);
+}
 
 export interface NewSessionSheetProps {
   open: boolean;
@@ -46,19 +57,74 @@ export function NewSessionSheet({ open, agents, creating, error, onClose, onCrea
     }
   }, [open]);
 
-  /* Esc 关闭 */
+  const rootRef = useRef<HTMLElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  /* 回调最新化:App 传入的 onClose 是内联箭头,引用每次渲染都变;
+   * 用 ref 供稳定监听读取,焦点/圈禁 effect 只随 open 变化重跑 */
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
+  /* 焦点管理:打开时记录打开前焦点(document.activeElement)并移入弹层;
+   * 关闭/卸载时还原(prev 已随视图卸载则跳过) */
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    if (document.activeElement instanceof HTMLElement) {
+      prevFocusRef.current = document.activeElement;
+    }
+    rootRef.current?.focus();
+    return () => {
+      const prev = prevFocusRef.current;
+      prevFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [open]);
+
+  /* Esc 关闭 + Tab 圈禁:与既有 Esc 语义合并为单一 keydown 监听
+   * (Tab 到末元素后回首个,Shift+Tab 到首元素后回末个;卸载清理) */
   useEffect(() => {
     if (!open) {
       return;
     }
     function handleKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') {
+        return;
+      }
+      const root = rootRef.current;
+      if (!root) {
+        return;
+      }
+      const focusables = focusableIn(root);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !root.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !root.contains(active)) {
+        event.preventDefault();
+        first.focus();
       }
     }
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) {
     return null;
@@ -84,7 +150,14 @@ export function NewSessionSheet({ open, agents, creating, error, onClose, onCrea
   return (
     <>
       <div className="sheet-backdrop" onClick={onClose} aria-hidden="true" />
-      <section className="sheet-root" role="dialog" aria-modal="true" aria-label="新会话">
+      <section
+        className="sheet-root"
+        role="dialog"
+        aria-modal="true"
+        aria-label="新会话"
+        ref={rootRef}
+        tabIndex={-1}
+      >
         <div className="sheet-grab" aria-hidden="true" />
         <div className="sheet-head">
           <div className="sheet-title">新会话</div>

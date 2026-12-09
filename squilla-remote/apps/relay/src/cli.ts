@@ -11,7 +11,8 @@ import { q } from "./db";
 function usage(): never {
 	console.log(`用法:
   node cli.js user add <name> <password>
-  node cli.js host pair <name>
+  node cli.js host pair <name> [ownerUser]
+  node cli.js host claim <hostId> <ownerUser>
   node cli.js host list`);
 	process.exit(1);
 }
@@ -30,22 +31,43 @@ if (cmd === "user" && sub === "add") {
 	}
 } else if (cmd === "host" && sub === "pair") {
 	const name = a ?? "unnamed-host";
+	const ownerName = b;
+	let ownerUserId: string | null = null;
+	if (ownerName) {
+		const owner = q.getUserByNamePublic.get(ownerName) as { id: string } | undefined;
+		if (!owner) {
+			console.error(`owner 用户不存在: ${ownerName}`);
+			process.exit(1);
+		}
+		ownerUserId = owner.id;
+	}
 	const id = crypto.randomUUID();
 	const token = crypto.randomBytes(24).toString("hex");
-	q.insertHost.run(id, name, sha256Hex(token), Date.now());
+	q.insertHost.run(id, name, sha256Hex(token), ownerUserId, Date.now());
 	console.log(JSON.stringify({ hostId: id, token }, null, 2));
 	console.log("把上面这个 token 填入 host-agent 配置(仅显示这一次)。");
 } else if (cmd === "host" && sub === "list") {
 	for (const row of q.listHosts.all() as Array<{
 		id: string;
 		name: string;
+		ownerUserId: string | null;
 		lastSeenAt: number | null;
 	}>) {
 		const seen = row.lastSeenAt
 			? new Date(row.lastSeenAt).toISOString()
 			: "never";
-		console.log(`${row.id}  ${row.name}  last_seen: ${seen}`);
+		console.log(`${row.id}  ${row.name}  owner: ${row.ownerUserId ?? "(unclaimed)"}  last_seen: ${seen}`);
 	}
+} else if (cmd === "host" && sub === "claim") {
+	const [hostId, ownerName] = [a, b];
+	if (!hostId || !ownerName) usage();
+	const owner = q.getUserByNamePublic.get(ownerName) as { id: string } | undefined;
+	if (!owner) {
+		console.error(`owner 用户不存在: ${ownerName}`);
+		process.exit(1);
+	}
+	q.claimHost.run(owner.id, hostId);
+	console.log(`主机 ${hostId} 已绑定给 ${ownerName}`);
 } else {
 	usage();
 }

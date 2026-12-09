@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { NoticeItem } from '../../lib/viewModels';
 
 export interface NoticeCardProps {
@@ -66,7 +67,7 @@ function noticeIcon(level: NoticeItem['level']) {
  * 通知卡:三色 info→var(--idle) / warning→var(--amber) / error→var(--failed);
  * 左侧 3px 色条 + 对应图标(信息 / 警告 / 圆叉)+ 13px 文本。
  */
-export function NoticeCard({ item }: NoticeCardProps) {
+function NoticeCardInner({ item }: NoticeCardProps) {
   return (
     <div className={`notice-card notice-${item.level}`}>
       <span className="notice-ico">{noticeIcon(item.level)}</span>
@@ -74,3 +75,6 @@ export function NoticeCard({ item }: NoticeCardProps) {
     </div>
   );
 }
+
+/** memo 包裹:通知是一次性条目,引用稳定后不随流式批次重渲染。 */
+export const NoticeCard = memo(NoticeCardInner);

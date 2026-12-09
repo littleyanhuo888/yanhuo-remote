@@ -480,30 +480,36 @@ func (s *Server) IsRelayHostOnline(organizationID, machineID string) bool {
 	return s.relay.hosts[organizationID+":"+machineID] != nil
 }
 
-func (s *Server) StartRelayJanitor() {
+func (s *Server) StartRelayJanitor(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(45 * time.Second)
 		defer ticker.Stop()
-		for now := range ticker.C {
-			s.relay.mu.Lock()
-			stale := make([]struct {
-				hostID string
-				host   *relayHost
-			}, 0)
-			for hostID, host := range s.relay.hosts {
-				if now.UnixMilli()-host.lastSeen.Load() > 90_000 {
-					delete(s.relay.hosts, hostID)
-					stale = append(stale, struct {
-						hostID string
-						host   *relayHost
-					}{hostID: hostID, host: host})
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				_ = now
+				s.relay.mu.Lock()
+				stale := make([]struct {
+					hostID string
+					host   *relayHost
+				}, 0)
+				for hostID, host := range s.relay.hosts {
+					if now.UnixMilli()-host.lastSeen.Load() > 90_000 {
+						delete(s.relay.hosts, hostID)
+						stale = append(stale, struct {
+							hostID string
+							host   *relayHost
+						}{hostID: hostID, host: host})
+					}
 				}
-			}
-			s.relay.mu.Unlock()
-			for _, entry := range stale {
-				_ = entry.host.conn.Close(relayCloseStaleHost, "no keepalive from host")
-				s.failHostStreams(entry.hostID, errors.New("host keepalive timed out"))
-				logRequest("relay host stale %s", entry.hostID)
+				s.relay.mu.Unlock()
+				for _, entry := range stale {
+					_ = entry.host.conn.Close(relayCloseStaleHost, "no keepalive from host")
+					s.failHostStreams(entry.hostID, errors.New("host keepalive timed out"))
+					logRequest("relay host stale %s", entry.hostID)
+				}
 			}
 		}
 	}()

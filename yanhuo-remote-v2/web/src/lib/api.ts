@@ -99,6 +99,7 @@ export async function callHostRpc(
   hostId: string,
   method: RpcMethod,
   params?: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   const requestId = createRequestId();
   const payload = await request<unknown>(settings.relayUrl, `/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
@@ -111,6 +112,7 @@ export async function callHostRpc(
       ...(params === undefined ? {} : { params }),
     },
     timeoutMs: 35_000,
+    signal,
   });
 
   if (!payload || typeof payload !== 'object') {
@@ -141,6 +143,7 @@ async function request<T>(
     token?: string;
     body?: unknown;
     timeoutMs?: number;
+    signal?: AbortSignal;
   },
 ): Promise<T> {
   const baseUrl = normalizeRelayUrl(relayUrl);
@@ -148,6 +151,13 @@ async function request<T>(
   const timeoutMs = options.timeoutMs ?? 15_000;
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  if (options.signal) {
+    if (options.signal.aborted) {
+      controller.abort();
+    } else {
+      options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
 
   const headers = new Headers();
   if (options.body !== undefined) {

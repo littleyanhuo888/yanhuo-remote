@@ -65,7 +65,8 @@ function b64url(input) {
 }
 
 function mint(secret, hostId, role) {
-	const payload = b64url(JSON.stringify({ host: hostId, role }));
+	const exp = Math.floor(Date.now() / 1000) + 30 * 24 * 3600;
+	const payload = b64url(JSON.stringify({ host: hostId, role, exp }));
 	const sig = b64url(
 		crypto.createHmac("sha256", secret).update(payload).digest(),
 	);
@@ -100,8 +101,9 @@ const config = loadConfig();
 // ---------- 本地服务存活检查 ----------
 async function probeLocal() {
 	try {
-		const res = await fetch(`http://127.0.0.1:${config.localPort}/api/models`, {
-			signal: AbortSignal.timeout(1500),
+		const res = await fetch(`http://127.0.0.1:${config.localPort}/api/health`, {
+			headers: { authorization: `Bearer ${config.clientToken}` },
+			signal: AbortSignal.timeout(2500),
 		});
 		return res.ok;
 	} catch {
@@ -117,9 +119,16 @@ async function ensureLocalServer() {
 		return;
 	}
 	console.log(`[host] 本地服务未运行,启动 server.mjs`);
+	if (child && child.exitCode === null && !child.killed) return;
 	child = spawn(process.execPath, [path.join(__dirname, "server.mjs")], {
 		cwd: __dirname,
 		stdio: "inherit",
+		env: {
+			...process.env,
+			YANHUO_CHAT_TOKEN: config.clientToken,
+			YANHUO_CHAT_SECRET: config.secret,
+			YANHUO_CHAT_HOST_ID: config.hostId,
+		},
 	});
 	child.on("exit", (code) => {
 		console.log(`[host] server.mjs 退出(${code}),3s 后重连时再拉起`);
@@ -173,7 +182,7 @@ function handleHttp(dial, frame) {
 	upstream.setTimeout(10 * 60_000, () => upstream.destroy(new Error("upstream timeout")));
 	upstream.on("error", (error) => {
 		console.log("[host] upstream error", error.message);
-		if (dial.readyState !== 1) return;
+		if (dial.__tooLarge || dial.readyState !== 1) return;
 		const body = Buffer.from(JSON.stringify({ error: `host: ${error.message}` }));
 		dial.send(
 			JSON.stringify({
@@ -204,6 +213,17 @@ function localHeaders(input, method) {
 
 function finishBody(dial) {
 	const upstream = dial.__upstream;
+	if (dial.__tooLarge) {
+		upstream?.destroy();
+		if (dial.readyState === 1) {
+			dial.send(JSON.stringify({ type: "http:response", status: 413, headers: { "content-type": "application/json; charset=utf-8" } }));
+			dial.send(Buffer.from(JSON.stringify({ error: "Payload Too Large" })));
+			dial.send('{"type":"http:end"}');
+		}
+		dial.__upstream = null;
+		dial.__body = null;
+		return;
+	}
 	if (!upstream) return;
 	const body = Buffer.concat(dial.__body ?? []);
 	upstream.end(body);
@@ -286,7 +306,14 @@ function openDial(message) {
 		}
 		if (!request) return;
 		// 二进制帧 = 请求体;请求体通常很小,先攒着,end 时一次写入
-		dial.__body?.push(Buffer.from(data));
+		const chunk = Buffer.from(data);
+		dial.__bodySize = (dial.__bodySize ?? 0) + chunk.length;
+		if (dial.__bodySize > 4 * 1024 * 1024) {
+			dial.__tooLarge = true;
+			dial.__upstream?.destroy();
+			return;
+		}
+		dial.__body?.push(chunk);
 	});
 
 	dial.addEventListener("close", () => {
@@ -306,5 +333,9 @@ process.on("SIGINT", () => {
 });
 
 console.log(`[host] 配置:${CONFIG_PATH}`);
-console.log(`[host] 手机访问:${config.relayUrl}/hosts/${encodeURIComponent(config.hostId)}/?token=${config.clientToken}`);
+if (process.stdout.isTTY || process.argv.includes("--show-token")) {
+	console.log(`[host] 手机访问:${config.relayUrl}/hosts/${encodeURIComponent(config.hostId)}/?token=${config.clientToken}`);
+} else {
+	console.log("[host] 手机访问 URL 已生成;为避免日志泄露完整 token,请用 --show-token 打印或重新执行 --init 查看获取方式");
+}
 connect();

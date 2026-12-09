@@ -169,11 +169,27 @@ const json = (res, status, body) => {
 	res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
 	res.end(JSON.stringify(body));
 };
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const readBody = (req) =>
 	new Promise((resolve, reject) => {
 		let data = "";
-		req.on("data", (c) => (data += c));
+		let size = 0;
+		let tooLarge = false;
+		req.on("data", (c) => {
+			size += c.length;
+			if (size > MAX_BODY_BYTES) {
+				tooLarge = true;
+				data = "";
+				// Drain the rest of the upload without retaining it, so the
+				// socket stays alive long enough to return a real 413 response.
+				req.resume();
+				reject(Object.assign(new Error("Payload Too Large"), { statusCode: 413 }));
+				return;
+			}
+			data += c;
+		});
 		req.on("end", () => {
+			if (tooLarge) return;
 			try {
 				resolve(data ? JSON.parse(data) : {});
 			} catch (e) {
@@ -183,10 +199,79 @@ const readBody = (req) =>
 		req.on("error", reject);
 	});
 
+// ---------- 可选访问鉴权 ----------
+// 本机直接运行时默认兼容无 token;host.mjs 拉起或设置 YANHUO_CHAT_TOKEN 后,
+// 除 /api/health 外的 API 都必须带合法 Bearer/cookie token。host.mjs 每次
+// 启动都会重新 mint 带 exp 的 clientToken,因此 server 优先按 secret+hostId
+// 验签,而不是把 token 字符串固定全等比较;手动配置的固定 token 仍兼容。
+const ACCESS_TOKEN = process.env.YANHUO_CHAT_TOKEN ?? "";
+const TOKEN_SECRET = process.env.YANHUO_CHAT_SECRET ?? "";
+const TOKEN_HOST_ID = process.env.YANHUO_CHAT_HOST_ID ?? "";
+const HMAC_AUTH_ENABLED = Boolean(TOKEN_SECRET && TOKEN_HOST_ID);
+
+function readCookie(req, name) {
+	for (const part of String(req.headers.cookie ?? "").split(/;\s*/)) {
+		const idx = part.indexOf("=");
+		if (part.slice(0, idx) === name) return decodeURIComponent(part.slice(idx + 1));
+	}
+	return "";
+}
+
+function base64urlDecode(input) {
+	return Buffer.from(String(input).replace(/-/g, "+").replace(/_/g, "/"), "base64");
+}
+
+function constantTimeEqualString(a, b) {
+	const left = Buffer.from(String(a));
+	const right = Buffer.from(String(b));
+	// Hash both sides so even the length comparison does not become a cheap oracle.
+	const leftHash = crypto.createHash("sha256").update(left).digest();
+	const rightHash = crypto.createHash("sha256").update(right).digest();
+	const sameLength = left.length === right.length;
+	const sameBytes = crypto.timingSafeEqual(leftHash, rightHash);
+	return sameLength && sameBytes;
+}
+
+function validSignedClientToken(token) {
+	if (!HMAC_AUTH_ENABLED) return false;
+	const parts = String(token).split(".");
+	if (parts.length !== 3 || parts[0] !== "v1") return false;
+	const [version, payload, signature] = parts;
+	void version;
+	const expected = crypto.createHmac("sha256", TOKEN_SECRET).update(payload).digest();
+	const actual = base64urlDecode(signature);
+	if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return false;
+	try {
+		const body = JSON.parse(base64urlDecode(payload).toString("utf8"));
+		return body.role === "client" && body.host === TOKEN_HOST_ID && Number(body.exp) * 1000 > Date.now();
+	} catch {
+		return false;
+	}
+}
+
+function tokenValueAllowed(token) {
+	if (!token) return false;
+	if (validSignedClientToken(token)) return true;
+	// In host-managed mode a v1 token must stand or fall by its signature,
+	// role, host binding and expiry. In particular, the exact token copied into
+	// ACCESS_TOKEN at spawn time must not become a permanent expiry bypass.
+	if (HMAC_AUTH_ENABLED && String(token).startsWith("v1.")) return false;
+	return Boolean(ACCESS_TOKEN) && constantTimeEqualString(token, ACCESS_TOKEN);
+}
+
+function tokenAllowed(req) {
+	if (!ACCESS_TOKEN && !HMAC_AUTH_ENABLED) return true;
+	const bearer = String(req.headers.authorization ?? "");
+	const token = bearer.startsWith("Bearer ") ? bearer.slice(7) : readCookie(req, "yh_token");
+	return tokenValueAllowed(token);
+}
+
 // ---------- API ----------
 async function handleApi(req, res, url) {
 	const p = url.pathname;
 
+	// host.mjs uses this lightweight endpoint to avoid spawning a duplicate
+	// server while an old local instance is busy; keep it available for probing.
 	if (p === "/api/health") {
 		return json(res, 200, {
 			ok: true,
@@ -194,6 +279,10 @@ async function handleApi(req, res, url) {
 			host: { name: os.hostname(), platform: process.platform, online: true },
 			providers: PROVIDERS.length,
 		});
+	}
+
+	if (!tokenAllowed(req)) {
+		return json(res, 401, { error: "missing or invalid access token" });
 	}
 
 	if (p === "/api/config") {
@@ -363,20 +452,33 @@ async function handleChat(req, res) {
 	let assistantText = "";
 	try {
 		const target = resolveModel(model);
-		const upstream = await fetch(`${target.provider.baseUrl}/chat/completions`, {
+		const abort = new AbortController();
+		const timeout = setTimeout(() => abort.abort(), 300000);
+		req.socket.on("close", () => abort.abort());
+		res.on("close", () => abort.abort());
+		const payloadFor = (includeUsage) => JSON.stringify({
+			model: target.model,
+			messages,
+			stream: true,
+			...(includeUsage ? { stream_options: { include_usage: true } } : {}),
+		});
+		const requestUpstream = (includeUsage) => fetch(`${target.provider.baseUrl}/chat/completions`, {
 			method: "POST",
 			headers: {
 				authorization: `Bearer ${target.provider.apiKey}`,
 				"content-type": "application/json",
 				accept: "text/event-stream",
 			},
-			body: JSON.stringify({
-				model: target.model,
-				messages,
-				stream: true,
-			}),
-			signal: AbortSignal.timeout(300000),
+			body: payloadFor(includeUsage),
+			signal: abort.signal,
 		});
+		let upstream = await requestUpstream(true);
+		if (upstream.status === 400) {
+			// Some compatible-but-nonstandard upstreams reject stream_options.
+			await upstream.text().catch(() => "");
+			upstream = await requestUpstream(false);
+		}
+		res.on("close", () => clearTimeout(timeout));
 		if (!upstream.ok || !upstream.body) {
 			const detail = await upstream.text().catch(() => "");
 			send("error", { message: `LLM ${upstream.status}: ${detail.slice(0, 500)}` });
@@ -480,7 +582,7 @@ const server = http.createServer(async (req, res) => {
 	try {
 		// 手机首次带 ?token 进入:落成 HttpOnly cookie,后续静态资源/接口自动带上
 		const queryToken = url.searchParams.get("token");
-		if (queryToken) {
+		if (queryToken && ((!ACCESS_TOKEN && !HMAC_AUTH_ENABLED) || tokenValueAllowed(queryToken))) {
 			res.setHeader(
 				"set-cookie",
 				`yh_token=${encodeURIComponent(queryToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${req.headers["x-forwarded-proto"] === "https" ? "; Secure" : ""}`,
@@ -489,7 +591,7 @@ const server = http.createServer(async (req, res) => {
 		if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
 		return serveStatic(req, res, url);
 	} catch (e) {
-		json(res, 500, { error: String(e?.message ?? e) });
+		json(res, e?.statusCode ?? 500, { error: String(e?.message ?? e) });
 	}
 });
 

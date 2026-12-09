@@ -1,9 +1,17 @@
+param(
+    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\YanhuoRemote'),
+    [string]$BuiltDir = (Join-Path $PSScriptRoot '..\..\paradev-build\apps\desktop\release\win-unpacked')
+)
+
 $ErrorActionPreference = 'Stop'
-$install = 'C:\Users\华为\AppData\Local\Programs\YanhuoRemote'
-$built = 'D:\我下载的\vibe coding\远程访问Windows临时魔改版\yanhuo remote\paradev-build\apps\desktop\release\win-unpacked'
+$install = $InstallDir
+$built = $BuiltDir
 
 if (!(Test-Path (Join-Path $built 'resources\app.asar'))) {
-    throw 'built app.asar missing'
+    throw "built app.asar missing: $built"
+}
+if (!(Test-Path (Join-Path $install 'resources'))) {
+    throw "install resources missing: $install"
 }
 
 $running = Get-Process YanhuoRemote -ErrorAction SilentlyContinue

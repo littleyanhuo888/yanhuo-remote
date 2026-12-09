@@ -102,6 +102,10 @@ function connectOnce(): Promise<void> {
 
 		ws.on("close", (code, reason) => {
 			cleanup();
+			if (code === 4409) {
+				stopped = true;
+				console.error("[host-agent] 另一使用相同 token 的实例已上线,本实例停止重连以避免互踢。请停止重复实例或重新配对 token。");
+			}
 			const hint = describeRelayClose(code);
 			console.warn(
 				`[host-agent] 控制通道断开 code=${code}${hint ? ` (${hint})` : ""}${reason ? ` reason=${reason}` : ""}`,

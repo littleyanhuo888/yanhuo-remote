@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SessionRecord } from '../../lib/types';
 import type { ConfigOption } from '../../lib/viewModels';
 import './sheets.css';
@@ -7,7 +7,20 @@ import './sheets.css';
  * 会话设置弹层(M1 设计 §6.1:modes + model/effort + 可用指令)。
  * 模式 chips / 配置行 / 值选择小卡(底部小卡)/ 指令清单全部走 props 回调;
  * busy 期间全部控件禁用,顶部出现 amber 2px 不定进度条。
+ * 焦点管理:打开时记录打开前焦点并移入弹层,关闭/卸载还原;
+ * 值选择小卡打开时焦点移入小卡,关闭时还原到打开它的配置行;
+ * Tab 圈禁随层级切换(picker 开 → 圈在小卡内;否则圈在弹层内),
+ * 与既有"Esc 优先关小卡、其次关弹层"合并为单一 keydown 监听。
  */
+
+/** 圈禁候选:容器内可聚焦且未禁用的控件(按钮/输入;隐藏目标排除)。 */
+function focusableIn(root: HTMLElement): HTMLElement[] {
+  return Array.from(
+    root.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]',
+    ),
+  ).filter((el) => el.offsetWidth > 0 || el.offsetHeight > 0);
+}
 
 export interface SettingsSheetProps {
   open: boolean;
@@ -55,6 +68,13 @@ export function SettingsSheet({
 }: SettingsSheetProps) {
   const [pickerOption, setPickerOption] = useState<ConfigOption | null>(null);
 
+  const rootRef = useRef<HTMLElement | null>(null);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const pickerOpenerRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const pickerOpenRef = useRef(false);
+
   /* 每次打开重置值选择小卡 */
   useEffect(() => {
     if (open) {
@@ -62,24 +82,88 @@ export function SettingsSheet({
     }
   }, [open]);
 
-  /* Esc:优先关值选择小卡,其次关弹层 */
+  /* 回调/小卡开合状态最新化:onClose 是内联箭头,引用每次渲染都变;
+   * 用 ref 供稳定监听读取,焦点/圈禁 effect 只随 open 变化重跑 */
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    pickerOpenRef.current = pickerOption !== null;
+  });
+
+  /* 焦点管理:打开时记录打开前焦点(document.activeElement)并移入弹层;
+   * 关闭/卸载时还原(prev 已随视图卸载则跳过) */
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    if (document.activeElement instanceof HTMLElement) {
+      prevFocusRef.current = document.activeElement;
+    }
+    rootRef.current?.focus();
+    return () => {
+      const prev = prevFocusRef.current;
+      prevFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [open]);
+
+  /* Esc(优先关小卡,其次关弹层)+ Tab 圈禁,合并为单一 keydown 监听:
+   * 小卡打开时圈在其内(其后被 scrim 遮住的配置行不可达),否则圈在弹层内 */
   useEffect(() => {
     if (!open) {
       return;
     }
     function handleKey(event: KeyboardEvent) {
-      if (event.key !== 'Escape') {
+      if (event.key === 'Escape') {
+        if (pickerOpenRef.current) {
+          setPickerOption(null);
+        } else {
+          onCloseRef.current();
+        }
         return;
       }
-      if (pickerOption !== null) {
-        setPickerOption(null);
-      } else {
-        onClose();
+      if (event.key !== 'Tab') {
+        return;
+      }
+      const scope = (pickerOpenRef.current ? pickerRef.current : null) ?? rootRef.current;
+      if (!scope) {
+        return;
+      }
+      const focusables = focusableIn(scope);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !scope.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !scope.contains(active)) {
+        event.preventDefault();
+        first.focus();
       }
     }
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose, pickerOption]);
+  }, [open]);
+
+  /* 小卡焦点:打开时移入小卡;关闭(Esc/选中/scrim 点击)时还原到打开它的配置行 */
+  useEffect(() => {
+    if (pickerOption !== null) {
+      pickerRef.current?.focus();
+    } else {
+      const opener = pickerOpenerRef.current;
+      pickerOpenerRef.current = null;
+      if (opener && opener.isConnected) {
+        opener.focus();
+      }
+    }
+  }, [pickerOption]);
 
   if (!open) {
     return null;
@@ -100,7 +184,14 @@ export function SettingsSheet({
   return (
     <>
       <div className="sheet-backdrop" onClick={onClose} aria-hidden="true" />
-      <section className="sheet-root" role="dialog" aria-modal="true" aria-label="会话设置">
+      <section
+        className="sheet-root"
+        role="dialog"
+        aria-modal="true"
+        aria-label="会话设置"
+        ref={rootRef}
+        tabIndex={-1}
+      >
         {busy ? <div className="sheet-busy" aria-hidden="true" /> : null}
         <div className="sheet-grab" aria-hidden="true" />
         <div className="sheet-head">
@@ -155,7 +246,10 @@ export function SettingsSheet({
                     className="sheet-cfg-row"
                     disabled={busy}
                     aria-haspopup="dialog"
-                    onClick={() => setPickerOption(option)}
+                    onClick={(e) => {
+                      pickerOpenerRef.current = e.currentTarget;
+                      setPickerOption(option);
+                    }}
                   >
                     <span className="sheet-cfg-main">
                       <span className="sheet-cfg-label">{option.label}</span>
@@ -187,7 +281,13 @@ export function SettingsSheet({
         {pickerOption ? (
           <>
             <div className="sheet-picker-scrim" onClick={() => setPickerOption(null)} aria-hidden="true" />
-            <div className="sheet-picker" role="dialog" aria-label={`选择${pickerOption.label}`}>
+            <div
+              className="sheet-picker"
+              role="dialog"
+              aria-label={`选择${pickerOption.label}`}
+              ref={pickerRef}
+              tabIndex={-1}
+            >
               <div className="sheet-picker-title">{pickerOption.label}</div>
               <div className="sheet-picker-list">
                 {pickerOption.values.length === 0 ? (

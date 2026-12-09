@@ -40,6 +40,10 @@ type Options struct {
 	// OnStderr receives the agent's stderr output as it arrives. The
 	// client always keeps a bounded tail for error messages either way.
 	OnStderr func(chunk string)
+	// EventQueueCapacity bounds queued session events. Zero means 4096. If a
+	// consumer falls that far behind, the oldest queued event is replaced by a
+	// queue_overflow marker instead of blocking JSON-RPC response parsing.
+	EventQueueCapacity int
 }
 
 // Client drives one ACP agent subprocess. The zero value is unusable;
@@ -82,7 +86,7 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	client := &Client{
 		opts:     opts,
 		cmd:      cmd,
-		events:   newEventQueue(),
+		events:   newEventQueue(opts.EventQueueCapacity),
 		waitDone: make(chan struct{}),
 	}
 	client.rpc = newRPCConn(cmd.Stdin(), rpcHandlers{
@@ -150,9 +154,9 @@ func (c *Client) StderrTail() string {
 func (c *Client) PID() int { return c.cmd.PID() }
 
 // Events returns the channel every agent message is normalized into. It
-// closes when the agent's stdout closes. Events are buffered unboundedly
-// inside the client, so a slow consumer never blocks the read pump —
-// memory is the trade-off, which a skeleton accepts.
+// closes when the agent's stdout closes. Events are buffered with a bounded
+// queue so a slow consumer never blocks the read pump or grows memory without
+// limit; overflow is surfaced through an explicit queue_overflow marker.
 func (c *Client) Events() <-chan NormalizedEvent { return c.events.out }
 
 func (c *Client) startupTimeout() time.Duration {
@@ -385,30 +389,133 @@ func (c *Client) Close() error {
 	return closeErr
 }
 
-// eventQueue is an unbounded buffer between the read pump and the
-// consumer's channel so a slow consumer can never stall frame parsing.
-type eventQueue struct {
-	mu     sync.Mutex
-	cond   *sync.Cond
-	queue  []NormalizedEvent
-	closed bool
-	out    chan NormalizedEvent
+// InjectEventBarrier appends an internal synchronization marker to the event
+// stream. The returned channel is closed when a consumer observes the barrier.
+// The second return value is false when the queue was already closed and the
+// marker could not be enqueued; callers can then fall back to the event
+// channel's close as their drain signal.
+func (c *Client) InjectEventBarrier() (<-chan struct{}, bool) {
+	state := &eventBarrierState{done: make(chan struct{})}
+	event := NormalizedEvent{Kind: eventKindEventBarrier, barrier: state}
+	if !c.events.push(event) {
+		close(state.done)
+		return state.done, false
+	}
+	return state.done, true
 }
 
-func newEventQueue() *eventQueue {
-	q := &eventQueue{out: make(chan NormalizedEvent)}
+const (
+	eventKindQueueOverflow = EventKind("queue_overflow")
+	eventKindEventBarrier  = EventKind("acp_event_barrier")
+)
+
+type eventBarrierState struct {
+	done chan struct{}
+	once sync.Once
+}
+
+// CompleteEventBarrier marks an internal barrier as observed. It is idempotent
+// and is a no-op for ordinary events or barriers without completion state.
+func CompleteEventBarrier(event NormalizedEvent) {
+	if event.barrier != nil {
+		event.barrier.once.Do(func() { close(event.barrier.done) })
+	}
+}
+
+func queueOverflowEvent() NormalizedEvent {
+	return NormalizedEvent{Kind: eventKindQueueOverflow, Text: "acp event queue overflow: oldest event discarded"}
+}
+
+func isQueueOverflow(event NormalizedEvent) bool { return event.Kind == eventKindQueueOverflow }
+
+// eventQueue is a bounded buffer between the read pump and the consumer's
+// channel. Blocking in push would also block parsing of control-plane RPC
+// responses, so overflow discards the oldest queued non-barrier event and keeps
+// an explicit queue_overflow marker that upper layers must surface.
+type eventQueue struct {
+	mu       sync.Mutex
+	cond     *sync.Cond
+	queue    []NormalizedEvent
+	capacity int
+	closed   bool
+	out      chan NormalizedEvent
+	// overflowPending remains true while an overflow marker is queued or
+	// in-flight on out, so a slow consumer cannot cause duplicate markers.
+	overflowPending bool
+}
+
+func newEventQueue(capacity int) *eventQueue {
+	if capacity <= 0 {
+		capacity = 4096
+	}
+	q := &eventQueue{capacity: capacity, out: make(chan NormalizedEvent)}
 	q.cond = sync.NewCond(&q.mu)
 	go q.forward()
 	return q
 }
 
-func (q *eventQueue) push(event NormalizedEvent) {
+func (q *eventQueue) push(event NormalizedEvent) bool {
 	q.mu.Lock()
-	if !q.closed {
-		q.queue = append(q.queue, event)
-		q.cond.Signal()
+	if q.closed {
+		q.mu.Unlock()
+		return false
 	}
+	if len(q.queue) >= q.capacity {
+		q.makeRoomLocked()
+	}
+	q.queue = append(q.queue, event)
+	q.cond.Signal()
 	q.mu.Unlock()
+	return true
+}
+
+// makeRoomLocked frees one slot for a newly pushed event. Ordinary events are
+// the only discardable entries: synchronization barriers must survive overflow
+// even in the degenerate case where preserving them temporarily exceeds the
+// configured ordinary-event capacity.
+func (q *eventQueue) makeRoomLocked() {
+	if len(q.queue) == 0 {
+		return
+	}
+	if q.overflowPending || isQueueOverflow(q.queue[0]) {
+		// The marker itself remains a single head entry. Usually q.queue[1] is
+		// the oldest ordinary event; scan because a barrier may occupy that slot.
+		// When the marker is already in-flight on out it is no longer physically
+		// at q.queue[0], but overflowPending still suppresses duplicate markers.
+		start := 0
+		if isQueueOverflow(q.queue[0]) {
+			start = 1
+		}
+		q.dropOldestOrdinaryLocked(start)
+		return
+	}
+	if q.capacity >= 2 {
+		// One slot is needed for the overflow marker and one for the incoming
+		// event, so the two oldest ordinary events are discarded when available.
+		q.dropOldestOrdinaryLocked(0)
+		q.dropOldestOrdinaryLocked(0)
+		q.queue = append([]NormalizedEvent{queueOverflowEvent()}, q.queue...)
+		q.overflowPending = true
+		return
+	}
+	// Capacity one cannot represent both an overflow marker and the newest event;
+	// prefer the newest event and remove one discardable old entry if any exists.
+	q.dropOldestOrdinaryLocked(0)
+}
+
+func (q *eventQueue) dropOldestOrdinaryLocked(start int) bool {
+	for i := start; i < len(q.queue); i++ {
+		if IsEventBarrier(q.queue[i]) || isQueueOverflow(q.queue[i]) {
+			continue
+		}
+		q.queue = append(q.queue[:i], q.queue[i+1:]...)
+		return true
+	}
+	return false
+}
+
+func IsEventBarrier(event NormalizedEvent) bool {
+	return event.Kind == eventKindEventBarrier
 }
 
 func (q *eventQueue) close() {
@@ -433,5 +540,10 @@ func (q *eventQueue) forward() {
 		q.queue = q.queue[1:]
 		q.mu.Unlock()
 		q.out <- event
+		if isQueueOverflow(event) {
+			q.mu.Lock()
+			q.overflowPending = false
+			q.mu.Unlock()
+		}
 	}
 }

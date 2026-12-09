@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"time"
 )
 
@@ -121,6 +122,11 @@ func (s *Store) JournalSince(ctx context.Context, sessionID string, sinceSeq int
 		}
 		ev.TurnID = turnID.String
 		ev.LargeBlobPath = blobPath.String
+		if ev.PayloadJSON == "" && ev.LargeBlobPath != "" {
+			if data, readErr := os.ReadFile(ev.LargeBlobPath); readErr == nil {
+				ev.PayloadJSON = string(data)
+			}
+		}
 		out = append(out, ev)
 	}
 	return out, rows.Err()

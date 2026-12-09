@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import type { PlanItem, PlanStep } from '../../lib/viewModels';
 
 export interface PlanCardProps {
@@ -18,8 +18,11 @@ function planStepClass(status: string): string {
 /**
  * 计划卡:标题行(图标 + 「计划」 + 右侧 N/M 完成计数)点击整卡折叠;
  * 步骤行状态图标 ○ / ◐ / ✓ 全部 SVG 绘制;completed 文字删除线(var(--faint))。
+ * 头部 aria-label 带完成计数与折叠意图(如"计划,已完成 2/3,点按折叠");
+ * 步骤容器 role=list/listitem,供读屏逐行播报(补丁 02 R1 欠账补齐)。
+ * memo:计划补丁只换受影响计划卡的引用;步骤行再按 step 引用细化跳过。
  */
-export function PlanCard({ item }: PlanCardProps) {
+function PlanCardInner({ item }: PlanCardProps) {
   const [collapsed, setCollapsed] = useState(false);
   const done = item.steps.filter((step) => step.status === 'completed').length;
   return (
@@ -28,6 +31,7 @@ export function PlanCard({ item }: PlanCardProps) {
         type="button"
         className="plan-head hit"
         aria-expanded={!collapsed}
+        aria-label={`计划,已完成 ${done}/${item.steps.length},${collapsed ? '点按展开' : '点按折叠'}`}
         onClick={() => setCollapsed(!collapsed)}
       >
         <svg
@@ -69,7 +73,7 @@ export function PlanCard({ item }: PlanCardProps) {
         </svg>
       </button>
       <div className="plan-steps-wrap">
-        <div className="plan-steps">
+        <div className="plan-steps" role="list">
           {item.steps.map((step) => (
             <PlanStepRow key={step.id} step={step} />
           ))}
@@ -79,16 +83,20 @@ export function PlanCard({ item }: PlanCardProps) {
   );
 }
 
-function PlanStepRow({ step }: { step: PlanStep }) {
+/** memo 包裹:仅当 item 引用变化(plan/plan_update 命中)时重渲染。 */
+export const PlanCard = memo(PlanCardInner);
+
+/** memo:聚合器合并补丁时未变的步骤对象保持引用,对应行直接跳过。 */
+const PlanStepRow = memo(function PlanStepRow({ step }: { step: PlanStep }) {
   return (
-    <div className={planStepClass(step.status)}>
+    <div className={planStepClass(step.status)} role="listitem">
       <span className="plan-mark">
         <PlanStepMark status={step.status} />
       </span>
       <span className="plan-text">{step.text}</span>
     </div>
   );
-}
+});
 
 /** 步骤状态图标:○(pending,var(--faint))/ ◐(in_progress,描边圆+半填,var(--working))/ ✓(completed,var(--idle)) */
 function PlanStepMark({ status }: { status: string }) {

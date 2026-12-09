@@ -16,19 +16,16 @@ const APPROVAL_OPTIONS = [
   { optionId: 'reject_once', name: '本次拒绝', kind: 'reject_once' },
 ];
 
-/** 打开会话:恢复横幅 + 问候 + 会话态(usage/mode/config/commands)。 */
+/** 打开会话:恢复事件 + 中性问候 + 会话态(usage/mode/config/commands)。
+ * P1-1:不再发送 session_info_update —— 剧本硬编码标题会顶掉所有会话的真实标题;
+ * 开场问候改为中性文案,新建会话与恢复会话都适用。 */
 export function openingScript(): ScriptedStep[] {
   return [
     { delayMs: 250, eventType: 'session_resumed', payload: { kind: 'session_resumed' } },
     {
-      delayMs: 600,
-      eventType: 'session_info_update',
-      payload: { kind: 'session_info_update', title: '远程调试会话' },
-    },
-    {
       delayMs: 350,
       eventType: 'agent_message',
-      payload: { kind: 'agent_message', messageId: 'm-open', text: '会话已恢复。我在这里,随时可以继续。' },
+      payload: { kind: 'agent_message', messageId: 'm-open', text: '已就绪。发送消息开始对话。' },
     },
     { delayMs: 300, eventType: 'current_mode_update', payload: { kind: 'current_mode_update', modeId: 'default' } },
     {

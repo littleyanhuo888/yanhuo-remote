@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   ChangeEvent as ReactChangeEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -132,6 +132,11 @@ export function ChatComposer(props: ChatComposerProps) {
   const armedRef = useRef(false);
   const holdActiveRef = useRef(false);
   const suppressClickRef = useRef(false);
+  // P2-5:快捷条溢出测量(超宽且未滑到尽头 → 右缘渐隐提示可滑)
+  const qsRef = useRef<HTMLDivElement | null>(null);
+  const qsMeasureRafRef = useRef<number | undefined>(undefined);
+  const [qsOverflow, setQsOverflow] = useState(false);
+  const [qsAtEnd, setQsAtEnd] = useState(true);
 
   const hasContent = text.trim().length > 0;
   const guard = offline && !busy; // 离线守卫;busy 时让位长按停止通道(demo 同款取舍)
@@ -437,6 +442,54 @@ export function ChatComposer(props: ChatComposerProps) {
     }
   }, [stripOpen]);
 
+  /* ═══ P2-5:快捷条溢出渐隐提示(360px 小屏 chips 超宽可滑但滚动条隐藏,无可见提示)═══ */
+
+  const measureQs = useCallback((): void => {
+    const el = qsRef.current;
+    if (!el) {
+      return;
+    }
+    setQsOverflow(el.scrollWidth - el.clientWidth > 1);
+    setQsAtEnd(el.scrollWidth - el.clientWidth - el.scrollLeft <= 1);
+  }, []);
+
+  // 滚动中经 rAF 合帧测量(handler 内不做同步 DOM 读,沿用批次1 的滚动约定)
+  const scheduleQsMeasure = useCallback((): void => {
+    if (qsMeasureRafRef.current !== undefined) {
+      window.cancelAnimationFrame(qsMeasureRafRef.current);
+    }
+    qsMeasureRafRef.current = window.requestAnimationFrame(() => {
+      qsMeasureRafRef.current = undefined;
+      measureQs();
+    });
+  }, [measureQs]);
+
+  // 展开态随开合/条内容变化重测;收起时复位(qs-open 才有 overflow-x,收起态测量无意义)
+  useLayoutEffect(() => {
+    if (stripOpen) {
+      measureQs();
+    } else {
+      setQsOverflow(false);
+      setQsAtEnd(true);
+    }
+  }, [stripOpen, modes, configOptions, measureQs]);
+
+  // 展开期间监听视口变化(旋转/分屏)重测;rAF 合帧,卸载清在途调度
+  useEffect(() => {
+    if (!stripOpen) {
+      return;
+    }
+    const onResize = (): void => scheduleQsMeasure();
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (qsMeasureRafRef.current !== undefined) {
+        window.cancelAnimationFrame(qsMeasureRafRef.current);
+        qsMeasureRafRef.current = undefined;
+      }
+    };
+  }, [stripOpen, scheduleQsMeasure]);
+
   const rootClass = [
     'composer',
     offline ? 'composer-offline' : '',
@@ -463,49 +516,57 @@ export function ChatComposer(props: ChatComposerProps) {
         style={keyboardOffset > 0 ? { transform: `translateY(-${keyboardOffset}px)` } : undefined}
       >
         {hasChips && (
-          <div className={`qs-strip${stripOpen ? ' qs-open' : ''}`} role="group" aria-label="会话快捷设置">
-            {modes.length > 0 && (
-              <div className="qs-modes">
-                {modes.map((mode) => (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    className={`qs-chip qs-mode hit${mode.id === modeId ? ' qs-sel' : ''}`}
-                    aria-pressed={mode.id === modeId}
-                    onClick={() => onSetMode(mode.id)}
-                  >
-                    {mode.label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {configOptions.length > 0 && (
-              <div className={`qs-configs${modes.length > 0 ? ' qs-divided' : ''}`}>
-                {configOptions.map((option) => {
-                  const current = option.values.find((value) => value.id === option.currentId);
-                  return (
+          <div className={`qs-strip-wrap${stripOpen && qsOverflow && !qsAtEnd ? ' qs-fade' : ''}`}>
+            <div
+              ref={qsRef}
+              className={`qs-strip${stripOpen ? ' qs-open' : ''}`}
+              role="group"
+              aria-label="会话快捷设置"
+              onScroll={scheduleQsMeasure}
+            >
+              {modes.length > 0 && (
+                <div className="qs-modes">
+                  {modes.map((mode) => (
                     <button
-                      key={option.id}
+                      key={mode.id}
                       type="button"
-                      className="qs-chip qs-config hit"
-                      aria-haspopup="listbox"
-                      aria-expanded={configPop?.option.id === option.id}
-                      onClick={(e) => openConfigPop(option, e.currentTarget)}
+                      className={`qs-chip qs-mode hit${mode.id === modeId ? ' qs-sel' : ''}`}
+                      aria-pressed={mode.id === modeId}
+                      onClick={() => onSetMode(mode.id)}
                     >
-                      <span className="qs-key">{option.label}:</span>
-                      <span className="qs-val">{current ? current.label : '—'}</span>
+                      {mode.label}
                     </button>
-                  );
-                })}
-              </div>
-            )}
+                  ))}
+                </div>
+              )}
+              {configOptions.length > 0 && (
+                <div className={`qs-configs${modes.length > 0 ? ' qs-divided' : ''}`}>
+                  {configOptions.map((option) => {
+                    const current = option.values.find((value) => value.id === option.currentId);
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        className="qs-chip qs-config hit"
+                        aria-haspopup="listbox"
+                        aria-expanded={configPop?.option.id === option.id}
+                        onClick={(e) => openConfigPop(option, e.currentTarget)}
+                      >
+                        <span className="qs-key">{option.label}:</span>
+                        <span className="qs-val">{current ? current.label : '—'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
         <div className="composer-row">
           <button
             type="button"
             className="composer-attach hit"
-            aria-label="插入图片"
+            aria-label="添加图片"
             aria-haspopup="menu"
             aria-expanded={attachOpen}
             onClick={() => setAttachOpen((open) => !open)}
@@ -529,7 +590,7 @@ export function ChatComposer(props: ChatComposerProps) {
             type="button"
             className={sendClass}
             disabled={!busy && !hasContent}
-            aria-label={busy ? '停止运行:长按半秒后松开' : '发送消息'}
+            aria-label={busy ? '长按停止' : '发送'}
             onPointerDown={handleSendPointerDown}
             onPointerUp={handleSendPointerUp}
             onPointerCancel={disarmHold}

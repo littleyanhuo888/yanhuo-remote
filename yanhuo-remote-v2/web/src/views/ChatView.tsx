@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { ApprovalCard } from '../components/approval/ApprovalCard';
 import { ChatComposer } from '../components/composer/ChatComposer';
 import { ChatStream } from '../components/chat/ChatStream';
@@ -27,7 +28,19 @@ export interface ChatViewProps {
 export function ChatView(props: ChatViewProps) {
   const { host, session, vm, status, responding, modes, onBack, onOpenSettings, onSend, onStop, onSetMode, onSetConfig, onRespond, onNotify } = props;
 
-  const renderApproval = (item: ApprovalItem) => <ApprovalCard item={item} busy={responding} onRespond={onRespond} />;
+  /* 回调稳定化(M1-b):ChatStream 已 memo 化,传给它的回调引用不变时,
+     未受事件影响的整棵消息流子树可跳过重渲染。
+     - handleLoadEarlier / renderApproval 均按依赖记忆化;
+     - renderApproval 内 ApprovalCard 的 item 引用来自聚合器(未受影响时不变),
+       busy/onRespond 引用稳定,审批卡在流式期间不必重渲染。 */
+  const handleLoadEarlier = useCallback(() => {
+    onNotify('没有更早的消息了。');
+  }, [onNotify]);
+
+  const renderApproval = useCallback(
+    (item: ApprovalItem) => <ApprovalCard item={item} busy={responding} onRespond={onRespond} />,
+    [responding, onRespond],
+  );
 
   return (
     <div className="chat-root">
@@ -58,7 +71,7 @@ export function ChatView(props: ChatViewProps) {
         hasEarlier={false}
         loadingEarlier={false}
         turnActive={vm.turnActive}
-        onLoadEarlier={() => onNotify('没有更早的消息了。')}
+        onLoadEarlier={handleLoadEarlier}
         renderApproval={renderApproval}
       />
       <TurnStatusBar

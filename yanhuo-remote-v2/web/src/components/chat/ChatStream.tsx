@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApprovalItem, StreamItem } from '../../lib/viewModels';
 import { MessageBubble } from './MessageBubble';
 import { ThoughtCard } from './ThoughtCard';
@@ -24,7 +24,7 @@ function prefersReducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/** 条目 → 组件分发;approval 优先走 renderApproval,缺省渲染占位卡。 */
+/** 条目 → 组件分发(模块级纯函数:不随渲染创建新回调);approval 优先走 renderApproval,缺省渲染占位卡。 */
 function renderStreamItem(item: StreamItem, renderApproval?: (item: ApprovalItem) => ReactNode): ReactNode {
   switch (item.type) {
     case 'user_message':
@@ -60,30 +60,54 @@ function renderStreamItem(item: StreamItem, renderApproval?: (item: ApprovalItem
 }
 
 /**
- * 聊天流滚动容器:
+ * 聊天流滚动容器(M1-b 流式优化):
  *  - 粘底滚动:初始在底;新 items 到达时距底 ≤80px 自动滚到底,>80px 不滚并显示「回到最新」
  *  - 「回到最新」悬浮钮:36px 圆形 var(--secondary) 底,sticky 于滚动视口底缘;
  *    点击 smooth 滚底(reduced-motion 直接跳)
  *  - 「载入更早消息」胶囊:hasEarlier 时置顶,loading 时「载入中…」
  *  - turnActive 且尾部无流式内容时,显示 Working… 呼吸行(镜像 demo 聊天流工厂)
+ *
+ * 性能约定(M1-b):
+ *  - scroll 事件 handler 内不同步读写 DOM(防布局抖动):只调度 rAF 链;
+ *  - 「回到最新」显隐在滚动静止后判定(rAF 帧间 scrollTop 不再变化);
+ *  - 新内容粘底滚底合并为单次 rAF(同帧多批更新只滚一次,测量与写入都在 rAF 内);
+ *  - 顶部插入历史/会话切换/初始贴底仍在布局期同步锚定(防可见跳动);
+ *  - items 引用来自增量聚合器 + 子组件 memo 化:流式期间只重渲染受影响条目。
  */
-export function ChatStream({ items, hasEarlier, loadingEarlier, turnActive, onLoadEarlier, renderApproval }: ChatStreamProps) {
+function ChatStreamInner({ items, hasEarlier, loadingEarlier, turnActive, onLoadEarlier, renderApproval }: ChatStreamProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [showJump, setShowJump] = useState(false);
   // 视口锚定记录:items 变化前的 scrollHeight + 首条 key,用于「载入更早」插入时不跳动
   const anchorRef = useRef<{ scrollHeight: number; firstKey: string | null }>({ scrollHeight: 0, firstKey: null });
+  // 「回到最新」静止判定 rAF:帧间比较 scrollTop,静止后才测量显隐
+  const settleRafRef = useRef<number | undefined>(undefined);
+  // 粘底跟随 rAF:新内容到达后的单次测量 + 滚底
+  const stickRafRef = useRef<number | undefined>(undefined);
 
-  const distFromBottom = useCallback((): number => {
-    const el = scrollRef.current;
-    if (!el) {
-      return 0;
-    }
-    return el.scrollHeight - el.scrollTop - el.clientHeight;
-  }, []);
-
+  /** 滚动监听:rAF 节流 + 静止后判定。handler 只取消/调度 rAF,零同步 DOM 读写。 */
   const handleScroll = useCallback(() => {
-    setShowJump(distFromBottom() > STICKY_DISTANCE_PX);
-  }, [distFromBottom]);
+    if (settleRafRef.current !== undefined) {
+      window.cancelAnimationFrame(settleRafRef.current);
+    }
+    let lastTop = -1;
+    const tick = (): void => {
+      const el = scrollRef.current;
+      if (!el) {
+        settleRafRef.current = undefined;
+        return;
+      }
+      const top = el.scrollTop;
+      if (top === lastTop) {
+        // 连续两帧未动 → 滚动静止,此刻才判定「回到最新」显隐
+        settleRafRef.current = undefined;
+        setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight > STICKY_DISTANCE_PX);
+        return;
+      }
+      lastTop = top;
+      settleRafRef.current = window.requestAnimationFrame(tick);
+    };
+    settleRafRef.current = window.requestAnimationFrame(tick);
+  }, []);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -91,26 +115,59 @@ export function ChatStream({ items, hasEarlier, loadingEarlier, turnActive, onLo
       return;
     }
     const firstKey = items.length > 0 ? items[0].key : null;
-    const prevFirstKey = anchorRef.current.firstKey;
-    const prevScrollHeight = anchorRef.current.scrollHeight;
-    if (prevFirstKey !== null && firstKey !== null && firstKey !== prevFirstKey && prevScrollHeight > 0) {
-      if (items.some((entry) => entry.key === prevFirstKey)) {
-        // 顶部插入历史:锚定视口,不跳动
-        el.scrollTop += el.scrollHeight - prevScrollHeight;
+    const prev = anchorRef.current;
+    let anchored = false;
+    if (prev.firstKey !== null && firstKey !== null && firstKey !== prev.firstKey && prev.scrollHeight > 0) {
+      if (items.some((entry) => entry.key === prev.firstKey)) {
+        // 顶部插入历史:锚定视口,不跳动(布局期同步执行,防闪跳)
+        el.scrollTop += el.scrollHeight - prev.scrollHeight;
       } else {
         // 会话切换(整流重建):贴底
         el.scrollTop = el.scrollHeight;
       }
-    } else if (prevFirstKey === null && firstKey !== null) {
+      anchored = true;
+    } else if (prev.firstKey === null && firstKey !== null) {
       // 初始有内容:贴底
       el.scrollTop = el.scrollHeight;
-    } else if (distFromBottom() <= STICKY_DISTANCE_PX) {
-      // 粘底:新内容到达自动滚到底
-      el.scrollTop = el.scrollHeight;
+      anchored = true;
     }
     anchorRef.current = { scrollHeight: el.scrollHeight, firstKey };
-    setShowJump(distFromBottom() > STICKY_DISTANCE_PX);
-  }, [items, distFromBottom]);
+    if (anchored) {
+      setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight > STICKY_DISTANCE_PX);
+      return;
+    }
+    // 常规新内容:粘底跟随合并为单次 rAF —— 同帧多次 items 更新只滚一次,
+    // 测量(读)与滚底(写)都在 rAF 内完成,不在布局期来回读写。
+    if (stickRafRef.current !== undefined) {
+      window.cancelAnimationFrame(stickRafRef.current);
+    }
+    stickRafRef.current = window.requestAnimationFrame(() => {
+      stickRafRef.current = undefined;
+      const target = scrollRef.current;
+      if (!target) {
+        return;
+      }
+      const dist = target.scrollHeight - target.scrollTop - target.clientHeight;
+      if (dist <= STICKY_DISTANCE_PX) {
+        target.scrollTop = target.scrollHeight;
+        setShowJump(false);
+      } else {
+        setShowJump(true);
+      }
+    });
+  }, [items]);
+
+  // 卸载时清理在途 rAF(重挂/切会话不残留调度)
+  useEffect(() => {
+    return () => {
+      if (settleRafRef.current !== undefined) {
+        window.cancelAnimationFrame(settleRafRef.current);
+      }
+      if (stickRafRef.current !== undefined) {
+        window.cancelAnimationFrame(stickRafRef.current);
+      }
+    };
+  }, []);
 
   const handleJump = useCallback(() => {
     const el = scrollRef.current;
@@ -129,7 +186,13 @@ export function ChatStream({ items, hasEarlier, loadingEarlier, turnActive, onLo
     <div className="chat-stream" ref={scrollRef} role="log" aria-label="聊天消息流" onScroll={handleScroll}>
       <div className="chat-inner">
         {hasEarlier && (
-          <button type="button" className="chat-earlier hit" disabled={loadingEarlier} onClick={onLoadEarlier}>
+          <button
+            type="button"
+            className="chat-earlier hit"
+            disabled={loadingEarlier}
+            aria-label={loadingEarlier ? '正在载入更早消息' : '载入更早消息'}
+            onClick={onLoadEarlier}
+          >
             {loadingEarlier ? '载入中…' : '载入更早消息'}
           </button>
         )}
@@ -164,3 +227,6 @@ export function ChatStream({ items, hasEarlier, loadingEarlier, turnActive, onLo
     </div>
   );
 }
+
+/** memo 包裹:items 引用稳定 + ChatView 传入的回调已 useCallback 化,无关重渲染可跳过整棵消息流。 */
+export const ChatStream = memo(ChatStreamInner);

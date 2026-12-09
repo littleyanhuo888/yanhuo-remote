@@ -226,7 +226,7 @@ func TestBotToolLoopRunsCommandThroughSupervisorAndSendsResultBack(t *testing.T)
 	orgID, _ := store.FirstOrganization(ctx, user.ID)
 	agents, _ := store.ListAgents(ctx, user.ID, orgID)
 	agentID := agents[0]["id"].(string)
-	botConfig := map[string]any{"bots": map[string]any{agentID: map[string]any{"workdir": workdir, "enableTools": true, "runtimeMode": "local"}}}
+	botConfig := map[string]any{"bots": map[string]any{agentID: map[string]any{"workdir": workdir, "enableTools": true, "runtimeMode": "local", "allowUnsafeExec": true}}}
 	data, _ := json.Marshal(botConfig)
 	if err := os.WriteFile(filepath.Join(home, ".yanhuo", "bot-configs.json"), data, 0o600); err != nil {
 		t.Fatal(err)

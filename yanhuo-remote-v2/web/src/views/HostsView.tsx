@@ -34,6 +34,16 @@ const refreshIcon = (
   </svg>
 );
 
+/* 常驻配对入口图标(lucide user-plus;P2-1) */
+const pairIcon = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <line x1="19" x2="19" y1="8" y2="14" />
+    <line x1="22" x2="16" y1="11" y2="11" />
+  </svg>
+);
+
 const spinnerIcon = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
@@ -61,6 +71,16 @@ export function HostsView({ hosts, loading, error, onOpenHost, onPair, onRefresh
     <div className="view active hosts-root">
       <div className="hosts-head">
         <div className="view-head">主机</div>
+        <button
+          type="button"
+          className="hosts-pair"
+          onClick={onPair}
+          aria-label="配对新主机"
+          title="配对新主机"
+        >
+          {pairIcon}
+          <span>配对</span>
+        </button>
         <button
           type="button"
           className={`hosts-refresh${loading ? ' hosts-refresh-loading' : ''}`}

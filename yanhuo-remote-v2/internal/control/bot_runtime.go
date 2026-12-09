@@ -23,6 +23,7 @@ type botRuntimeConfig struct {
 	SSHHostID       string `json:"sshHostId"`
 	Workdir         string `json:"workdir"`
 	EnableTools     bool   `json:"enableTools"`
+	AllowUnsafeExec bool   `json:"allowUnsafeExec"`
 }
 
 type botSSHHost struct {
@@ -37,12 +38,14 @@ type botSSHHost struct {
 	RemoteWorkdir         string `json:"remoteWorkdir"`
 	ProxyJump             string `json:"proxyJump"`
 	ConnectTimeoutSeconds int    `json:"connectTimeoutSeconds"`
+	AllowInsecureHostKey  bool   `json:"allowInsecureHostKey"`
 }
 
 type botEnvironment struct {
-	Mode    string
-	Workdir string
-	SSHHost *botSSHHost
+	Mode            string
+	Workdir         string
+	SSHHost         *botSSHHost
+	AllowUnsafeExec bool
 }
 
 func loadBotRuntimeConfig(agentID string) botRuntimeConfig {
@@ -54,10 +57,11 @@ func loadBotRuntimeConfig(agentID string) botRuntimeConfig {
 	if data, readErr := os.ReadFile(filepath.Join(home, ".yanhuo", "providers.json")); readErr == nil {
 		var providersDisk struct {
 			DefaultRuntime *struct {
-				RuntimeMode string  `json:"runtimeMode"`
-				SSHHostID   *string `json:"sshHostId"`
-				Workdir     *string `json:"workdir"`
-				EnableTools *bool   `json:"enableTools"`
+				RuntimeMode     string  `json:"runtimeMode"`
+				SSHHostID       *string `json:"sshHostId"`
+				Workdir         *string `json:"workdir"`
+				EnableTools     *bool   `json:"enableTools"`
+				AllowUnsafeExec *bool   `json:"allowUnsafeExec"`
 			} `json:"defaultRuntime"`
 		}
 		if json.Unmarshal(data, &providersDisk) == nil && providersDisk.DefaultRuntime != nil {
@@ -72,6 +76,9 @@ func loadBotRuntimeConfig(agentID string) botRuntimeConfig {
 			}
 			if providersDisk.DefaultRuntime.EnableTools != nil {
 				cfg.EnableTools = *providersDisk.DefaultRuntime.EnableTools
+			}
+			if providersDisk.DefaultRuntime.AllowUnsafeExec != nil {
+				cfg.AllowUnsafeExec = *providersDisk.DefaultRuntime.AllowUnsafeExec
 			}
 		}
 	}
@@ -88,6 +95,7 @@ func loadBotRuntimeConfig(agentID string) botRuntimeConfig {
 			SSHHostID       *string `json:"sshHostId"`
 			Workdir         *string `json:"workdir"`
 			EnableTools     *bool   `json:"enableTools"`
+			AllowUnsafeExec *bool   `json:"allowUnsafeExec"`
 		} `json:"bots"`
 	}
 	if json.Unmarshal(data, &disk) != nil {
@@ -117,6 +125,9 @@ func loadBotRuntimeConfig(agentID string) botRuntimeConfig {
 	}
 	if item.EnableTools != nil {
 		cfg.EnableTools = *item.EnableTools
+	}
+	if item.AllowUnsafeExec != nil {
+		cfg.AllowUnsafeExec = *item.AllowUnsafeExec
 	}
 	return cfg
 }
@@ -205,7 +216,7 @@ func resolveBotEnvironment(cfg botRuntimeConfig) botEnvironment {
 			if workdir == "" {
 				workdir = "/root/workspace"
 			}
-			return botEnvironment{Mode: "ssh", Workdir: workdir, SSHHost: host}
+			return botEnvironment{Mode: "ssh", Workdir: workdir, SSHHost: host, AllowUnsafeExec: cfg.AllowUnsafeExec}
 		}
 	}
 	if workdir == "" {
@@ -215,7 +226,7 @@ func resolveBotEnvironment(cfg botRuntimeConfig) botEnvironment {
 			workdir = cwd
 		}
 	}
-	return botEnvironment{Mode: "local", Workdir: workdir}
+	return botEnvironment{Mode: "local", Workdir: workdir, AllowUnsafeExec: cfg.AllowUnsafeExec}
 }
 
 func shellQuotePOSIX(value string) string {
@@ -226,7 +237,11 @@ func runSSHCommand(ctx context.Context, host *botSSHHost, command string, timeou
 	if host.AuthType == "password" {
 		return "", false, errors.New("password SSH auth is not supported by the supervised runner; use key or agent auth")
 	}
-	args := []string{"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"}
+	hostKeyChecking := "yes"
+	if host.AllowInsecureHostKey {
+		hostKeyChecking = "accept-new"
+	}
+	args := []string{"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=" + hostKeyChecking}
 	if host.ConnectTimeoutSeconds > 0 {
 		args = append(args, "-o", fmt.Sprintf("ConnectTimeout=%d", host.ConnectTimeoutSeconds))
 	}
@@ -259,6 +274,68 @@ func runSSHCommand(ctx context.Context, host *botSSHHost, command string, timeou
 	return output, waitErr == nil, waitErr
 }
 
+func unsafeBotExecAllowed(env botEnvironment) bool {
+	return env.AllowUnsafeExec || os.Getenv("YH_CONTROLD_ALLOW_UNSAFE_BOT_EXEC") == "1"
+}
+
+func unsafeExecDenied() (string, string, bool) {
+	return "run_command", "Error: run_command is disabled by default because it executes arbitrary shell commands without approval. Set YH_CONTROLD_ALLOW_UNSAFE_BOT_EXEC=1 or allowUnsafeExec in the bot runtime config to enable it explicitly.", false
+}
+
+func pathWithinBase(base, target string) bool {
+	rel, err := filepath.Rel(base, target)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func resolveBotPath(workdir, input string) (string, error) {
+	baseAbs, err := filepath.Abs(workdir)
+	if err != nil {
+		return "", err
+	}
+	base := baseAbs
+	if resolved, err := filepath.EvalSymlinks(baseAbs); err == nil {
+		base = resolved
+	}
+	target := input
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(baseAbs, target)
+	}
+	target, err = filepath.Abs(filepath.Clean(target))
+	if err != nil {
+		return "", err
+	}
+	// Existing paths are fully resolved. For new files, resolve the deepest
+	// existing ancestor so a symlinked parent cannot escape the workspace.
+	resolvedTarget := target
+	if evaluated, err := filepath.EvalSymlinks(target); err == nil {
+		resolvedTarget = evaluated
+	} else {
+		ancestor := filepath.Dir(target)
+		var missing []string
+		for {
+			if evaluated, evalErr := filepath.EvalSymlinks(ancestor); evalErr == nil {
+				parts := append([]string{evaluated}, missing...)
+				parts = append(parts, filepath.Base(target))
+				resolvedTarget = filepath.Join(parts...)
+				break
+			}
+			parent := filepath.Dir(ancestor)
+			if parent == ancestor {
+				return "", errors.New("workspace path does not exist")
+			}
+			missing = append([]string{filepath.Base(ancestor)}, missing...)
+			ancestor = parent
+		}
+	}
+	if !pathWithinBase(base, resolvedTarget) {
+		return "", errors.New("path escapes configured bot workdir")
+	}
+	return resolvedTarget, nil
+}
+
 func executeBotTool(ctx context.Context, name, rawArgs string, env botEnvironment) (string, string, bool) {
 	var args map[string]any
 	if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
@@ -270,6 +347,9 @@ func executeBotTool(ctx context.Context, name, rawArgs string, env botEnvironmen
 	}
 	if env.Mode == "ssh" && env.SSHHost != nil {
 		var remote, summary string
+		if name == "run_command" && !unsafeBotExecAllowed(env) {
+			return unsafeExecDenied()
+		}
 		switch name {
 		case "run_command":
 			cwd := stringArg("cwd")
@@ -317,6 +397,9 @@ func executeBotTool(ctx context.Context, name, rawArgs string, env botEnvironmen
 		return summary, output, ok
 	}
 
+	if name == "run_command" && !unsafeBotExecAllowed(env) {
+		return unsafeExecDenied()
+	}
 	switch name {
 	case "run_command":
 		command := stringArg("command")
@@ -326,6 +409,11 @@ func executeBotTool(ctx context.Context, name, rawArgs string, env botEnvironmen
 		cwd := stringArg("cwd")
 		if cwd == "" {
 			cwd = env.Workdir
+		}
+		if resolved, err := resolveBotPath(env.Workdir, cwd); err != nil {
+			return "[Local] run_command", "Error: " + err.Error(), false
+		} else {
+			cwd = resolved
 		}
 		runCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		output, err := runSupervisedShellCommand(runCtx, command, cwd)
@@ -339,9 +427,11 @@ func executeBotTool(ctx context.Context, name, rawArgs string, env botEnvironmen
 		if path == "" {
 			return "missing path", "Error: path required", false
 		}
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(env.Workdir, path)
+		resolved, err := resolveBotPath(env.Workdir, path)
+		if err != nil {
+			return "[Local] read " + path + " failed", "Error: " + err.Error(), false
 		}
+		path = resolved
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return "[Local] read " + path + " failed", "Error: " + err.Error(), false
@@ -361,9 +451,11 @@ func executeBotTool(ctx context.Context, name, rawArgs string, env botEnvironmen
 		if path == "" {
 			return "missing path", "Error: path required", false
 		}
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(env.Workdir, path)
+		resolved, err := resolveBotPath(env.Workdir, path)
+		if err != nil {
+			return "[Local] write failed", "Error: " + err.Error(), false
 		}
+		path = resolved
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return "[Local] write failed", "Error: " + err.Error(), false
 		}
@@ -376,9 +468,11 @@ func executeBotTool(ctx context.Context, name, rawArgs string, env botEnvironmen
 		if path == "" {
 			path = "."
 		}
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(env.Workdir, path)
+		resolved, err := resolveBotPath(env.Workdir, path)
+		if err != nil {
+			return "[Local] ls " + path + " failed", "Error: " + err.Error(), false
 		}
+		path = resolved
 		entries, err := os.ReadDir(path)
 		if err != nil {
 			return "[Local] ls " + path + " failed", "Error: " + err.Error(), false

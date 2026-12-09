@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS hosts (
 	token_hash TEXT NOT NULL UNIQUE,
 	agents_json TEXT NOT NULL DEFAULT '[]',
 	status TEXT NOT NULL DEFAULT 'idle',
+	owner_user_id TEXT,
 	last_seen_at INTEGER,
 	created_at INTEGER NOT NULL
 );
@@ -46,6 +47,12 @@ CREATE TABLE IF NOT EXISTS cost_snapshots (
 );
 `);
 
+try {
+	db.exec("ALTER TABLE hosts ADD COLUMN owner_user_id TEXT");
+} catch {
+	// Existing databases already migrated.
+}
+
 export interface UserRow {
 	id: string;
 	name: string;
@@ -68,12 +75,17 @@ export const q = {
 		"INSERT INTO users (id, name, pass_hash, created_at) VALUES (?, ?, ?, ?)",
 	),
 	listHosts: db.prepare(
-		"SELECT id, name, token_hash, agents_json AS agentsJson, status, last_seen_at AS lastSeenAt FROM hosts ORDER BY created_at",
+		"SELECT id, name, token_hash, agents_json AS agentsJson, status, owner_user_id AS ownerUserId, last_seen_at AS lastSeenAt FROM hosts ORDER BY created_at",
+	),
+	listHostsForUser: db.prepare(
+		"SELECT id, name, token_hash, agents_json AS agentsJson, status, owner_user_id AS ownerUserId, last_seen_at AS lastSeenAt FROM hosts WHERE owner_user_id = ? ORDER BY created_at",
 	),
 	getHostByTokenHash: db.prepare("SELECT * FROM hosts WHERE token_hash = ?"),
 	insertHost: db.prepare(
-		"INSERT INTO hosts (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)",
+		"INSERT INTO hosts (id, name, token_hash, owner_user_id, created_at) VALUES (?, ?, ?, ?, ?)",
 	),
+	claimHost: db.prepare("UPDATE hosts SET owner_user_id = ? WHERE id = ?"),
+	getUserByNamePublic: db.prepare("SELECT id, name FROM users WHERE name = ?"),
 	touchHost: db.prepare(
 		"UPDATE hosts SET last_seen_at = ?, status = ? WHERE id = ?",
 	),

@@ -484,3 +484,151 @@
 .sess-new:disabled {
   opacity: 0.4;
 }
+
+/* ── 长按上下文菜单(镜像补丁 05 .ctx-* 家族;行高 44px,删除项红字) ── */
+/* 遮罩:半透明(令牌色 + opacity),点击 / Esc / 滚动关闭菜单 */
+.sess-ctx-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  background: var(--bg-deep);
+  opacity: 0.35;
+}
+
+/* popover:卡片底、圆角 12、白10边、120ms 缩放淡入;位置由视图层 JS 定位 */
+.sess-ctx-pop {
+  position: absolute;
+  width: 248px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  z-index: 71;
+  overflow: hidden;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+  animation: sess-ctx-in 120ms ease-out;
+}
+
+@keyframes sess-ctx-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sess-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+  text-align: left;
+  color: var(--fg);
+}
+
+.sess-ctx-item:active {
+  background: var(--secondary);
+}
+
+.sess-ctx-item + .sess-ctx-item {
+  border-top: 1px solid var(--hairline);
+}
+
+.sess-ctx-ic {
+  flex: 0 0 auto;
+  display: flex;
+  color: var(--muted);
+}
+
+.sess-ctx-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 危险项(删除):红字,含图标 */
+.sess-ctx-item-danger,
+.sess-ctx-item-danger .sess-ctx-ic {
+  color: var(--failed);
+}
+
+/* 重命名:内联输入 + 确认;44px 触控标准 + 16px 输入(硬性规则优先于 demo 36px) */
+.sess-ctx-rename {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.sess-ctx-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  padding: 0 10px;
+  font-size: 16px;
+  color: var(--fg);
+  outline: none;
+}
+
+.sess-ctx-input:focus {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.sess-ctx-ok {
+  flex: 0 0 auto;
+  height: 44px;
+  border-radius: 6px;
+  padding: 0 14px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.sess-ctx-ok:active {
+  opacity: 0.8;
+}
+
+/* ── 删除行 240ms 高度收起(补丁 05 规格;起始高度由 JS 锁定后压到 0) ──
+ * 复合选择器提升优先级,压过 .sess-row + .sess-row 的发丝线(否则收不尽)。 */
+.sess-row.sess-row-collapse {
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-top-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: height 240ms ease-out, padding 240ms ease-out, opacity 160ms ease-out;
+}
+
+/* ── 常驻配对入口(视图头右侧;P2-1,仅 hosts- 前缀新增规则) ──
+   与 .hosts-refresh 同规格:44px 触控高度、10px 圆角、muted 图标文字。 */
+.hosts-pair {
+  flex: 0 0 auto;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.hosts-pair:active {
+  background: var(--secondary);
+  color: var(--fg);
+}
+
+.hosts-pair svg {
+  flex: 0 0 auto;
+}

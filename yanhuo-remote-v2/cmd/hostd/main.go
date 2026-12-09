@@ -86,8 +86,13 @@ func main() {
 		log.Fatalf("open sqlite: %v", err)
 	}
 	defer st.Close()
+	if interrupted, err := st.MarkInterruptedTurns(ctx); err != nil {
+		log.Fatalf("recover interrupted turns: %v", err)
+	} else if interrupted > 0 {
+		log.Printf("marked %d interrupted turns after host restart", interrupted)
+	}
 
-	service := hostruntime.NewService(st, cfg.Name)
+	service := hostruntime.NewServiceWithOptions(st, cfg.Name, hostruntime.ServiceOptions{BlobDir: filepath.Join(*configDir, "blobs")})
 	if cfg.HostID != "" {
 		service.SetCredentials(&protocol.HostCredentials{HostID: cfg.HostID, DeviceToken: cfg.DeviceToken, RelayURL: cfg.RelayURL})
 	}
@@ -116,6 +121,7 @@ func main() {
 	}
 
 	<-ctx.Done()
+	service.Shutdown()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = localServer.Shutdown(shutdownCtx)
