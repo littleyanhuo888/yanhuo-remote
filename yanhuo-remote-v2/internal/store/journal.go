@@ -3,8 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"time"
+	"unicode/utf8"
 )
 
 // InlinePayloadLimit is the size threshold above which an event payload should
@@ -14,14 +18,36 @@ import (
 // oversized inline payloads so a caller without blob support never loses events.
 const InlinePayloadLimit = 4096
 
+// JournalSinceBlobInlineLimit bounds how much blob content JournalSince
+// transparently hydrates into one event. Blobs at or below 64 KiB keep the
+// historical behavior — the full payload comes back inline so simple polling
+// clients never need a second round trip. Larger blobs would blow up a single
+// RPC frame (and the relayd JSONL line budget) for every poller, so they are
+// replayed as a small placeholder JSON object carrying blobPlaceholder,
+// hasBlob, sizeBytes and a short rune-safe preview; the complete payload stays
+// available through the chunked journal.blob accessor.
+const JournalSinceBlobInlineLimit = 64 * 1024
+
+// journalSinceBlobPreviewBytes caps the preview embedded in a large-blob
+// placeholder. The preview exists so clients can show a meaningful excerpt
+// without fetching the blob; it is a prefix of the raw payload text, never
+// valid JSON on its own, and is cut at a rune boundary.
+const journalSinceBlobPreviewBytes = 512
+
 type JournalEvent struct {
-	SessionID     string `json:"sessionId"`
-	Seq           int64  `json:"seq"`
-	TurnID        string `json:"turnId,omitempty"`
-	EventType     string `json:"eventType"`
-	PayloadJSON   string `json:"payloadJson"`
-	LargeBlobPath string `json:"largeBlobPath,omitempty"`
-	CreatedAt     int64  `json:"createdAt"`
+	SessionID   string `json:"sessionId"`
+	Seq         int64  `json:"seq"`
+	TurnID      string `json:"turnId,omitempty"`
+	EventType   string `json:"eventType"`
+	PayloadJSON string `json:"payloadJson"`
+	// LargeBlobPath is a host-local absolute path and must never cross the
+	// RPC boundary: journal.since transparently reads the blob back into
+	// PayloadJSON, and exposing the path would leak host filesystem layout.
+	LargeBlobPath string `json:"-"`
+	// HasBlob tells clients a payload was spilled to blob storage without
+	// revealing where.
+	HasBlob   bool  `json:"hasBlob,omitempty"`
+	CreatedAt int64 `json:"createdAt"`
 }
 
 type AppendEventInput struct {
@@ -87,15 +113,21 @@ func (s *Store) AppendJournalEvent(ctx context.Context, in AppendEventInput) (Jo
 	if err := tx.Commit(); err != nil {
 		return JournalEvent{}, err
 	}
-	return JournalEvent{
+	ev := JournalEvent{
 		SessionID:     in.SessionID,
 		Seq:           newSeq,
 		TurnID:        in.TurnID,
 		EventType:     in.EventType,
 		PayloadJSON:   in.PayloadJSON,
 		LargeBlobPath: in.LargeBlobPath,
+		HasBlob:       in.LargeBlobPath != "",
 		CreatedAt:     now,
-	}, nil
+	}
+	// Fan-out is strictly post-commit: subscribers and notification consumers
+	// must never observe an event whose journal transaction could still roll
+	// back. SQLite remains the sole durable business truth source.
+	s.emitJournalEventHook(ev)
+	return ev, nil
 }
 
 // JournalSince replays the events of a session with seq greater than sinceSeq,
@@ -121,7 +153,59 @@ func (s *Store) JournalSince(ctx context.Context, sessionID string, sinceSeq int
 		}
 		ev.TurnID = turnID.String
 		ev.LargeBlobPath = blobPath.String
+		ev.HasBlob = blobPath.String != ""
+		if ev.PayloadJSON == "" && ev.LargeBlobPath != "" {
+			ev.PayloadJSON = hydrateBlobForSinceReplay(ev.LargeBlobPath, ev.EventType)
+		}
 		out = append(out, ev)
 	}
 	return out, rows.Err()
+}
+
+// hydrateBlobForSinceReplay reads blob content for transparent journal.since
+// replay. Blobs up to JournalSinceBlobInlineLimit come back whole; larger
+// blobs return a small placeholder JSON document instead of the full content
+// so one replay frame can never carry a multi-megabyte inline payload. A
+// missing/unreadable blob yields an empty string, preserving the historical
+// silent-skip behavior — the row still replays with hasBlob=true so a client
+// can surface the gap instead of the event vanishing.
+func hydrateBlobForSinceReplay(path, eventType string) string {
+	file, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return ""
+	}
+	size := info.Size()
+	if size <= JournalSinceBlobInlineLimit {
+		data, err := io.ReadAll(file)
+		if err != nil {
+			return ""
+		}
+		return string(data)
+	}
+	preview := make([]byte, journalSinceBlobPreviewBytes)
+	n, _ := file.Read(preview)
+	preview = preview[:n]
+	// Never end the preview in the middle of a multi-byte rune.
+	for len(preview) > 0 && !utf8.Valid(preview) {
+		preview = preview[:len(preview)-1]
+	}
+	placeholder := map[string]any{
+		"kind":            eventType,
+		"blobPlaceholder": true,
+		"hasBlob":         true,
+		"sizeBytes":       size,
+	}
+	if len(preview) > 0 {
+		placeholder["preview"] = string(preview)
+	}
+	encoded, err := json.Marshal(placeholder)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
 }

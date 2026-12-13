@@ -1,0 +1,57 @@
+initialize:
+  - run: |
+      set -euo pipefail
+      sudo apt-get update
+      sudo apt-get install -y --no-install-recommends curl unzip git openjdk-21-jdk ca-certificates
+
+      # Go 1.26+ (yanhuo-remote-v2/go.mod requires go 1.26.0)
+      GO_VER="1.26.0"
+      if ! command -v go >/dev/null 2>&1 || ! go version | grep -q "go1.2[6-9]"; then
+        curl -fsSL "https://go.dev/dl/go${GO_VER}.linux-amd64.tar.gz" -o /tmp/go.tgz
+        sudo rm -rf /usr/local/go
+        sudo tar -C /usr/local -xzf /tmp/go.tgz
+        rm -f /tmp/go.tgz
+      fi
+
+      # Android SDK Command-Line Tools + API 35 (Capacitor 7)
+      ANDROID_SDK="/opt/android-sdk"
+      if [ ! -d "${ANDROID_SDK}/platforms/android-35" ]; then
+        sudo mkdir -p "${ANDROID_SDK}/cmdline-tools"
+        curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
+        sudo unzip -qo /tmp/cmdline-tools.zip -d /tmp/cmdline-extract
+        sudo rm -rf "${ANDROID_SDK}/cmdline-tools/latest"
+        sudo mv /tmp/cmdline-extract/cmdline-tools "${ANDROID_SDK}/cmdline-tools/latest"
+        rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-extract
+        sudo chown -R "$(id -u):$(id -g)" "${ANDROID_SDK}"
+        yes | "${ANDROID_SDK}/cmdline-tools/latest/bin/sdkmanager" --sdk_root="${ANDROID_SDK}" --licenses >/dev/null || true
+        "${ANDROID_SDK}/cmdline-tools/latest/bin/sdkmanager" --sdk_root="${ANDROID_SDK}" \
+          "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      fi
+
+      sudo tee /etc/profile.d/yanhuo-mobile-env.sh >/dev/null <<'ENVEOF'
+      export PATH="/usr/local/go/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:$PATH"
+      export JAVA_HOME="/usr/lib/jvm/java-21-openjdk-amd64"
+      export ANDROID_HOME="/opt/android-sdk"
+      export ANDROID_SDK_ROOT="/opt/android-sdk"
+      export GOTOOLCHAIN=auto
+      ENVEOF
+
+maintenance:
+  - run: |
+      set -euo pipefail
+      source /etc/profile.d/yanhuo-mobile-env.sh || true
+      cd yanhuo-remote-v2/web && npm ci --no-audit --no-fund
+      cd ../mobile && npm ci --no-audit --no-fund
+      cd .. && go mod download
+
+knowledge:
+  - name: test
+    contents: |
+      cd yanhuo-remote-v2 && go vet ./... && go test -race -count=1 ./...
+      cd yanhuo-remote-v2/web && npm run typecheck && npm test
+  - name: build
+    contents: |
+      # Web PWA: cd yanhuo-remote-v2/web && npm run build
+      # VPS relayd: cd yanhuo-remote-v2 && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o relayd-linux-amd64 ./cmd/relayd
+      # Windows hostd/yhctl: cd yanhuo-remote-v2 && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o hostd.exe ./cmd/hostd
+      # Android APK: cd yanhuo-remote-v2/mobile && npx cap sync android && cd android && ./gradlew assembleDebug

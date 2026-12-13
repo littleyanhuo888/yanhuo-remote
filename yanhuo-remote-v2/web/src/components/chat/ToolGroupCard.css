@@ -1,0 +1,285 @@
+/* ═══════════════════════════════════════════════════════════════════════
+ * SA-19 工具卡 / 连续工具分组 / 计划卡 微交互样式(补丁 02 的 React 侧承载)。
+ * 本文件集中存放 ToolCard / ToolGroupCard / PlanCard 的新增样式,
+ * 因为 chat.css 归 SA-20 辖区;凡需覆盖 chat.css 既有规则处,
+ * 一律用更高优先级选择器(多一层 .tool-row / .plan-card),与加载顺序无关。
+ * 颜色全部引用 styles/tokens.css var(--*);唯二字面色沿用补丁钦定:
+ *   #7ab8ff(diff @@ 行,已在 chat.css)、#1a1a1a(展开瞬间行微闪,补丁 02 编辑 1)。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 工具卡:展开瞬间整行背景短暂 #1a1a1a(JS 650ms 后摘除,160ms 淡出;
+ *    reduced-motion 下 JS 侧直接不加类) ── */
+.tool-row {
+  transition: background 160ms ease-out;
+}
+.tool-row.tool-flash {
+  background: #1a1a1a;
+}
+
+/* ── 工具卡:interrupted amber 徽章(mono 小字,补丁 02:INTERRUPTED 转 amber) ── */
+.tool-badge-int {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1;
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  border-radius: 999px;
+  padding: 3px 7px;
+  white-space: nowrap;
+}
+/* 中断态图标色(spinner 不再旋转,由 .tool-st-int 静态图标接替) */
+.tool-st-int {
+  color: var(--amber);
+}
+
+/* ── 工具卡:输出块标题行(块Caption + 右侧复制钮) ── */
+.tool-io-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 3px;
+  min-height: 24px;
+}
+/* 覆盖 chat.css .tool-cap 的底部间距(0-2-0 压过 0-1-0,与加载顺序无关) */
+.tool-io-bar .tool-cap {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 复制钮:视觉 32×32 + .hit::after(inset -6px) → 44×44 命中区;
+ * margin-left:auto 兜底:无 caption 的块也把复制钮顶到行右 */
+.tool-copy {
+  flex: 0 0 auto;
+  margin-left: auto;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+  border-radius: 8px;
+}
+.tool-copy:active {
+  color: var(--fg);
+  background: var(--elev);
+}
+.tool-copy.tool-copied {
+  color: var(--idle);
+}
+/* 复制失败的中文降级提示(mono 小字 destructive,~2s 后自动消失) */
+.tool-copy-err {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--destructive);
+  white-space: nowrap;
+}
+
+/* ── 工具卡:「加载完整输出」blob 按需拉取钮(hasBlob 时出现) ── */
+.tool-blob {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 2px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--secondary);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--blue);
+  text-align: center;
+}
+.tool-blob:active {
+  opacity: 0.7;
+}
+.tool-blob:disabled {
+  color: var(--faint);
+  opacity: 0.8;
+  cursor: default;
+}
+.tool-blob.tool-blob-error {
+  color: var(--destructive);
+}
+/* busy 迷你旋转圈(继承 currentColor;reduced-motion 全局通杀后静态) */
+.tool-blob-spin {
+  animation: toolgrp-spin 0.9s linear infinite;
+}
+@keyframes toolgrp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ═══════════════ 连续工具分组卡(同 turn 连续 3+ 工具调用) ═══════════════ */
+.toolgrp {
+  width: 100%;
+  text-align: left;
+  border-radius: 8px;
+}
+/* 分组行:视觉行高 32px + .hit 补偿 → 44px 命中区;mono 12 muted(镜像 demo .tool-group) */
+.toolgrp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  text-align: left;
+}
+.toolgrp-head:active {
+  background: var(--elev);
+}
+.toolgrp-ico {
+  flex: 0 0 auto;
+  color: var(--faint);
+}
+.toolgrp-count {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 状态汇总 chips:彩点 + 计数,按 statusCounts 派生 */
+.toolgrp-chips {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.toolgrp-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.toolgrp-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+.toolgrp-dot-run {
+  background: var(--working);
+}
+.toolgrp-dot-done {
+  background: var(--idle);
+}
+.toolgrp-dot-fail {
+  background: var(--failed);
+}
+.toolgrp-dot-int {
+  background: var(--amber);
+}
+.toolgrp-dot-off {
+  background: var(--faint);
+}
+.toolgrp-dot-oth {
+  background: var(--muted);
+}
+.toolgrp-toggle {
+  flex: 0 0 auto;
+  color: var(--faint);
+}
+.toolgrp-chev {
+  flex: 0 0 auto;
+  color: var(--faint);
+  transition: transform 160ms ease-out;
+}
+.toolgrp.toolgrp-open .toolgrp-chev {
+  transform: rotate(90deg);
+}
+/* 整组收起/展开:grid-template-rows 0fr↔1fr + opacity,200ms ease-out;
+ * 折叠态子卡保持挂载(不丢各自展开态),仅视觉隐藏 */
+.toolgrp-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms ease-out,
+    opacity 200ms ease-out;
+}
+.toolgrp.toolgrp-open .toolgrp-body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.toolgrp-clip {
+  overflow: hidden;
+  min-height: 0;
+}
+/* 内容体 200ms transform 微滑(折叠态略上移,展开时滑回),与 body 的 opacity 协同 */
+.toolgrp-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 2px;
+  transform: translateY(-6px);
+  transition: transform 200ms ease-out;
+}
+.toolgrp.toolgrp-open .toolgrp-items {
+  transform: none;
+}
+
+/* ═══════════════ 计划卡增强(覆盖 chat.css 删除线为伪元素宽度过渡) ═══════════════ */
+/* 步骤状态变化时图标 150ms scale 1→1.2→1 弹动(补丁 02 编辑 6) */
+.plan-step.plan-mark-pop .plan-mark {
+  animation: planmark-pop 150ms ease-out;
+}
+@keyframes planmark-pop {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+/* 完成项删除线:伪元素 width 0→100% 160ms 过渡(补丁 02 编辑 2)。
+ * 选择器多一层 .plan-card(0-4-0),压过 chat.css 的 text-decoration: line-through(0-3-0)。 */
+.plan-card .plan-step .plan-text {
+  position: relative;
+}
+.plan-card .plan-step .plan-text::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 52%;
+  height: 1px;
+  width: 0;
+  background: var(--faint);
+  transition: width 160ms ease-out;
+}
+.plan-card .plan-step.plan-completed .plan-text {
+  text-decoration: none;
+}
+.plan-card .plan-step.plan-completed .plan-text::after {
+  width: 100%;
+}
+
+/* ── reduced-motion 兜底:弹动动画静态化(tokens.css 的 0.01ms 通杀之外的语义层保护) ── */
+@media (prefers-reduced-motion: reduce) {
+  .plan-step.plan-mark-pop .plan-mark {
+    animation: none;
+  }
+  .tool-blob-spin {
+    animation: none;
+  }
+}

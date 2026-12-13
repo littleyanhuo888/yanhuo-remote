@@ -21,7 +21,9 @@ func main() {
 	relayURL := flag.String("relay-url", "", "relay endpoint advertised to host-services; defaults to public-url")
 	flag.Parse()
 
-	ctx := context.Background()
+	rootCtx, stopRoot := context.WithCancel(context.Background())
+	defer stopRoot()
+	ctx := rootCtx
 	auth, err := control.OpenAuthStore(ctx, filepath.Join(*dataDir, "control.db"))
 	if err != nil {
 		log.Fatalf("open auth store: %v", err)
@@ -33,7 +35,10 @@ func main() {
 	}
 
 	controlServer := control.NewServerWithRelayURL(auth, key, kid, *publicURL, *relayURL)
-	controlServer.StartRelayJanitor()
+	if err := controlServer.ConfigureChatRelay(os.Getenv("YH_CHAT_RELAY_HOST_ID"), os.Getenv("YH_CHAT_RELAY_SECRET")); err != nil {
+		log.Fatalf("configure chat relay: %v", err)
+	}
+	controlServer.StartRelayJanitor(rootCtx)
 	srv := &http.Server{Addr: *addr, Handler: controlServer.Handler()}
 	errCh := make(chan error, 1)
 	go func() {
@@ -44,6 +49,7 @@ func main() {
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	select {
 	case <-sig:
+		stopRoot()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)

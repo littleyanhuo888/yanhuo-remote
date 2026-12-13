@@ -973,3 +973,60 @@ func TestCloseKillsAfterGrace(t *testing.T) {
 		t.Error("Kill was never invoked after the grace window")
 	}
 }
+
+func TestEventQueueOverflowKeepsNewestAndBarrier(t *testing.T) {
+	// Construct the queue without its forwarder so the overflow behavior is
+	// deterministic; Client.InjectEventBarrier itself only needs q.events.
+	q := &eventQueue{capacity: 4, out: make(chan NormalizedEvent, 16)}
+	q.cond = sync.NewCond(&q.mu)
+	client := &Client{events: q}
+	push := func(i int) {
+		q.push(NormalizedEvent{Kind: EventAgentMessageChunk, MessageID: "m", Text: string(rune('a' + i))})
+	}
+	for i := 0; i < 10; i++ {
+		push(i)
+	}
+
+	barrierDone, barrierEnqueued := client.InjectEventBarrier()
+	if !barrierEnqueued {
+		t.Fatal("barrier was not enqueued into an open event queue")
+	}
+	// Additional ordinary events must not displace the barrier, even when the
+	// overflow marker is already at the head and the barrier sits next to it.
+	for i := 10; i < 13; i++ {
+		push(i)
+	}
+
+	if len(q.queue) != 4 {
+		t.Fatalf("queue length = %d, want capacity 4: %#v", len(q.queue), q.queue)
+	}
+	if q.queue[0].Kind != eventKindQueueOverflow {
+		t.Fatalf("queue head kind = %q, want queue_overflow", q.queue[0].Kind)
+	}
+	overflows := 0
+	barrierIndex := -1
+	for i, event := range q.queue {
+		if event.Kind == eventKindQueueOverflow {
+			overflows++
+		}
+		if IsEventBarrier(event) {
+			barrierIndex = i
+		}
+	}
+	if overflows != 1 {
+		t.Fatalf("overflow marker count = %d, want exactly one", overflows)
+	}
+	if barrierIndex != 1 {
+		t.Fatalf("barrier index = %d, want 1; queue = %#v", barrierIndex, q.queue)
+	}
+	if got := []string{q.queue[2].Text, q.queue[3].Text}; got[0] != "l" || got[1] != "m" {
+		t.Fatalf("newest ordinary events = %v, want [l m]; queue = %#v", got, q.queue)
+	}
+
+	CompleteEventBarrier(q.queue[barrierIndex])
+	select {
+	case <-barrierDone:
+	default:
+		t.Fatal("barrier completion channel was not closed")
+	}
+}

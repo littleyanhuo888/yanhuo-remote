@@ -1,0 +1,89 @@
+apply plugin: 'com.android.application'
+
+// Release 签名只从进程环境读取，绝不把 keystore 路径/密码提交进仓库。
+// scripts/build-mobile-apk.ps1 会在 release 构建前再次严格校验四项完整性。
+def releaseStoreFile = System.getenv('YH_RELEASE_STORE_FILE')
+def releaseStorePassword = System.getenv('YH_RELEASE_STORE_PASSWORD')
+def releaseKeyAlias = System.getenv('YH_RELEASE_KEY_ALIAS')
+def releaseKeyPassword = System.getenv('YH_RELEASE_KEY_PASSWORD')
+def releaseSigningConfigured = [releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword].every {
+    it != null && it.trim().length() > 0
+}
+
+android {
+    namespace "top.yanhuo.remote.v2"
+    compileSdk rootProject.ext.compileSdkVersion
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            release {
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+    defaultConfig {
+        applicationId "top.yanhuo.remote.v2"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildTypes {
+        release {
+            if (releaseSigningConfigured) {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+// 不依赖调用方记忆：直接运行 assembleRelease 时也必须显式签名，
+// 避免静默产出 app-release-unsigned.apk 被误当成可发布产物。
+tasks.configureEach { task ->
+    if (task.name == 'assembleRelease') {
+        task.doFirst {
+            if (!releaseSigningConfigured) {
+                throw new GradleException('Release 签名未配置：请设置 YH_RELEASE_STORE_FILE/YH_RELEASE_STORE_PASSWORD/YH_RELEASE_KEY_ALIAS/YH_RELEASE_KEY_PASSWORD，或使用 scripts/build-mobile-apk.ps1。')
+            }
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

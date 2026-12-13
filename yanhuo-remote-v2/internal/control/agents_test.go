@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -149,12 +150,15 @@ func TestBotStreamingTurnCompletesWithThinking(t *testing.T) {
 }
 
 func TestBotInterruptTurn(t *testing.T) {
+	flushed := make(chan struct{})
+	var flushOnce sync.Once
 	modelServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "text/event-stream")
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"long\"}}]}\n\n")
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
+		flushOnce.Do(func() { close(flushed) })
 		<-r.Context().Done()
 	}))
 	defer modelServer.Close()
@@ -173,6 +177,19 @@ func TestBotInterruptTurn(t *testing.T) {
 	result, err := server.promptAgentSession(ctx, user.ID, opened["sessionId"].(string), "prompt-interrupt", "long running")
 	if err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-flushed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("model server never received request")
+	}
+	waitBody := time.Now().Add(2 * time.Second)
+	for time.Now().Before(waitBody) {
+		var partial string
+		if store.db.QueryRow(`SELECT body FROM channel_messages WHERE id=?`, result["messageId"]).Scan(&partial) == nil && strings.Contains(partial, "long") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
@@ -226,7 +243,7 @@ func TestBotToolLoopRunsCommandThroughSupervisorAndSendsResultBack(t *testing.T)
 	orgID, _ := store.FirstOrganization(ctx, user.ID)
 	agents, _ := store.ListAgents(ctx, user.ID, orgID)
 	agentID := agents[0]["id"].(string)
-	botConfig := map[string]any{"bots": map[string]any{agentID: map[string]any{"workdir": workdir, "enableTools": true, "runtimeMode": "local"}}}
+	botConfig := map[string]any{"bots": map[string]any{agentID: map[string]any{"workdir": workdir, "enableTools": true, "runtimeMode": "local", "allowUnsafeExec": true}}}
 	data, _ := json.Marshal(botConfig)
 	if err := os.WriteFile(filepath.Join(home, ".yanhuo", "bot-configs.json"), data, 0o600); err != nil {
 		t.Fatal(err)

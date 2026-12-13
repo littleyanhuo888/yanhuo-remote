@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"math/rand"
 	"net/http"
 	"strings"
 	"time"
@@ -16,32 +18,76 @@ import (
 	"yanhuo-remote-v2/internal/protocol"
 )
 
+func randInt63n(n int64) int64 {
+	if n <= 0 {
+		return 0
+	}
+	return rand.Int63n(n)
+}
+
+// RPCTimeoutForMethod is kept as a thin alias for the shared protocol tier
+// table so existing callers keep compiling.
+func RPCTimeoutForMethod(method string) time.Duration {
+	return protocol.RPCTimeoutForMethod(method)
+}
+
 type RPCHandler func(context.Context, protocol.RPCRequest) protocol.RPCResponse
 
 type Client struct {
 	RelayURL    string
 	DeviceToken string
 	Handler     RPCHandler
+	// EventsJournal and EventsHub are mandatory in production hostd wiring.
+	// They back the long-lived StreamKindEvents fan-out protocol, which is a
+	// bare JSONL stream rather than an RPC request/response exchange.
+	EventsJournal EventsJournal
+	EventsHub     EventsHub
 }
 
 func (c *Client) Run(ctx context.Context) error {
-	backoff := 500 * time.Millisecond
+	const minBackoff = 500 * time.Millisecond
+	const maxBackoff = 5 * time.Second
+	// stableAfter: a connection that stayed up at least this long proves the
+	// credentials are fine, so the retry backoff resets to its minimum.
+	const stableAfter = 10 * time.Second
+	backoff := minBackoff
 	for {
+		connectedAt := time.Now()
 		err := c.connectOnce(ctx)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err != nil {
+			// 4409 means a newer hostd instance took over this device token.
+			// Reconnecting would kick that instance off in an endless
+			// mutual-eviction loop, so this process must stop instead.
+			if websocket.CloseStatus(err) == protocol.CloseReplaced {
+				log.Printf("tunnel replaced by a newer connection with the same device token (close 4409); this hostd will not reconnect — stop the duplicate instance or re-pair")
+				return err
+			}
 			log.Printf("tunnel disconnected: %v", err)
+		}
+		if time.Since(connectedAt) >= stableAfter {
+			backoff = minBackoff
+		}
+		// ±20% jitter keeps duplicated restart storms from synchronizing.
+		jittered := backoff
+		if backoff > 0 {
+			delta := time.Duration(randInt63n(int64(backoff) / 5))
+			if randInt63n(2) == 0 {
+				jittered = backoff - delta
+			} else {
+				jittered = backoff + delta
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(backoff):
+		case <-time.After(jittered):
 		}
 		backoff *= 2
-		if backoff > 5*time.Second {
-			backoff = 5 * time.Second
+		if backoff > maxBackoff {
+			backoff = maxBackoff
 		}
 	}
 }
@@ -82,14 +128,50 @@ func (c *Client) connectOnce(ctx context.Context) error {
 
 func (c *Client) handleStream(stream *yamux.Stream) {
 	defer stream.Close()
-	_ = stream.SetDeadline(time.Now().Add(30 * time.Second))
 	reader := bufio.NewReader(stream)
-	var req protocol.RPCRequest
-	if err := protocol.ReadJSONLine(reader, &req); err != nil {
+	// The read of the request head is cheap; the execution budget below is
+	// method-dependent, so only a small initial deadline is applied here.
+	_ = stream.SetDeadline(time.Now().Add(30 * time.Second))
+	var raw json.RawMessage
+	if err := protocol.ReadJSONLine(reader, &raw); err != nil {
 		_ = protocol.WriteJSONLine(stream, protocol.RPCResponse{Error: &protocol.RPCError{Code: "bad_request", Message: err.Error()}})
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	// relayd writes StreamKindEvents as a bare EventsSubscribeHead object. It
+	// is not an RPCRequest envelope, so decoding the first line into RPCRequest
+	// would irretrievably drop top-level sessionId/sinceSeq. Inspect the raw
+	// line first and hand the unchanged bytes to the events implementation.
+	var head struct {
+		Kind string `json:"kind"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil {
+		_ = protocol.WriteJSONLine(stream, protocol.RPCResponse{Error: &protocol.RPCError{Code: "bad_request", Message: err.Error()}})
+		return
+	}
+	if head.Kind == protocol.StreamKindEvents {
+		if c.EventsJournal == nil || c.EventsHub == nil {
+			log.Printf("events stream rejected: host event journal/hub is not configured")
+			return
+		}
+		if err := HandleRawEventsStream(context.Background(), stream, raw, c.EventsJournal, c.EventsHub); err != nil && !errors.Is(err, context.Canceled) {
+			// Event-stream errors are transport/store diagnostics only; event
+			// payloads themselves are never included in this error path or log.
+			log.Printf("events stream ended: %v", err)
+		}
+		return
+	}
+
+	var req protocol.RPCRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		_ = protocol.WriteJSONLine(stream, protocol.RPCResponse{Error: &protocol.RPCError{Code: "bad_request", Message: err.Error()}})
+		return
+	}
+	timeout := RPCTimeoutForMethod(req.Method)
+	// Extend the stream deadline to cover the whole execution plus the
+	// response write, otherwise a 5-minute subagent run could never deliver
+	// its result through this stream.
+	_ = stream.SetDeadline(time.Now().Add(timeout + 10*time.Second))
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	resp := c.Handler(ctx, req)
 	_ = protocol.WriteJSONLine(stream, resp)

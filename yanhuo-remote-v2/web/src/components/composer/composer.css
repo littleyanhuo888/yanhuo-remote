@@ -118,6 +118,30 @@
   font-weight: 500;
 }
 
+/* ═══ P2-5:快捷条右缘 20px 渐隐提示「右侧还有内容,可横滑」═══
+ * 仅在超宽且未滑到尽头时出现(.qs-fade 由组件按测量结果挂上);
+ * 渐隐层 pointer-events:none,不拦截 chips 点击;显隐只走 opacity,无新动画。 */
+.qs-strip-wrap {
+  position: relative;
+}
+
+.qs-strip-wrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 20px;
+  background: linear-gradient(to right, transparent, var(--bg));
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.qs-strip-wrap.qs-fade::after {
+  opacity: 1;
+}
+
 /* ═══ 输入行:图片钮 / 自增长 textarea / 发送钮 ═══ */
 .composer-row {
   display: flex;
@@ -177,6 +201,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  /* 长按停止期间禁掉触控长按的选中/呼出菜单与滚动手势 */
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
   transition: transform 120ms ease-out;
 }
 
@@ -382,4 +411,220 @@
   display: inline-flex;
   flex: 0 0 auto;
   color: var(--fg);
+}
+
+/* ═══ 图片附件预览条:横滑缩略图 + 压缩中/失败态 + 角标移除钮 ═══
+ * 移除钮视觉 22px,::after 四向各扩 11px → 命中区 44×44;
+ * 凸出缩略图角外 6px,条的上/右 padding 已预留空间,overflow-x 滚动不裁切。 */
+.composer-thumbs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding: 8px 8px 2px 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.composer-thumbs::-webkit-scrollbar {
+  display: none;
+}
+
+.composer-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  background: var(--elev);
+  border: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.composer-thumb-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
+.composer-thumb-busy {
+  color: var(--muted);
+}
+
+.composer-thumb-state {
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--muted);
+}
+
+.composer-thumb-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 2px solid var(--hairline);
+  border-top-color: var(--muted);
+  animation: composer-spin 800ms linear infinite;
+}
+
+@keyframes composer-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.composer-thumb-err {
+  border-color: var(--destructive);
+  color: var(--destructive);
+}
+
+.composer-thumb-err .composer-thumb-state {
+  color: var(--destructive);
+}
+
+.composer-thumb-errico {
+  display: inline-flex;
+  color: var(--destructive);
+}
+
+/* 角标移除钮:视觉 22px 圆徽,hit 扩张后命中 44×44 */
+.composer-thumb-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+}
+
+.composer-thumb-x::after {
+  content: '';
+  position: absolute;
+  inset: -11px;
+  border-radius: 999px;
+}
+
+.composer-thumb-x:active {
+  background: var(--elev);
+}
+
+/* ═══ 斜杠指令补全浮层:z45 与图片气泡同层,宽随输入区,最多约 5 行内滚 ═══ */
+.composer-slash-pop {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% + 6px);
+  max-height: 232px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+  z-index: 45;
+  box-shadow: 0 12px 34px var(--secondary); /* color-mix 不可用时的兜底 */
+  box-shadow: 0 12px 34px color-mix(in srgb, var(--bg-deep) 55%, transparent);
+  transform-origin: bottom left;
+  animation: composer-pop-in 140ms ease-out;
+}
+
+/* 选项用 div+role=option:不抢焦点(activedescendant 模式),
+   触屏点选不会把软键盘吓跑;键盘导航全部由 textarea 接管。 */
+.composer-slash-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.composer-slash-item code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-slash-item + .composer-slash-item {
+  border-top: 1px solid var(--hairline);
+  border-radius: 0 0 8px 8px;
+}
+
+.composer-slash-item:first-child {
+  border-radius: 8px 8px 0 0;
+}
+
+.composer-slash-item:last-child {
+  border-radius: 0 0 8px 8px;
+}
+
+.composer-slash-item:only-child {
+  border-radius: 8px;
+}
+
+/* 高亮项(键盘上下/鼠标悬停同一通道):白 6%→14% 层级,不用新色彩 */
+.composer-slash-item.slash-active {
+  background: var(--secondary);
+  color: var(--fg);
+}
+
+/* ═══ 隐藏文件输入与屏幕阅读器专用文本 ═══
+ * 文件输入不用 display:none:保持 1px 实体渲染,旧 WebView 也能程序化 click。 */
+.composer-file-input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  opacity: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+.composer-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ═══ reduced-motion:全局规则已把动画压到 0.01ms,这里显式停转压缩-spinner,
+ * 避免逐帧动画语义残留;静态半色环 + 「压缩中」文字仍完整传达状态。 ═══ */
+@media (prefers-reduced-motion: reduce) {
+  .composer-thumb-spinner {
+    animation: none;
+    border-left-color: var(--muted);
+  }
 }

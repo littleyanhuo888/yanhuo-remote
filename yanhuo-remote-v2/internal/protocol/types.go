@@ -73,6 +73,9 @@ type HostInfo struct {
 	StartedAt time.Time `json:"startedAt"`
 	OS        string    `json:"os"`
 	Arch      string    `json:"arch"`
+	// DefaultCwd is the directory hostd falls back to when a session is
+	// created without an explicit cwd; the UI shows it as a hint.
+	DefaultCwd string `json:"defaultCwd,omitempty"`
 }
 
 func WriteJSONLine(w io.Writer, v any) error {
@@ -94,4 +97,24 @@ func ReadJSONLine(r *bufio.Reader, v any) error {
 		return fmt.Errorf("json line too large")
 	}
 	return json.Unmarshal(line, v)
+}
+
+// RPCTimeoutForMethod returns the execution budget of one tunneled RPC.
+// Blocking methods (foreground subagent runs/waits, ACP process spawns) get a
+// long budget; everything else stays snappy so a hung call cannot pin a
+// yamux stream forever. relayd and hostd share this table so neither side
+// cuts a legitimate long-running call off before the other.
+func RPCTimeoutForMethod(method string) time.Duration {
+	switch method {
+	case "subagents.run", "subagents.read":
+		// The subagent engine itself caps runs at 5 minutes; the tunnel must
+		// not cut a legitimate long run off at the old 25 s mark.
+		return 6*time.Minute + 30*time.Second
+	case "sessions.spawn", "sessions.load":
+		// ACP process startup + handshake can take up to the 30 s startup
+		// timeout, with npm-shim resolution and resume fallback on top.
+		return 90 * time.Second
+	default:
+		return 25 * time.Second
+	}
 }
