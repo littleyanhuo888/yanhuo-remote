@@ -21,8 +21,9 @@ import (
 // but newline-delimited JSON-RPC; diagnostics go to stderr and carry no
 // request bodies, credentials or host paths.
 //
-// Nothing of the ACP session's cwd is used: Islo executes in its remote
-// sandbox, so the bridge never reads the host workspace.
+// Project directories are exposed only through the scoped workspace MCP
+// endpoint when the client supplies a project cwd; client-provided MCP server
+// configurations are still never trusted or forwarded.
 func runIsloACP(args []string) {
 	fs := flag.NewFlagSet("islo-acp", flag.ContinueOnError)
 	dir := fs.String("dir", "", "Islo state directory inside the hostd config dir (config.json, sessions/)")
@@ -56,6 +57,7 @@ func runIsloACP(args []string) {
 	store := islo.NewMappingStore(filepath.Join(*dir, "sessions"))
 	stdout := bufio.NewWriterSize(os.Stdout, 64*1024)
 	bridge := islo.NewBridge(api, store, cfg, stdout, logger)
+	bridge.ShareFactory = api
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
