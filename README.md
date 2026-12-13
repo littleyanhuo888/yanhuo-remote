@@ -73,6 +73,7 @@ npm run host     # 反向隧道客户端：把本机 3101 经 relay 暴露给手
 ```
 
 `host.mjs` 的配置在 `~/.yanhuo/remote.json`（`relayUrl` / `hostId` / `secret` / `localPort`）。
+连接 `controld` 时，在控制面进程中设置 `YH_CHAT_RELAY_HOST_ID` 和 `YH_CHAT_RELAY_SECRET`，分别与该文件的 `hostId`、`secret` 一致。独立对话主机使用 `local:<主机名>`，密钥至少 32 字节。未配置时，`controld` 只接受正式桌面设备的凭据。
 
 ### squilla-remote
 
