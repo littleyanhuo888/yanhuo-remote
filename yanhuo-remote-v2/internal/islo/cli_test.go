@@ -2,6 +2,7 @@ package islo
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -308,5 +309,37 @@ func TestAgentListerHandsTheBridgeAnAbsolutePath(t *testing.T) {
 	// A relative cliPath resolves against the config file, not the cwd.
 	if want := filepath.Join(root, "cfg", "islo", "islo.exe"); !samePath(cmd[5], want) {
 		t.Fatalf("cliPath resolved to %q, want %q", cmd[5], want)
+	}
+}
+
+func TestCLICallerCreatesAndDeletesComputeShares(t *testing.T) {
+	var calls []recordedCall
+	caller := &CLICaller{CLI: "islo", Dir: "state", Run: func(ctx context.Context, cli string, args []string, stdin []byte, dir string) ([]byte, error) {
+		calls = append(calls, recordedCall{cli, args, stdin, dir})
+		if len(calls) == 1 {
+			return []byte("HTTP/1.1 201 Created\r\ncontent-type: application/json\r\n\r\n{\"share_id\":\"shr_1\",\"url\":\"https://share.example/x/\",\"expires_at\":\"2026-12-13T15:00:00Z\"}"), nil
+		}
+		return []byte("HTTP/1.1 204 No Content\r\n\r\n"), nil
+	}}
+	share, err := caller.CreateShare(context.Background(), "sandbox-one", 38123, 3600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if share.ID != "shr_1" || share.URL != "https://share.example/x" || share.ExpiresAt == 0 {
+		t.Fatalf("share = %+v", share)
+	}
+	want := []string{"api", "--plane", "compute", "/sandboxes/sandbox-one/shares?", "-X", "POST", "-o", "json", "-i", "--input", "-"}
+	if strings.Join(calls[0].args, " ") != strings.Join(want, " ") {
+		t.Fatalf("create argv = %v", calls[0].args)
+	}
+	var body map[string]any
+	if json.Unmarshal(calls[0].stdin, &body) != nil || body["port"] != float64(38123) || body["visibility"] != "public" || body["ttl_seconds"] != float64(3600) {
+		t.Fatalf("create body = %s", calls[0].stdin)
+	}
+	if err := caller.DeleteShare(context.Background(), "sandbox-one", "shr_1"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(calls[1].args, " "), "/sandboxes/sandbox-one/shares/shr_1?") || !strings.Contains(strings.Join(calls[1].args, " "), "DELETE") {
+		t.Fatalf("delete argv = %v", calls[1].args)
 	}
 }
