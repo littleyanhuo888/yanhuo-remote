@@ -27,7 +27,7 @@
   /* 布局与安全区语义令牌(移动优先默认值)。CSS 变量不能参与 @media 条件,
    * 因此 split/wide 断点在下方媒体查询中同步硬编码;后续双栏布局统一引用这些变量。 */
   --app-max-width: 430px;
-  --split-pane-min: 768px;
+  --split-pane-min: 900px;
   --wide-pane-min: 1200px;
   --sidebar-width: 320px;
   --sidebar-min-width: 280px;
@@ -171,7 +171,7 @@ pre,
 /* ═══════ 平板/折叠屏双栏断点:仅提供布局契约,不改变未接入的单栏外壳 ═══════
  * 后续波次在 .app-frame 上显式设置 data-layout="split" 后,外壳才放宽;
  * 未设置该钩子前,手机与桌面预览仍保持 430px 单栏。 */
-@media (min-width: 768px) and (min-height: 600px) {
+@media (min-width: 900px) and (min-height: 600px) {
   :root {
     --sidebar-width: clamp(300px, 32vw, 340px);
     --content-max-width: 820px;

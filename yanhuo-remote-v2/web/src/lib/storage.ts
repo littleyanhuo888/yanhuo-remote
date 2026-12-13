@@ -4,6 +4,8 @@ import { stripConnectHash } from './deepLink';
 
 const RELAY_URL_KEY = 'yanhuo-remote-v2.relayUrl';
 const OWNER_TOKEN_KEY = 'yanhuo-remote-v2.ownerToken';
+const AUTH_MODE_KEY = 'yanhuo-remote-v2.authMode';
+const CLOUD_AUTH_KEY = 'yanhuo-remote-v2.cloudAuth.v1';
 
 /* ═══════════════════════════════════════════════════════════════════════
  * 存储访问 shim:localStorage 不可用时(隐私模式/站点存储被禁)降级为
@@ -45,12 +47,59 @@ function storageRemove(key: string): void {
   }
 }
 
+interface StoredCloudAuth {
+  sessionToken?: unknown;
+  controlToken?: unknown;
+  userId?: unknown;
+  userName?: unknown;
+  organizationId?: unknown;
+  organizationIds?: unknown;
+  expiresAt?: unknown;
+}
+
+function readStoredCloudAuth(): StoredCloudAuth | null {
+  const raw = storageGet(CLOUD_AUTH_KEY);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as StoredCloudAuth) : null;
+  } catch {
+    return null;
+  }
+}
+
+function stringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const items = value.filter((item): item is string => typeof item === 'string' && item.length > 0);
+  return items.length > 0 ? items : undefined;
+}
+
 export function loadConnectionSettings(): ConnectionSettings {
   try {
-    return {
+    const settings: ConnectionSettings = {
       relayUrl: storageGet(RELAY_URL_KEY) ?? '',
       ownerToken: storageGet(OWNER_TOKEN_KEY) ?? '',
     };
+    if (storageGet(AUTH_MODE_KEY) !== 'cloud') {
+      return settings;
+    }
+    const cloud = readStoredCloudAuth();
+    settings.authMode = 'cloud';
+    if (cloud) {
+      if (typeof cloud.sessionToken === 'string') settings.cloudSessionToken = cloud.sessionToken;
+      if (typeof cloud.controlToken === 'string') settings.cloudControlToken = cloud.controlToken;
+      if (typeof cloud.userId === 'string') settings.cloudUserId = cloud.userId;
+      if (typeof cloud.userName === 'string') settings.cloudUserName = cloud.userName;
+      if (typeof cloud.organizationId === 'string') settings.cloudOrganizationId = cloud.organizationId;
+      const organizationIds = stringList(cloud.organizationIds);
+      if (organizationIds) settings.cloudOrganizationIds = organizationIds;
+      if (typeof cloud.expiresAt === 'number' && Number.isFinite(cloud.expiresAt)) settings.cloudExpiresAt = cloud.expiresAt;
+    }
+    return settings;
   } catch {
     return { relayUrl: '', ownerToken: '' };
   }
@@ -61,8 +110,35 @@ export function saveConnectionSettings(settings: ConnectionSettings): void {
   try {
     window.localStorage.setItem(RELAY_URL_KEY, settings.relayUrl);
     window.localStorage.setItem(OWNER_TOKEN_KEY, settings.ownerToken);
+    if (settings.authMode === 'cloud') {
+      window.localStorage.setItem(AUTH_MODE_KEY, 'cloud');
+      window.localStorage.setItem(CLOUD_AUTH_KEY, JSON.stringify({
+        sessionToken: settings.cloudSessionToken ?? '',
+        controlToken: settings.cloudControlToken ?? '',
+        userId: settings.cloudUserId ?? '',
+        userName: settings.cloudUserName ?? '',
+        organizationId: settings.cloudOrganizationId ?? '',
+        organizationIds: settings.cloudOrganizationIds ?? [],
+        expiresAt: settings.cloudExpiresAt ?? 0,
+      }));
+    } else {
+      window.localStorage.removeItem(AUTH_MODE_KEY);
+      window.localStorage.removeItem(CLOUD_AUTH_KEY);
+    }
   } catch {
     throw new Error('无法写入 localStorage。请检查浏览器隐私模式或站点存储权限。');
+  }
+  if (settings.authMode === 'cloud') {
+    // 云端账号连接不是桌面 relay Owner Token 凭证,不进入 Relay Profile 簿。
+    try {
+      const store = readProfileStore();
+      if (store.activeId !== null) {
+        writeProfileStore({ ...store, activeId: null });
+      }
+    } catch {
+      // 激活指针清理失败不影响云端登录结果。
+    }
+    return;
   }
   // Wave 2:旧入口保存连接时同步进 Profile 库(best-effort,绝不破坏 legacy 契约):
   // relayUrl 可规范化则 upsert 并激活;非法输入(如缺 scheme 之外的坏值)仅置空激活指针,
@@ -85,6 +161,8 @@ export function saveConnectionSettings(settings: ConnectionSettings): void {
 export function clearConnectionSettings(): void {
   storageRemove(RELAY_URL_KEY);
   storageRemove(OWNER_TOKEN_KEY);
+  storageRemove(AUTH_MODE_KEY);
+  storageRemove(CLOUD_AUTH_KEY);
   // 仅断开当前连接(切演示模式等场景),Profile 库本身保留。
   try {
     const store = readProfileStore();
@@ -400,6 +478,8 @@ export function clearAllRemoteCredentials(): void {
   storageRemove(PROFILES_KEY);
   storageRemove(RELAY_URL_KEY);
   storageRemove(OWNER_TOKEN_KEY);
+  storageRemove(AUTH_MODE_KEY);
+  storageRemove(CLOUD_AUTH_KEY);
   stripConnectHash();
 }
 

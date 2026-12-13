@@ -395,6 +395,10 @@ func githubConnectPage(state, message string) string {
 }
 
 func (s *Server) handleLocalGithubConnect(w http.ResponseWriter, r *http.Request) {
+	if s.mode == ServerModeCloud {
+		http.Error(w, "github credential storage is disabled on cloud controld", http.StatusPreconditionFailed)
+		return
+	}
 	if r.Method == http.MethodGet {
 		state := r.URL.Query().Get("state")
 		if _, ok := s.validGithubConnectState(state); !ok {

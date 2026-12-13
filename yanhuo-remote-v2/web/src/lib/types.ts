@@ -130,7 +130,9 @@ export type RpcMethod =
   | typeof RPCMethodStatsUsage
   | typeof RPCMethodNotifyConfigGet
   | typeof RPCMethodNotifyConfigSave
-  | typeof RPCMethodNotifyTest;
+  | typeof RPCMethodNotifyTest
+  // 云端 chat-v3 桌面附件存储桥(仅 cloud transport 实现)
+  | 'attachments.read';
 
 export function isHostInfo(value: unknown): value is HostInfo {
   if (!value || typeof value !== 'object') {
@@ -315,7 +317,9 @@ export type SyntheticEventKind =
   | 'process_exit'
   | 'session_started'
   | 'session_resumed'
-  | 'spawn_failed';
+  | 'spawn_failed'
+  | 'session_snapshot'
+  | 'sync_marker';
 
 export type EventKind = AcpEventKind | SyntheticEventKind;
 
@@ -365,6 +369,7 @@ export interface NormalizedEvent {
   kind: EventKind;
   sessionId?: string;
   messageId?: string;
+  clientId?: string;
   text?: string;
   toolCall?: ToolCallEvent;
   permission?: PermissionEvent;

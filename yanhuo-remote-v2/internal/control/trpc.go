@@ -250,9 +250,29 @@ func writeTRPCError(w http.ResponseWriter, r *http.Request, status int, code, me
 	writeTRPCBatchResultsWithStatus(w, r.URL.Query().Get("batch") == "1", results, status)
 }
 
+func cloudBlockedLegacyStorageProcedure(procedure string) bool {
+	for _, prefix := range []string{
+		"channel.", "channelMessage.", "channelThread.", "channelTask.", "channelNotificationPrefs.",
+		"agent.", "agentRoutine.", "githubUser.", "integration.github.",
+	} {
+		if strings.HasPrefix(procedure, prefix) {
+			return true
+		}
+	}
+	return procedure == "voice.transcribe"
+}
+
 func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.RawMessage, sess *Session, user *User) (any, error) {
 	ctx := r.Context()
 	input := inputObject(inputRaw)
+	// Cloud controld is a relay/auth boundary, not the legacy collaboration
+	// database product. Those local-mode procedures persist channel bodies,
+	// prompts, instructions, bot turns or integration secrets, all outside the
+	// cloud data contract. Refuse the whole family rather than relying on every
+	// caller to avoid the write paths.
+	if s.mode == ServerModeCloud && cloudBlockedLegacyStorageProcedure(procedure) {
+		return nil, newTRPCError("PRECONDITION_FAILED", "cloud controld does not provide legacy collaboration storage", 412)
+	}
 	_ = input
 	switch procedure {
 	case "organization.list":
@@ -358,12 +378,12 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 			return nil, newTRPCError("BAD_REQUEST", "organizationId must be a valid UUID", 400)
 		}
 		machineID, err := requiredString(input, "machineId")
-		if err != nil {
-			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		if err != nil || !validMachineID(machineID) {
+			return nil, newTRPCError("BAD_REQUEST", "machineId must use 1-128 letters, digits, dot, underscore or hyphen", 400)
 		}
 		name, err := requiredString(input, "name")
-		if err != nil {
-			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		if err != nil || len([]rune(name)) > 120 {
+			return nil, newTRPCError("BAD_REQUEST", "name must use 1-120 characters", 400)
 		}
 		version, err := optionalString(input, "version", 64)
 		if err != nil {

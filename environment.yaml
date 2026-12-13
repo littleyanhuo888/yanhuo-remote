@@ -2,7 +2,21 @@ initialize:
   - run: |
       set -euo pipefail
       sudo apt-get update
-      sudo apt-get install -y --no-install-recommends curl unzip git openjdk-21-jdk ca-certificates
+      sudo apt-get install -y --no-install-recommends curl unzip xz-utils git openjdk-21-jdk ca-certificates build-essential python3
+
+      # Node >= 22.13 (Vite 7/Capacitor build requirement). Keep an existing newer
+      # system Node; otherwise install the official Linux x64 tarball.
+      if ! command -v node >/dev/null 2>&1 || ! node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=13)?0:1)' >/dev/null 2>&1; then
+        NODE_VER="22.13.1"
+        curl -fsSL "https://nodejs.org/dist/v${NODE_VER}/node-v${NODE_VER}-linux-x64.tar.xz" -o /tmp/node.tar.xz
+        sudo rm -rf /opt/node-v22
+        sudo mkdir -p /opt/node-v22
+        sudo tar -xJf /tmp/node.tar.xz -C /opt/node-v22 --strip-components=1
+        sudo ln -sf /opt/node-v22/bin/node /usr/local/bin/node
+        sudo ln -sf /opt/node-v22/bin/npm /usr/local/bin/npm
+        sudo ln -sf /opt/node-v22/bin/npx /usr/local/bin/npx
+        rm -f /tmp/node.tar.xz
+      fi
 
       # Go 1.26+ (yanhuo-remote-v2/go.mod requires go 1.26.0)
       GO_VER="1.26.0"
@@ -47,11 +61,15 @@ maintenance:
 knowledge:
   - name: test
     contents: |
-      cd yanhuo-remote-v2 && go vet ./... && go test -race -count=1 ./...
-      cd yanhuo-remote-v2/web && npm run typecheck && npm test
+      cd yanhuo-remote-v2 && go vet ./... && CGO_ENABLED=1 go test -race -count=1 ./...
+      cd yanhuo-remote-v2/web && npm run typecheck && npm test && npm run build
   - name: build
     contents: |
-      # Web PWA: cd yanhuo-remote-v2/web && npm run build
-      # VPS relayd: cd yanhuo-remote-v2 && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o relayd-linux-amd64 ./cmd/relayd
-      # Windows hostd/yhctl: cd yanhuo-remote-v2 && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o hostd.exe ./cmd/hostd
-      # Android APK: cd yanhuo-remote-v2/mobile && npx cap sync android && cd android && ./gradlew assembleDebug
+      # Full cloud bundle (Linux controld/relayd, web-dist, deploy templates, APK):
+      #   bash build-cloud.sh
+      # Faster iteration without Android:
+      #   SKIP_APK=1 bash build-cloud.sh
+      # Remote-shell APK pointing at a cloud deployment:
+      #   YH_MOBILE_SERVER_URL=https://cloud.example.com bash build-cloud.sh
+      # Cloud controld artifact produced at out/yanhuo-cloud-controld-linux-amd64.tar.gz;
+      # install with deploy/install-cloud-controld.sh after extracting on the VPS.

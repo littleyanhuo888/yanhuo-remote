@@ -1,8 +1,24 @@
 import type { HostCredentials, HostSummary, PairingCode, RPCResponse, RpcMethod } from './types';
+import { callCloudHostRpc, deleteCloudHost, listCloudHosts, renameCloudHost } from './cloudChatTransport';
 
+export type ConnectionAuthMode = 'relay' | 'cloud';
+
+/**
+ * 连接设置。relay 模式沿用 relayUrl+ownerToken;cloud 模式把云端控制面
+ * 地址放在 relayUrl(同为连接根 URL),云端凭证/身份单独存放,避免把
+ * Control JWT 错当成桌面 relay Owner Token 使用。
+ */
 export interface ConnectionSettings {
   relayUrl: string;
   ownerToken: string;
+  authMode?: ConnectionAuthMode;
+  cloudSessionToken?: string;
+  cloudControlToken?: string;
+  cloudUserId?: string;
+  cloudUserName?: string;
+  cloudOrganizationId?: string;
+  cloudOrganizationIds?: string[];
+  cloudExpiresAt?: number;
 }
 
 export class ApiError extends Error {
@@ -81,6 +97,9 @@ export function defaultRelayUrl(): string {
 }
 
 export async function listHosts(settings: ConnectionSettings): Promise<HostSummary[]> {
+  if (settings.authMode === 'cloud') {
+    return listCloudHosts(settings);
+  }
   const payload = await request<unknown>(settings.relayUrl, '/api/hosts', {
     method: 'GET',
     token: settings.ownerToken,
@@ -97,6 +116,9 @@ export async function listHosts(settings: ConnectionSettings): Promise<HostSumma
  */
 export async function renameHost(settings: ConnectionSettings, hostId: string, name: string): Promise<HostSummary> {
   const trimmed = name.trim();
+  if (settings.authMode === 'cloud') {
+    return renameCloudHost(settings, hostId, trimmed);
+  }
   if (!trimmed) {
     throw new ApiError('主机名称不能为空。');
   }
@@ -120,6 +142,9 @@ export interface DeleteHostResult {
 
 /** DELETE /api/hosts/{id}:解除配对并断开隧道;重复删除幂等成功。 */
 export async function deleteHost(settings: ConnectionSettings, hostId: string): Promise<DeleteHostResult> {
+  if (settings.authMode === 'cloud') {
+    return deleteCloudHost(settings, hostId);
+  }
   const payload = await request<unknown>(settings.relayUrl, `/api/hosts/${encodeURIComponent(hostId)}`, {
     method: 'DELETE',
     token: settings.ownerToken,
@@ -252,6 +277,9 @@ export async function callHostRpc(
   signal?: AbortSignal,
   timeoutMs?: number,
 ): Promise<unknown> {
+  if (settings.authMode === 'cloud') {
+    return callCloudHostRpc(settings, hostId, method, params, signal);
+  }
   const requestId = createRequestId();
   const payload = await request<unknown>(settings.relayUrl, `/api/hosts/${encodeURIComponent(hostId)}/rpc`, {
     method: 'POST',

@@ -17,12 +17,14 @@ public class MainActivity extends BridgeActivity {
     /**
      * 通过 Capacitor App 插件标准 backButton 通路桥接硬件返回键。
      * Web 端源码不归属 mobile 壳，因此这里在每次页面加载完成后注入一次幂等监听；
-     * 监听回调先在 V2 Web 根历史条目或单条目边界吞掉事件，其余情况只调用 window.history.back()，让 V2 Web 的 History API 导航状态机统一处理；不能用 WebView.canGoBack 判断，因为它不可靠反映同文档 pushState 条目。
+     * 根历史条目调用 App.minimizeApp() 退到桌面；其余条目调用 window.history.back()，
+     * 让 V2 Web 的 History API 导航状态机统一处理；不能用 WebView.canGoBack
+     * 判断，因为它不可靠反映同文档 pushState 条目。
      */
     private static final String BACK_BRIDGE_JS =
         "(function(){" +
         "var FLAG='__yhRemoteBackBridgeInstalled';" +
-        "function back(){try{var state=window.history.state;if((state&&state.root===true)||(!state&&window.history.length<=1)){return;}window.history.back();}catch(error){}}" +
+        "function back(){try{var cap=window.Capacitor;var state=window.history.state;var root=(state&&state.root===true)||(!state&&window.history.length<=1);if(root){if(cap&&cap.Plugins&&cap.Plugins.App){cap.Plugins.App.minimizeApp();}return;}window.history.back();}catch(error){}}" +
         "function install(){" +
         "try{" +
         "if(window[FLAG]){return true;}" +

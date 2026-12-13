@@ -35,7 +35,13 @@ func realtimeSocketToken(r *http.Request) string {
 	if token := r.URL.Query().Get("token"); token != "" {
 		return token
 	}
-	return bearerToken(r)
+	if token := bearerToken(r); token != "" {
+		return token
+	}
+	if cookie, err := r.Cookie("yh_token"); err == nil {
+		return cookie.Value
+	}
+	return ""
 }
 
 func writeRealtimeJSON(client *realtimeClient, value any) {
@@ -80,10 +86,14 @@ func (s *Server) handleRealtimeOrgNudges(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	organizationID := parts[0]
-	claims, err := s.verifyControlJWT(realtimeSocketToken(r))
+	claims, err := s.claimsFromToken(r.Context(), realtimeSocketToken(r))
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
+	}
+	member, memberErr := true, error(nil)
+	if s.auth != nil {
+		member, memberErr = s.auth.IsOrganizationMember(r.Context(), claims.Subject, organizationID)
 	}
 	allowed := false
 	for _, claimed := range claims.OrganizationID {
@@ -92,11 +102,11 @@ func (s *Server) handleRealtimeOrgNudges(w http.ResponseWriter, r *http.Request)
 			break
 		}
 	}
-	if !allowed {
+	if !allowed || memberErr != nil || !member {
 		http.Error(w, "forbidden", 403)
 		return
 	}
-	conn, err := acceptRelayWebSocket(w, r)
+	conn, err := s.acceptRelayWebSocket(w, r)
 	if err != nil {
 		return
 	}
@@ -146,13 +156,21 @@ func (s *Server) handleRealtimeOrgNudges(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) requireRealtimeOrg(w http.ResponseWriter, r *http.Request, organizationID string) bool {
-	claims, err := s.verifyControlJWT(realtimeSocketToken(r))
+	claims, err := s.claimsFromToken(r.Context(), realtimeSocketToken(r))
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return false
 	}
+	member := true
+	if s.auth != nil {
+		var memberErr error
+		member, memberErr = s.auth.IsOrganizationMember(r.Context(), claims.Subject, organizationID)
+		if memberErr != nil {
+			member = false
+		}
+	}
 	for _, claimed := range claims.OrganizationID {
-		if claimed == organizationID {
+		if claimed == organizationID && member {
 			return true
 		}
 	}
@@ -189,12 +207,12 @@ func (s *Server) handleRealtimeNudge(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRealtimeUserEvents(w http.ResponseWriter, r *http.Request) {
-	claims, err := s.verifyControlJWT(realtimeSocketToken(r))
+	claims, err := s.claimsFromToken(r.Context(), realtimeSocketToken(r))
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
-	conn, err := acceptRelayWebSocket(w, r)
+	conn, err := s.acceptRelayWebSocket(w, r)
 	if err != nil {
 		return
 	}
@@ -219,12 +237,87 @@ func (s *Server) handleRealtimeUserEvents(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			return
 		}
-		if messageType == websocket.MessageText && string(data) == "ping" {
+		if messageType != websocket.MessageText {
+			continue
+		}
+		if string(data) == "ping" {
 			client.writeMu.Lock()
 			_ = client.conn.Write(context.Background(), websocket.MessageText, []byte("pong"))
 			client.writeMu.Unlock()
+			continue
+		}
+		var report struct {
+			Type   string `json:"type"`
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(data, &report) == nil && report.Type == "presence" && (report.Status == "active" || report.Status == "background" || report.Status == "away") {
+			client.status = report.Status
 		}
 	}
+}
+
+func (s *Server) userClients(userID string) []*realtimeClient {
+	s.realtime.mu.Lock()
+	defer s.realtime.mu.Unlock()
+	clients := make([]*realtimeClient, 0, len(s.realtime.users[userID]))
+	for client := range s.realtime.users[userID] {
+		clients = append(clients, client)
+	}
+	return clients
+}
+
+func (s *Server) userHasActiveConnection(userID string) bool {
+	for _, client := range s.userClients(userID) {
+		if client.status == "active" {
+			return true
+		}
+	}
+	return false
+}
+
+// publishUserEvent is the only fan-out primitive for user-scoped events. It
+// never performs authorization discovery or cross-user routing decisions here:
+// the caller names exactly one already-authorized recipient.
+func (s *Server) publishUserEvent(userID string, event any) int {
+	delivered := 0
+	for _, client := range s.userClients(userID) {
+		writeRealtimeJSON(client, event)
+		delivered++
+	}
+	return delivered
+}
+
+func (s *Server) publishUserEventWithOfflineNotify(userID string, event any) int {
+	delivered := s.publishUserEvent(userID, event)
+	s.maybeSendOfflineNotification(userID, event)
+	return delivered
+}
+
+// canPublishUserEvent allows the normal self-publish path, plus the tightly
+// scoped desktop-host path: a host owner may publish to another user only when
+// the request names one host both accounts are bound to. The host credential is
+// therefore never a cross-tenant broadcast capability.
+func (s *Server) canPublishUserEvent(ctx context.Context, publisherUserID, targetUserID, hostID string) bool {
+	if targetUserID == publisherUserID {
+		return true
+	}
+	if hostID == "" || s.auth == nil {
+		return false
+	}
+	organizationID, machineID, ok := splitCompositeHostID(hostID)
+	if !ok {
+		return false
+	}
+	publisherOwns, err := s.auth.UserOwnsHost(ctx, publisherUserID, organizationID, machineID)
+	if err != nil || !publisherOwns {
+		return false
+	}
+	targetMember, err := s.auth.IsOrganizationMember(ctx, targetUserID, organizationID)
+	if err != nil || !targetMember {
+		return false
+	}
+	targetHasHost, err := s.auth.UserHasHost(ctx, targetUserID, organizationID, machineID)
+	return err == nil && targetHasHost
 }
 
 func (s *Server) handleRealtimeUsersPublish(w http.ResponseWriter, r *http.Request) {
@@ -232,12 +325,14 @@ func (s *Server) handleRealtimeUsersPublish(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "method not allowed", 405)
 		return
 	}
-	if _, err := s.verifyControlJWT(realtimeSocketToken(r)); err != nil {
+	claims, err := s.claimsFromToken(r.Context(), realtimeSocketToken(r))
+	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
 	var body struct {
 		UserIDs []string        `json:"userIds"`
+		HostID  string          `json:"hostId"`
 		Event   json.RawMessage `json:"event"`
 	}
 	if err := readJSON(r, &body); err != nil || len(body.UserIDs) == 0 || len(body.Event) == 0 {
@@ -249,18 +344,23 @@ func (s *Server) handleRealtimeUsersPublish(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "bad event", 400)
 		return
 	}
-	delivered := 0
-	s.realtime.mu.Lock()
-	clients := make([]*realtimeClient, 0)
-	for _, userID := range body.UserIDs {
-		for client := range s.realtime.users[userID] {
-			clients = append(clients, client)
+	if body.HostID != "" {
+		if record, ok := event.(map[string]any); ok {
+			if eventHostID, _ := record["hostId"].(string); eventHostID != "" && eventHostID != body.HostID {
+				http.Error(w, "forbidden", 403)
+				return
+			}
 		}
 	}
-	s.realtime.mu.Unlock()
-	for _, client := range clients {
-		writeRealtimeJSON(client, event)
-		delivered++
+	for _, userID := range body.UserIDs {
+		if !s.canPublishUserEvent(r.Context(), claims.Subject, userID, body.HostID) {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+	}
+	delivered := 0
+	for _, userID := range body.UserIDs {
+		delivered += s.publishUserEventWithOfflineNotify(userID, event)
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "delivered": delivered})
 }

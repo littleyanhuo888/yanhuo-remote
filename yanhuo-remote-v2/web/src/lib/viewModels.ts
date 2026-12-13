@@ -31,6 +31,8 @@ export interface UserMessageImage {
   mimeType: string;
   base64?: string;
   previewUrl?: string;
+  /** 云端 chat-v3 桌面附件存储 ID;用于按需回读字节,绝不作为明文 URL 暴露。 */
+  attachmentId?: string;
   status?: string;
   error?: string;
 }
@@ -46,6 +48,8 @@ export interface UserMessageItem {
   ts: number;
   /** 仅当 journal/本地乐观条目确实带图片时出现;无图片老事件保持原对象形状。 */
   images?: UserMessageImage[];
+  /** chat-v3 幂等 clientId;用于把云端 echo 与乐观发送精确配对。 */
+  clientId?: string;
   /** 本地乐观发送/重试预留;journal 已落盘的普通消息不主动填。 */
   sendState?: UserMessageSendState;
   error?: string;
@@ -172,6 +176,8 @@ export interface ChatViewModel {
   usage: UsageEvent | null;
   modeId: string | null;
   sessionTitle: string | null;
+  /** chat-v3 session durable 状态提供的 harness 模式;legacy hostd 为空,由 App 使用静态 ACP 模式兜底。 */
+  availableModes: Array<{ id: string; label: string }>;
   availableCommands: string[];
   configOptions: ConfigOption[];
   /** 所有仍处于 pending 的审批,按 createdAt/seq 稳定升序;空时恒为 []。 */
@@ -213,6 +219,8 @@ const KNOWN_EVENT_KINDS = new Set<string>([
   'session_started',
   'session_resumed',
   'spawn_failed',
+  'session_snapshot',
+  'sync_marker',
 ]);
 const NO_COMMANDS: string[] = [];
 const NO_APPROVALS: ApprovalItem[] = [];
@@ -484,6 +492,10 @@ function extractImageBlocks(ev: NormalizedEvent, fallbackId: string): UserMessag
     };
     if (base64 !== undefined) {
       image.base64 = base64;
+    }
+    const attachmentId = idString(record.attachmentId);
+    if (attachmentId) {
+      image.attachmentId = attachmentId;
     }
     const previewUrl = idString(record.previewUrl) || idString(record.url) || idString(record.uri);
     if (previewUrl) {
@@ -779,6 +791,7 @@ interface MessageSlot {
   key: string;
   kind: 'user_message' | 'agent_message' | 'thought';
   messageId: string;
+  clientId?: string;
   text: string;
   streaming: boolean;
   ts: number;
@@ -801,6 +814,7 @@ interface FoldState {
   usage: UsageEvent | null;
   modeId: string | null;
   sessionTitle: string | null;
+  availableModes: Array<{ id: string; label: string }>;
   availableCommands: string[];
   turnActive: boolean;
   activeTurnKey: string | null;
@@ -824,6 +838,7 @@ function createFoldState(): FoldState {
     usage: null,
     modeId: null,
     sessionTitle: null,
+    availableModes: [],
     availableCommands: NO_COMMANDS,
     turnActive: false,
     activeTurnKey: null,
@@ -843,6 +858,9 @@ function track(state: FoldState, key: string): void {
 function buildMessageItem(slot: Omit<MessageSlot, 'item'>): UserMessageItem | AgentMessageItem | ThoughtItem {
   if (slot.kind === 'user_message') {
     const item: UserMessageItem = { type: 'user_message', key: slot.key, messageId: slot.messageId, text: slot.text, ts: slot.ts };
+    if (slot.clientId) {
+      item.clientId = slot.clientId;
+    }
     if (slot.images.length > 0) {
       item.images = slot.images;
     }
@@ -884,6 +902,9 @@ function foldMessage(state: FoldState, kind: 'user_message' | 'agent_message' | 
   const extractedImages = kind === 'user_message' ? extractImageBlocks(ev, `user-${messageId}`) : [];
   const slot = state.messages.get(key);
   if (slot) {
+    if (!slot.clientId && ev.clientId) {
+      slot.clientId = ev.clientId;
+    }
     slot.text = whole ? text : slot.text + text;
     slot.streaming = !whole;
     slot.images = mergeImageLists(slot.images, extractedImages);
@@ -893,6 +914,7 @@ function foldMessage(state: FoldState, kind: 'user_message' | 'agent_message' | 
       key,
       kind,
       messageId,
+      ...(ev.clientId ? { clientId: ev.clientId } : {}),
       text,
       streaming: !whole,
       ts,
@@ -1189,6 +1211,79 @@ function clearActiveTurn(state: FoldState): void {
   state.untrackedTurnSegment += 1;
 }
 
+/** chat-v3 session durable 快照的宽松视图;adapter 把会话级状态合并成单个事件,避免同 seq 多帧被去重。 */
+function sessionSnapshotPayload(ev: NormalizedEvent): Record<string, any> | undefined {
+  const own = payloadRecord(ev);
+  const raw = asRecord(ev.raw);
+  return asRecord(own?.sessionSnapshot) ?? asRecord(raw?.sessionSnapshot) ?? raw;
+}
+
+function snapshotConfigOptions(record: Record<string, any>): ConfigOption[] {
+  if (!Array.isArray(record.configOptions)) {
+    return [];
+  }
+  return (record.configOptions as unknown[]).flatMap((value) => {
+    const item = asRecord(value) ?? {};
+    const id = typeof item.id === 'string' ? item.id : '';
+    if (!id) {
+      return [];
+    }
+    const values: ConfigOptionValue[] = Array.isArray(item.options)
+      ? (item.options as unknown[]).map((option) => {
+          const optionRecord = asRecord(option) ?? {};
+          return {
+            id: typeof optionRecord.id === 'string' ? optionRecord.id : '',
+            label: typeof optionRecord.label === 'string' ? optionRecord.label : typeof optionRecord.id === 'string' ? optionRecord.id : '',
+          };
+        }).filter((option) => option.id !== '')
+      : [];
+    return [{
+      id,
+      label: typeof item.label === 'string' ? item.label : id,
+      values,
+      currentId: typeof item.currentValue === 'string' ? item.currentValue : null,
+    }];
+  });
+}
+
+function snapshotModes(record: Record<string, any>): Array<{ id: string; label: string }> {
+  if (!Array.isArray(record.availableModes)) {
+    return [];
+  }
+  return (record.availableModes as unknown[]).flatMap((value) => {
+    const item = asRecord(value) ?? {};
+    const id = typeof item.id === 'string' ? item.id : '';
+    if (!id) {
+      return [];
+    }
+    return [{ id, label: typeof item.label === 'string' && item.label ? item.label : id }];
+  });
+}
+
+function foldSessionSnapshot(state: FoldState, ev: NormalizedEvent): void {
+  const snapshot = sessionSnapshotPayload(ev);
+  if (!snapshot) {
+    return;
+  }
+  if (typeof snapshot.title === 'string' && snapshot.title) {
+    state.sessionTitle = snapshot.title;
+  }
+  if (typeof snapshot.modeId === 'string' && snapshot.modeId) {
+    state.modeId = snapshot.modeId;
+  }
+  const modes = snapshotModes(snapshot);
+  if (modes.length > 0 && !shallowArrayEqual(state.availableModes, modes)) {
+    state.availableModes = modes;
+  }
+  const commands = commandsPayload({ kind: 'available_commands_update', raw: snapshot });
+  if (commands !== null && !shallowArrayEqual(state.availableCommands, commands)) {
+    state.availableCommands = commands;
+  }
+  for (const option of snapshotConfigOptions(snapshot)) {
+    state.configOptions.set(option.id, option);
+  }
+}
+
 function foldEntry(state: FoldState, entry: JournalEvent): void {
   state.lastSeq = Math.max(state.lastSeq, entry.seq);
   const ev = parseViewJournalPayload(entry);
@@ -1343,6 +1438,17 @@ function foldEntry(state: FoldState, entry: JournalEvent): void {
       }
       break;
     }
+    case 'session_snapshot':
+      foldSessionSnapshot(state, ev);
+      break;
+    case 'sync_marker': {
+      const raw = asRecord(ev.raw) ?? {};
+      if (raw.reason === 'turn_running') {
+        state.turnActive = true;
+        state.activeTurnKey = entry.turnId ? `journal:${entry.turnId}` : state.activeTurnKey;
+      }
+      break;
+    }
     case 'user_prompt': {
       state.turnActive = true;
       state.activeTurnKey = entry.turnId ? `journal:${entry.turnId}` : `inferred:${entry.seq}`;
@@ -1359,6 +1465,9 @@ function foldEntry(state: FoldState, entry: JournalEvent): void {
       break;
     }
     case 'turn_completed':
+      if (ev.usage) {
+        state.usage = ev.usage;
+      }
       state.turnActive = false;
       closeStreamingMessages(state, false);
       clearActiveTurn(state);
@@ -1618,6 +1727,7 @@ function materializeChat(state: FoldState, reuse?: MaterializeReuse): Materializ
       usage: state.usage,
       modeId: state.modeId,
       sessionTitle: state.sessionTitle,
+      availableModes: state.availableModes,
       availableCommands: state.availableCommands,
       configOptions,
       pendingApprovals,
@@ -1644,6 +1754,7 @@ function messageSlotsEquivalent(a: MessageSlot, b: MessageSlot): boolean {
     a.key === b.key &&
     a.kind === b.kind &&
     a.messageId === b.messageId &&
+    a.clientId === b.clientId &&
     a.text === b.text &&
     a.streaming === b.streaming &&
     a.ts === b.ts &&
@@ -1693,6 +1804,9 @@ function reconcileFoldState(previous: FoldState, next: FoldState): void {
   if (deepEqual(previous.usage, next.usage)) {
     next.usage = previous.usage;
   }
+  if (shallowArrayEqual(previous.availableModes, next.availableModes)) {
+    next.availableModes = previous.availableModes;
+  }
   if (shallowArrayEqual(previous.availableCommands, next.availableCommands)) {
     next.availableCommands = previous.availableCommands;
   }
@@ -1725,6 +1839,7 @@ export function emptyChatViewModel(): ChatViewModel {
     usage: null,
     modeId: null,
     sessionTitle: null,
+    availableModes: [],
     availableCommands: NO_COMMANDS,
     configOptions: [],
     pendingApprovals: NO_APPROVALS,

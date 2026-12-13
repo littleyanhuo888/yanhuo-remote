@@ -33,6 +33,30 @@ func communityCall(s *Server, path, body string, cookie *http.Cookie) *httptest.
 	return rec
 }
 
+func TestCommunityDesktopStartUsesConfiguredPublicURL(t *testing.T) {
+	store, err := OpenAuthStore(context.Background(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	s := NewServer(store, testRSAKey(t), "test", "https://cloud.yanhuo.test")
+	proof := communityRandom()
+	req := httptest.NewRequest(http.MethodGet, "https://cloud.yanhuo.test/api/auth/desktop/connect?provider=yanhuo&protocol=yanhuoremote&state="+communityChallenge(proof), nil)
+	req.RemoteAddr = "203.0.113.10:50100"
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != 302 {
+		t.Fatalf("desktop start through public cloud host status=%d", rec.Code)
+	}
+	location, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := location.Query().Get("redirect_uri"); got != "https://cloud.yanhuo.test"+communityCallbackPath {
+		t.Fatalf("redirect_uri=%q", got)
+	}
+}
+
 func TestCommunityDesktopLogin(t *testing.T) {
 	ctx := context.Background()
 	store, err := OpenAuthStore(ctx, filepath.Join(t.TempDir(), "test.db"))
@@ -40,7 +64,7 @@ func TestCommunityDesktopLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	s := NewServer(store, nil, "test", "http://127.0.0.1:4881")
+	s := NewServer(store, testRSAKey(t), "test", "http://127.0.0.1:4881")
 	admin, err := store.DefaultUser(ctx)
 	if err != nil {
 		t.Fatal(err)

@@ -23,7 +23,7 @@ export interface ConnectSheetProps {
   /** Wave 3:显式选择/连接某个已存 Profile 后通知应用层;未提供时组件回落 legacy onSave。 */
   onSelectProfile?: (profileId: string) => void;
   /** Wave 3:删除 Profile 后通知应用层(删除当前激活项时尤其需要应用层同步断开)。 */
-  onRemoveProfile?: (profileId: string) => void;
+  onRemoveProfile?: (profileId: string, wasActive?: boolean) => void;
 }
 
 type Feedback = {
@@ -333,17 +333,17 @@ export function ConnectSheet({ open, settings, onClose, onSave, onUseDemo, onSel
           current = null;
         }
       }
-      current = current ?? items[0] ?? null;
+      current = settings.authMode === 'cloud' ? null : current ?? items[0] ?? null;
       if (current) {
         applyProfileToForm(current);
       } else {
         setEditingProfileId(null);
         setProfileName('');
         setRelayUrl(settings.relayUrl);
-        setOwnerToken(settings.ownerToken);
+        setOwnerToken(settings.authMode === 'cloud' ? '' : settings.ownerToken);
       }
     }
-  }, [open, settings.relayUrl, settings.ownerToken, importConnectPayload, refreshProfiles, applyProfileToForm]);
+  }, [open, settings.relayUrl, settings.ownerToken, settings.authMode, importConnectPayload, refreshProfiles, applyProfileToForm]);
 
   /* 弹层已经打开时又扫码/放入新的 #connect=:hashchange 立即消费,
    * 不让 token 因“弹层本次已初始化”而滞留在地址栏。 */
@@ -501,17 +501,25 @@ export function ConnectSheet({ open, settings, onClose, onSave, onUseDemo, onSel
   };
 
   const removeProfile = (profile: RelayProfile): void => {
-    if (profile.id === editingProfileId) {
-      return;
-    }
     const label = profileDisplayName(profile);
-    if (!window.confirm(`确定删除 Relay 配置“${label}”吗？此操作不会影响其他配置。`)) {
+    const warning = activeProfileId === profile.id
+      ? `确定删除当前正在使用的 Relay 配置“${label}”吗？删除后会立即断开连接。`
+      : `确定删除 Relay 配置“${label}”吗？此操作不会影响其他配置。`;
+    if (!window.confirm(warning)) {
       return;
     }
+    // 必须在 removeRelayProfile 前捕获 active 状态:存储层会同步清 legacy
+    // 两键;事后再查 App 已无法判断“删的是不是当前连接”(M3 P1 时序 bug)。
     const wasActive = activeProfileId === profile.id;
     removeRelayProfile(profile.id);
     refreshProfiles();
-    onRemoveProfile?.(profile.id);
+    onRemoveProfile?.(profile.id, wasActive);
+    if (profile.id === editingProfileId) {
+      setEditingProfileId(null);
+      setProfileName('');
+      setRelayUrl('');
+      setOwnerToken('');
+    }
     if (wasActive) {
       setEditingProfileId(null);
       setProfileName('');
@@ -606,6 +614,12 @@ export function ConnectSheet({ open, settings, onClose, onSave, onUseDemo, onSel
           </button>
         </div>
 
+        {settings.authMode === 'cloud' ? (
+          <div className="connect-feedback connect-feedback-ok" role="status">
+            云端账号模式已连接{settings.cloudUserName ? ` · ${settings.cloudUserName}` : ''}。主机列表来自你的烟火账号，无需粘贴 Owner Token;下方表单仅用于高级直连 Relay。
+          </div>
+        ) : null}
+
         <div className="connect-section">
           <div className="connect-section-head">
             <span className="connect-section-title">已保存的 Relay</span>
@@ -629,9 +643,7 @@ export function ConnectSheet({ open, settings, onClose, onSave, onUseDemo, onSel
                     </button>
                     <div className="connect-profile-actions">
                       <button type="button" className="connect-mini-btn" onClick={() => useProfile(profile)} aria-label={`连接 ${displayName}`}>连接</button>
-                      {!editing ? (
-                        <button type="button" className="connect-mini-btn connect-danger" onClick={() => removeProfile(profile)} aria-label={`删除 Relay 配置 ${displayName}`}>删除</button>
-                      ) : null}
+                      <button type="button" className="connect-mini-btn connect-danger" onClick={() => removeProfile(profile)} aria-label={`删除 Relay 配置 ${displayName}`}>删除</button>
                     </div>
                   </div>
                 );

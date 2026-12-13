@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { UpdateBanner } from './components/UpdateBanner';
 import { NewSessionSheet } from './components/sheets/NewSessionSheet';
 import { SubagentRolesSheet } from './components/sheets/SubagentRolesSheet';
 import { SettingsSheet } from './components/sheets/SettingsSheet';
 import { GitDiffSheet } from './components/sheets/GitDiffSheet';
 import { NotifySettingsSheet } from './components/sheets/NotifySettingsSheet';
 import { UsageStatsSheet } from './components/sheets/UsageStatsSheet';
-import { callHostRpc, deleteHost, listHosts, normalizeRelayUrl, renameHost, toErrorMessage, type ConnectionSettings } from './lib/api';
+import { callHostRpc, deleteHost, listHosts, renameHost, toErrorMessage, type ConnectionSettings } from './lib/api';
 import { MockEventSource, type ChatEventSource, type ChatSourceCallbacks, type SourceStatus } from './lib/engine';
 import { HistoryLoader } from './lib/historyLoader';
 import { getSharedSessionCache } from './lib/idbCache';
 import { RealtimeEventSource } from './lib/realtime';
+import { clearCloudChatCursor, CloudChatEventSource, type CloudLiveTextUpdate } from './lib/cloudChatTransport';
+import { CloudUserEventsClient, cloudSettingsFromAccount, consumeOAuthCallbackFromLocation, exchangeOAuthTicketAuto, isCloudSettings, signOutCloud } from './lib/controlCloud';
+import { AppUpdater, emptyAppUpdateSnapshot, type AppUpdateSnapshot } from './lib/appUpdater';
 import { readDeepLinkTarget } from './lib/deepLink';
 import type { ImageAttachment } from './lib/media';
 import { clearConnectionSettings, listRelayProfiles, loadConnectionSettings, saveConnectionSettings, saveLastCwd } from './lib/storage';
@@ -39,9 +43,11 @@ import { isAgentStatusArray, isSessionRecordArray } from './lib/types';
 import {
   ChatAggregator,
   emptyChatViewModel,
+  type AgentMessageItem,
   type ApprovalItem,
   type ChatViewModel,
   type ConfigOption,
+  type ThoughtItem,
   type ToolItem,
   type UserMessageImage,
   type UserMessageItem,
@@ -150,6 +156,9 @@ function viewDepth(candidate: View): number {
 /** 启动模式:有完整 Relay 配置走真实模式,否则演示(行为与旧内联初始化一致)。 */
 function initialMode(): 'demo' | 'real' {
   const saved = loadConnectionSettings();
+  if (isCloudSettings(saved) && saved.relayUrl) {
+    return 'real';
+  }
   return saved.relayUrl && saved.ownerToken ? 'real' : 'demo';
 }
 
@@ -282,15 +291,16 @@ function matchEchoedOptimistic(items: ChatViewModel['items'], entries: Optimisti
     // (回声落盘晚于 baseSeq 快照);key 无法解析(seq=0)时保守放行,退化为纯内容匹配。
     const itemSeq = promptKeySeq(item.key);
     const eligible = (entry: OptimisticSend) => itemSeq === 0 || itemSeq > entry.baseSeq;
+    const matchesClient = (entry: OptimisticSend) => !item.clientId || item.clientId === entry.commandId;
     const inflight = entries.find(
       (entry) =>
-        !consumed.has(entry.localId) && entry.sendState !== 'failed' && eligible(entry) && echoMatchesOptimistic(item.text, imageCount, entry),
+        !consumed.has(entry.localId) && entry.sendState !== 'failed' && eligible(entry) && matchesClient(entry) && echoMatchesOptimistic(item.text, imageCount, entry),
     );
     const candidate =
       inflight ??
       entries.find(
         (entry) =>
-          !consumed.has(entry.localId) && entry.sendState === 'failed' && eligible(entry) && echoMatchesOptimistic(item.text, imageCount, entry),
+          !consumed.has(entry.localId) && entry.sendState === 'failed' && eligible(entry) && matchesClient(entry) && echoMatchesOptimistic(item.text, imageCount, entry),
       );
     if (candidate) {
       consumed.add(candidate.localId);
@@ -322,6 +332,94 @@ function detectSplitViewport(): boolean {
   }
 }
 
+interface LiveTextOverlay {
+  itemId: string;
+  kind: 'agent_message' | 'thought';
+  text: string;
+  ts: number;
+}
+
+/** chat-v3 delta 是纯瞬态覆盖:只改渲染副本,绝不写 journal/IndexedDB/游标。 */
+function applyLiveTextOverlays(vm: ChatViewModel, overlays: Record<string, LiveTextOverlay>): ChatViewModel {
+  const active = Object.values(overlays).filter((overlay) => overlay.text !== '');
+  if (active.length === 0) {
+    return vm;
+  }
+  const remaining = new Map(active.map((overlay) => [overlay.itemId, overlay]));
+  const items = vm.items.map((item) => {
+    if ((item.type !== 'agent_message' && item.type !== 'thought') || !remaining.has(item.messageId)) {
+      return item;
+    }
+    const overlay = remaining.get(item.messageId) as LiveTextOverlay;
+    remaining.delete(item.messageId);
+    if ((overlay.kind === 'thought') !== (item.type === 'thought')) {
+      return item;
+    }
+    if (item.text === overlay.text && item.streaming) {
+      return item;
+    }
+    return { ...item, text: overlay.text, streaming: true };
+  });
+  for (const overlay of remaining.values()) {
+    if (overlay.kind === 'thought') {
+      const item: ThoughtItem = {
+        type: 'thought', key: `live:${overlay.itemId}`, messageId: overlay.itemId,
+        text: overlay.text, streaming: true, ts: overlay.ts,
+      };
+      items.push(item);
+    } else {
+      const item: AgentMessageItem = {
+        type: 'agent_message', key: `live:${overlay.itemId}`, messageId: overlay.itemId,
+        text: overlay.text, streaming: true, ts: overlay.ts,
+      };
+      items.push(item);
+    }
+  }
+  return { ...vm, items };
+}
+
+interface CloudAttachmentData {
+  base64?: string;
+  mimeType?: string;
+  failed?: boolean;
+}
+
+function cloudAttachmentKey(hostId: string, attachmentId: string): string {
+  return `${hostId}|${attachmentId}`;
+}
+
+/** 图片字节按需回读后只改渲染副本;journal/IndexedDB 仍保存附件 ID 元数据。 */
+function applyCloudAttachmentData(vm: ChatViewModel, dataByKey: Record<string, CloudAttachmentData>, hostId: string): ChatViewModel {
+  let changed = false;
+  const items = vm.items.map((item) => {
+    if (item.type !== 'user_message' || !item.images) {
+      return item;
+    }
+    let imageChanged = false;
+    const images = item.images.map((image) => {
+      if (!image.attachmentId || image.base64) {
+        return image;
+      }
+      const data = dataByKey[cloudAttachmentKey(hostId, image.attachmentId)];
+      if (!data?.base64) {
+        return image;
+      }
+      imageChanged = true;
+      return { ...image, base64: data.base64, mimeType: data.mimeType || image.mimeType };
+    });
+    if (!imageChanged) {
+      return item;
+    }
+    changed = true;
+    return { ...item, images };
+  });
+  return changed ? { ...vm, items } : vm;
+}
+
+function isCloudUnauthorized(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && ((error as { status?: unknown }).status === 401 || (error as { code?: unknown }).code === 'unauthorized');
+}
+
 /* ═══════════════════════════ App 外壳 ═══════════════════════════ */
 
 export default function App() {
@@ -344,6 +442,9 @@ export default function App() {
    * 每批 journal 事件在 onEvents 里增量折叠进新 vm(未受影响的 item 引用不变,
    * React.memo 的列表条目可跳过重渲染),替代旧的 events 数组 + 全量 useMemo。 */
   const [vm, setVm] = useState<ChatViewModel>(() => emptyChatViewModel());
+  const [liveTextById, setLiveTextById] = useState<Record<string, LiveTextOverlay>>({});
+  const [cloudAttachmentData, setCloudAttachmentData] = useState<Record<string, CloudAttachmentData>>({});
+  const cloudAttachmentRequestsRef = useRef<Set<string>>(new Set());
   const [sourceStatus, setSourceStatus] = useState<SourceStatus>('stopped');
   const [responding, setResponding] = useState(false);
   const [updatingSettings, setUpdatingSettings] = useState(false);
@@ -430,6 +531,8 @@ export default function App() {
 
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastSeq = useRef(0);
+  const [updateSnapshot, setUpdateSnapshot] = useState<AppUpdateSnapshot>(emptyAppUpdateSnapshot);
+  const appUpdaterRef = useRef<AppUpdater | null>(null);
   const sourceRef = useRef<ChatEventSource | null>(null);
   /** 当前历史条目是否根条目:挂载 replaceState / popstate 回放时更新;
    * 根条目上按返回没有更早的应用历史,handleBack 就地回落主机列表。 */
@@ -461,6 +564,51 @@ export default function App() {
     }, 2_700);
   }, []);
 
+  /* ═══════ M3:云端 OAuth 回跳在 App 挂载层消费 ═══════
+   * 不能依赖 ConnectSheet 碰巧打开:首次回跳、StrictMode 重放和用户未打开弹层
+   * 都必须完成同一个一次性票据兑换;消费函数第一步先 replaceState 剥离 query。 */
+  useEffect(() => {
+    const callback = consumeOAuthCallbackFromLocation();
+    if (callback.error) {
+      notify(callback.error);
+      setConnectOpen(true);
+      return;
+    }
+    if (!callback.ticket) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const outcome = await exchangeOAuthTicketAuto(window.location.origin, callback.ticket as string);
+        if (cancelled) {
+          return;
+        }
+        const next: ConnectionSettings = outcome.kind === 'cloud'
+          ? cloudSettingsFromAccount(outcome.account)
+          : { relayUrl: outcome.relayUrl, ownerToken: outcome.ownerToken };
+        saveConnectionSettings(next);
+        setSettings(next);
+        setConnectionEpoch((epoch) => epoch + 1);
+        setMode('real');
+        setConnectOpen(false);
+        resetToHosts();
+        const displayName = outcome.kind === 'cloud' ? outcome.account.user.name : outcome.name;
+        notify(displayName ? `烟火账号 ${displayName} 登录成功。` : '烟火账号登录成功。');
+      } catch (error) {
+        if (!cancelled) {
+          notify(toErrorMessage(error));
+          setConnectOpen(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // 一次性消费 URL 状态;resetToHosts/notify 都是稳定回调,依赖加入会无谓重放。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /* ═══════ 主机列表(真实模式轮询,演示模式固定) ═══════ */
   const refreshHosts = useCallback(async () => {
     if (mode !== 'real') {
@@ -473,10 +621,18 @@ export default function App() {
       setHostsError(undefined);
     } catch (error) {
       setHostsError(toErrorMessage(error));
+      if (settings.authMode === 'cloud' && isCloudUnauthorized(error)) {
+        clearConnectionSettings();
+        setSettings({ relayUrl: '', ownerToken: '' });
+        setConnectionEpoch((epoch) => epoch + 1);
+        setMode('demo');
+        setConnectOpen(true);
+        notify('云端登录已失效，请重新使用烟火账号登录。');
+      }
     } finally {
       setHostsLoading(false);
     }
-  }, [mode, settings]);
+  }, [mode, settings, notify]);
 
   useEffect(() => {
     if (mode !== 'real') {
@@ -597,6 +753,67 @@ export default function App() {
     [mode, settings],
   );
 
+  /* ═══════ M4:云端 Web/APK 更新检查器 ═══════
+   * Web 外壳更新与登录态无关,因此检查器始终启动;云端账号模式额外使用
+   * relayUrl 指向的 release 接口,legacy/演示模式退回同源探测与 waiting SW。 */
+  useEffect(() => {
+    const baseUrl = mode === 'real' && settings.authMode === 'cloud' ? settings.relayUrl : '';
+    const updater = new AppUpdater({
+      baseUrl,
+      onSnapshot: setUpdateSnapshot,
+    });
+    appUpdaterRef.current = updater;
+    updater.start();
+    return () => {
+      if (appUpdaterRef.current === updater) {
+        appUpdaterRef.current = null;
+      }
+      updater.stop();
+    };
+  }, [mode, settings.authMode, settings.relayUrl, connectionEpoch]);
+
+  /* ═══════ M3:云端用户级事件流(主机/会话/审批/更新广播) ═══════ */
+  useEffect(() => {
+    if (mode !== 'real' || settings.authMode !== 'cloud') {
+      return undefined;
+    }
+    const client = new CloudUserEventsClient(settings, {
+      onEvent: (event) => {
+        const eventHostId = typeof event.hostId === 'string' ? event.hostId : typeof event.host_id === 'string' ? event.host_id : '';
+        const eventSessionId = typeof event.sessionId === 'string' ? event.sessionId : '';
+        const currentView = viewRef.current;
+        const isCurrentChat = currentView.name === 'chat' && currentView.hostId === eventHostId && currentView.sessionId === eventSessionId;
+        if (event.type === 'app.update_available') {
+          void appUpdaterRef.current?.checkNow(true);
+        } else if (event.type.startsWith('host.') || event.type === 'host.online' || event.type === 'host.offline') {
+          void refreshHosts();
+        } else if (event.type === 'chat.session.changed' || event.type === 'session.changed' || event.type === 'chat.sessions.changed') {
+          // 桌面 host-service 的会话变更经 /v2/users/publish 推到云端;
+          // 只有在看对应主机会话列表时才刷新,避免后台高频 journal 变更造成无谓 relay 读取。
+          if (eventHostId && currentView.name === 'sessions' && currentView.hostId === eventHostId) {
+            void loadSessions(eventHostId);
+          }
+        } else if (event.type === 'approval.requested') {
+          if (!isCurrentChat) {
+            notify('桌面端有新的审批请求。');
+          }
+        } else if (event.type === 'turn.completed' || event.type === 'turn.failed') {
+          if (!isCurrentChat) {
+            notify(event.type === 'turn.completed' ? '桌面端任务已完成。' : '桌面端任务失败。');
+          }
+        }
+      },
+    });
+    client.start();
+    const reportActive = () => client.reportActive();
+    document.addEventListener('visibilitychange', reportActive);
+    return () => {
+      document.removeEventListener('visibilitychange', reportActive);
+      client.close();
+    };
+  }, [mode, settings, refreshHosts, loadSessions, notify]);
+
+
   // manifest shortcut ?view=sessions:真实模式主机列表异步到达后兑现一次。
   // 显式深链(?hostId=…)优先:其导航由专用 effect 兑现,本快捷方式让路,避免两次导航互相覆盖。
   const deepLinkHandledRef = useRef(false);
@@ -688,6 +905,7 @@ export default function App() {
     // 不会重复折叠旧批;active 标志丢弃旧源的迟到批次(中途被 stop 的在途轮询)。
     aggregator.reset();
     setVm(aggregator.snapshot());
+    setLiveTextById({});
     setHasEarlier(false);
     setLoadingEarlier(false);
     const runtimeKey = chatRuntimeKey(chatHostId, chatSessionId);
@@ -759,7 +977,7 @@ export default function App() {
         }
       },
     };
-    let source: RealtimeEventSource | null = null;
+    let source: ChatEventSource | null = null;
     void (async () => {
       // 阶段一:缓存首屏。await 不阻塞网络之外的任何东西 —— openSessionHistory
       // 只读 IndexedDB,绝不等待网络;期间视图为空流而不是错误/骨架假象。
@@ -777,14 +995,8 @@ export default function App() {
         return;
       }
       // 阶段二:实时事件源以缓存游标启动,补发窗口最小化;重复事件由 ingest 吸收。
-      source = new RealtimeEventSource({
-        settings,
-        hostId: chatHostId,
-        sessionId: chatSessionId,
-        callbacks,
-        initialSinceSeq: snapshot.lastSeq,
-        onTerminalError: (code) => {
-          if (!active || code !== 'invalid_cursor') {
+      const terminalReset = (code: string) => {
+          if (!active || !['invalid_cursor', 'epoch_changed', 'journal_missing', 'session_not_found'].includes(code)) {
             return;
           }
           // 游标越界意味着宿主 durable journal 已分歧/重建。立刻停掉旧源并冻结
@@ -793,6 +1005,7 @@ export default function App() {
           // 才落盘,把分叉事件重新污染进全量重放。
           active = false;
           source?.stop();
+          clearCloudChatCursor(chatHostId, chatSessionId);
           void (async () => {
             try {
               await loader.flush();
@@ -804,8 +1017,43 @@ export default function App() {
               }
             }
           })();
-        },
-      });
+        };
+      source = settings.authMode === 'cloud'
+        ? new CloudChatEventSource({
+            settings,
+            hostId: chatHostId,
+            sessionId: chatSessionId,
+            callbacks,
+            initialSinceSeq: snapshot.lastSeq,
+            onTerminalError: terminalReset,
+            onLiveText: (update: CloudLiveTextUpdate) => {
+              if (!active) {
+                return;
+              }
+              setLiveTextById((previous) => {
+                if (update.clear) {
+                  if (!(update.itemId in previous)) {
+                    return previous;
+                  }
+                  const next = { ...previous };
+                  delete next[update.itemId];
+                  return next;
+                }
+                return {
+                  ...previous,
+                  [update.itemId]: { itemId: update.itemId, kind: update.kind, text: update.text, ts: update.ts },
+                };
+              });
+            },
+          })
+        : new RealtimeEventSource({
+            settings,
+            hostId: chatHostId,
+            sessionId: chatSessionId,
+            callbacks,
+            initialSinceSeq: snapshot.lastSeq,
+            onTerminalError: terminalReset,
+          });
       sourceRef.current = source;
       source.start();
     })();
@@ -853,8 +1101,15 @@ export default function App() {
    * 走既有的 sessions.config RPC(后端严格校验 model/effort)。 */
   const isSubagentSession = Boolean(currentSession?.profileId.startsWith('subagent:'));
   const effectiveModes = useMemo(
-    () => (isSubagentSession ? [] : MODES),
-    [isSubagentSession],
+    () => {
+      if (isSubagentSession) {
+        return [];
+      }
+      // chat-v3 的 harness  authoritative modes 随 session durable 快照到达;
+      // legacy relay hostd 不下发该字段,继续使用静态 ACP 模式集合。
+      return settings.authMode === 'cloud' && vm.availableModes.length > 0 ? vm.availableModes : MODES;
+    },
+    [isSubagentSession, settings.authMode, vm.availableModes],
   );
   const effectiveConfigOptions = useMemo((): ConfigOption[] => {
     if (!isSubagentSession) {
@@ -1035,17 +1290,74 @@ export default function App() {
 
   /* 渲染层双保险:即使 reconciliation 尚未清退,已被 echo 命中的乐观条目也不再渲染。
    * 乐观条目永远排在流末尾(它们是新消息的先行投影,echo 一到即让位)。 */
+  useEffect(() => {
+    if (mode !== 'real' || settings.authMode !== 'cloud' || !chatHostId) {
+      return undefined;
+    }
+    let cancelled = false;
+    const missing = new Map<string, string>();
+    for (const item of vm.items) {
+      if (item.type !== 'user_message' || !item.images) {
+        continue;
+      }
+      for (const image of item.images) {
+        if (!image.attachmentId || image.base64) {
+          continue;
+        }
+        const key = cloudAttachmentKey(chatHostId, image.attachmentId);
+        if (!cloudAttachmentData[key]?.base64 && !cloudAttachmentData[key]?.failed) {
+          missing.set(key, image.attachmentId);
+        }
+      }
+    }
+    for (const [key, attachmentId] of missing) {
+      if (cloudAttachmentRequestsRef.current.has(key)) {
+        continue;
+      }
+      cloudAttachmentRequestsRef.current.add(key);
+      void callHostRpc(settings, chatHostId, 'attachments.read', { attachmentId })
+        .then((payload) => {
+          if (cancelled) return;
+          const record = payload && typeof payload === 'object' ? payload as { data?: unknown; mediaType?: unknown } : {};
+          const base64 = record.data;
+          if (typeof base64 !== 'string' || !base64) {
+            throw new Error('empty attachment');
+          }
+          setCloudAttachmentData((previous) => ({
+            ...previous,
+            [key]: { base64, mimeType: typeof record.mediaType === 'string' ? record.mediaType : undefined },
+          }));
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setCloudAttachmentData((previous) => ({ ...previous, [key]: { failed: true } }));
+          }
+        })
+        .finally(() => {
+          cloudAttachmentRequestsRef.current.delete(key);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [vm, mode, settings, chatHostId, cloudAttachmentData]);
+
+  const attachmentVm = useMemo(
+    () => (settings.authMode === 'cloud' && chatHostId ? applyCloudAttachmentData(vm, cloudAttachmentData, chatHostId) : vm),
+    [vm, cloudAttachmentData, chatHostId, settings.authMode],
+  );
+  const liveVm = useMemo(() => applyLiveTextOverlays(attachmentVm, liveTextById), [attachmentVm, liveTextById]);
   const renderVm = useMemo(() => {
     const relevant = optimistic.filter((entry) => entry.hostId === chatHostId && entry.sessionId === chatSessionId);
     if (relevant.length === 0) {
-      return vm;
+      return liveVm;
     }
-    const consumed = matchEchoedOptimistic(vm.items, relevant);
+    const consumed = matchEchoedOptimistic(liveVm.items, relevant);
     const visible = relevant.filter((entry) => !consumed.has(entry.localId));
     if (visible.length === 0) {
-      return vm;
+      return liveVm;
     }
-    const items = [...vm.items];
+    const items = [...liveVm.items];
     for (const entry of visible) {
       const optimisticItem: UserMessageItem = {
         type: 'user_message',
@@ -1061,8 +1373,8 @@ export default function App() {
       }
       items.push(optimisticItem);
     }
-    return { ...vm, items };
-  }, [vm, optimistic, chatHostId, chatSessionId]);
+    return { ...liveVm, items };
+  }, [liveVm, optimistic, chatHostId, chatSessionId]);
 
   // 只依赖 pendingApproval 字段(而非整个 vm):流式期间 vm 每批都变,
   // 收窄依赖可让 onStop 引用保持稳定,memo 化的下游组件不必重渲染。
@@ -1548,13 +1860,14 @@ export default function App() {
   );
 
   const handleUseDemo = useCallback(() => {
+    void signOutCloud(settings);
     clearConnectionSettings();
     setSettings({ relayUrl: '', ownerToken: '' });
     setConnectionEpoch((epoch) => epoch + 1);
     setMode('demo');
     setConnectOpen(false);
     resetToHosts();
-  }, [resetToHosts]);
+  }, [settings, resetToHosts]);
 
   const handlePair = useCallback(() => {
     if (mode === 'demo') {
@@ -2004,24 +2317,10 @@ export default function App() {
   );
 
   const handleRemoveProfile = useCallback(
-    (profileId: string) => {
-      // 删除的正是当前激活连接时同步断开(回落演示);不关闭弹层,用户可立即选其他 Profile。
-      const removed = listRelayProfiles().find((item) => item.id === profileId);
-      let currentNormalized = '';
-      let removedNormalized = '';
-      try {
-        currentNormalized = normalizeRelayUrl(settings.relayUrl);
-      } catch {
-        currentNormalized = '';
-      }
-      if (removed) {
-        try {
-          removedNormalized = normalizeRelayUrl(removed.relayUrl);
-        } catch {
-          removedNormalized = '';
-        }
-      }
-      if (mode === 'real' && removed && currentNormalized && currentNormalized === removedNormalized && settings.ownerToken === removed.ownerToken) {
+    (_profileId: string, wasActive = false) => {
+      // ConnectSheet 在删除前捕获 wasActive;此处绝不能反查 Profile 库,
+      // 因为存储层已经同步删除并清掉 legacy 两键(M3 P1 时序 bug)。
+      if (mode === 'real' && wasActive && settings.authMode !== 'cloud') {
         clearConnectionSettings();
         setSettings({ relayUrl: '', ownerToken: '' });
         setConnectionEpoch((epoch) => epoch + 1);
@@ -2029,7 +2328,7 @@ export default function App() {
         resetToHosts();
       }
     },
-    [mode, settings, resetToHosts],
+    [mode, settings.authMode, resetToHosts],
   );
 
   const relayLabel = useMemo(() => {
@@ -2322,7 +2621,14 @@ export default function App() {
         onRemoveProfile={handleRemoveProfile}
       />
 
-      <PairSheet open={pairOpen} settings={settings} onClose={handleClosePair} />
+      <PairSheet open={pairOpen} settings={settings} hosts={hosts} onHostsRefresh={() => refreshHosts()} onClose={handleClosePair} />
+
+      <UpdateBanner
+        snapshot={updateSnapshot}
+        onRefreshWeb={() => void appUpdaterRef.current?.refreshWeb()}
+        onDismissWeb={() => appUpdaterRef.current?.dismissWebUpdate()}
+        onDismissApk={() => appUpdaterRef.current?.dismissApkUpdate()}
+      />
 
       <div className="app-toasts" aria-live="polite">
         {toasts.map((toast) => (

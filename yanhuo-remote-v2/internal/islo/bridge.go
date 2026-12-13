@@ -566,22 +566,32 @@ func (b *Bridge) handlePrompt(ctx context.Context, id json.RawMessage, params js
 		b.reply(id, nil, ErrBusy)
 		return
 	}
-	defer s.turnMu.Unlock()
 	// A model selection may have completed while this request was waiting.
 	if b.Desktop {
 		m, err = b.store.Load(in.SessionID)
 		if err != nil {
+			s.turnMu.Unlock()
 			b.reply(id, nil, err)
 			return
 		}
 	}
 	cancel := s.beginTurn()
-	defer s.endTurn()
+	turnFinished := false
+	finishTurn := func() {
+		if turnFinished {
+			return
+		}
+		turnFinished = true
+		s.endTurn()
+		s.turnMu.Unlock()
+	}
+	defer finishTurn()
 
 	// A crash or an unconfirmed stop can leave the previous turn running
 	// remotely. Never stack a new message on it.
 	if m.InflightSeq != 0 {
 		if err := b.reconcile(ctx, m); err != nil {
+			finishTurn()
 			b.reply(id, nil, err)
 			return
 		}
@@ -590,6 +600,7 @@ func (b *Bridge) handlePrompt(ctx context.Context, id json.RawMessage, params js
 	m.NextSeq++
 	m.InflightSeq = seq
 	if err := b.store.Save(m); err != nil {
+		finishTurn()
 		b.reply(id, nil, err)
 		return
 	}
@@ -601,6 +612,7 @@ func (b *Bridge) handlePrompt(ctx context.Context, id json.RawMessage, params js
 		}})
 	}
 	if err != nil {
+		finishTurn()
 		b.reply(id, nil, err)
 		return
 	}
@@ -611,6 +623,11 @@ func (b *Bridge) handlePrompt(ctx context.Context, id json.RawMessage, params js
 	if res.note != "" {
 		b.chunk(m.SessionID, res.note)
 	}
+	// The remote wait is over once runTurn returns. Release the per-session
+	// turn gate before writing the response; otherwise a fast client can read
+	// that response and send the next prompt while this goroutine is still
+	// unwinding, producing a spurious islo_busy instead of a follow-up turn.
+	finishTurn()
 	b.reply(id, map[string]any{
 		"stopReason": res.stopReason,
 		"_meta": map[string]any{"islo": map[string]any{

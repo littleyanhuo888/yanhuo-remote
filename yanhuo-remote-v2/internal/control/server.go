@@ -21,6 +21,19 @@ import (
 
 const ControlPlaneVersion = "0.1.0"
 
+const (
+	ServerModeLocal = "local"
+	ServerModeCloud = "cloud"
+)
+
+type ServerOptions struct {
+	Mode                   string
+	WebDir                 string
+	DownloadDir            string
+	ReleaseFile            string
+	AllowLocalPasswordAuth bool
+}
+
 type Server struct {
 	auth            *AuthStore
 	key             *rsa.PrivateKey
@@ -35,6 +48,16 @@ type Server struct {
 	botTurns        *botTurnRunner
 	community       communityLogin
 
+	mode                    string
+	allowLocalPWAuth        bool
+	webDir                  string
+	downloadDir             string
+	releaseFile             string
+	releaseMu               sync.Mutex
+	releaseSnapshot         string
+	notifyTransport         http.RoundTripper
+	notifyEndpointValidator func(string) error
+
 	githubMu             sync.Mutex
 	githubSyncMu         sync.Mutex
 	githubStates         map[string]githubConnectState
@@ -42,16 +65,36 @@ type Server struct {
 }
 
 func NewServer(auth *AuthStore, key *rsa.PrivateKey, kid, issuer string) *Server {
-	return NewServerWithRelayURL(auth, key, kid, issuer, issuer)
+	return NewServerWithOptions(auth, key, kid, issuer, issuer, ServerOptions{})
 }
 
 func NewServerWithRelayURL(auth *AuthStore, key *rsa.PrivateKey, kid, issuer, relayURL string) *Server {
+	return NewServerWithOptions(auth, key, kid, issuer, relayURL, ServerOptions{})
+}
+
+func NewServerWithOptions(auth *AuthStore, key *rsa.PrivateKey, kid, issuer, relayURL string, options ServerOptions) *Server {
 	issuer = strings.TrimRight(issuer, "/")
 	relayURL = strings.TrimRight(relayURL, "/")
 	if relayURL == "" {
 		relayURL = issuer
 	}
-	s := &Server{auth: auth, key: key, keyID: kid, issuer: issuer, mux: http.NewServeMux(), relay: newRelayState(), realtime: newRealtimeState(), relayURL: relayURL, botTurns: newBotTurnRunner()}
+	mode := strings.ToLower(strings.TrimSpace(options.Mode))
+	if mode == "" {
+		mode = ServerModeLocal
+	}
+	allowLocalPW := true
+	if mode == ServerModeCloud {
+		allowLocalPW = options.AllowLocalPasswordAuth
+	}
+	s := &Server{
+		auth: auth, key: key, keyID: kid, issuer: issuer, mux: http.NewServeMux(), relay: newRelayState(), realtime: newRealtimeState(), relayURL: relayURL, botTurns: newBotTurnRunner(),
+		mode: mode, allowLocalPWAuth: allowLocalPW, webDir: options.WebDir, downloadDir: options.DownloadDir, releaseFile: options.ReleaseFile,
+		notifyTransport: http.DefaultTransport,
+	}
+	allowPrivateNotifyEndpoints := mode != ServerModeCloud
+	s.notifyEndpointValidator = func(rawURL string) error {
+		return validateNotifyEndpointNetwork(rawURL, allowPrivateNotifyEndpoints)
+	}
 	s.routes()
 	return s
 }
@@ -90,6 +133,17 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/auth/desktop/connect", s.handleDesktopConnect)
 	s.mux.HandleFunc("GET "+communityCallbackPath, s.finishCommunityLogin)
 	s.mux.HandleFunc("POST /api/auth/desktop/yanhuo/exchange", s.exchangeCommunityTicket)
+	s.mux.HandleFunc("POST /api/auth/control-token/refresh", s.handleControlTokenRefresh)
+	s.mux.HandleFunc("GET /api/auth-config", s.handleCommunityAuthConfig)
+	s.mux.HandleFunc("GET "+communityMobileStartPath, s.startMobileCommunityLogin)
+	s.mux.HandleFunc("GET "+communityMobileCallbackPath, s.finishMobileCommunityLogin)
+	s.mux.HandleFunc("POST /api/auth/mobile/yanhuo/exchange", s.exchangeMobileCommunityTicket)
+	s.mux.HandleFunc("/api/mobile/me", s.handleMobileMe)
+	s.mux.HandleFunc("/api/mobile/hosts", s.handleMobileHosts)
+	s.mux.HandleFunc("/api/mobile/hosts/", s.handleMobileHostByID)
+	s.mux.HandleFunc("/api/mobile/release", s.handleMobileRelease)
+	s.mux.HandleFunc("/api/mobile/notify/config", s.handleMobileNotifyConfig)
+	s.mux.HandleFunc("/api/mobile/notify/test", s.handleMobileNotifyTest)
 	s.mux.HandleFunc("/api/auth/organization/list", s.handleAuthOrganizationList)
 	s.mux.HandleFunc("/api/auth/organization/get-full-organization", s.handleGetFullOrganization)
 	s.mux.HandleFunc("/api/auth/organization/get-active-member", s.handleGetActiveMember)
@@ -105,14 +159,48 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/v2/users/publish", s.handleRealtimeUsersPublish)
 	s.mux.HandleFunc("/presence", s.handleRelayPresence)
 	s.mux.HandleFunc("/hosts/", s.handleRelayHosts)
+	s.mux.HandleFunc("/download/", s.handleMobileDownload)
+	s.mux.HandleFunc("/", s.handleWebStatic)
+}
+
+func exactTrustedControlOrigin(origin string) bool {
+	trimmed := strings.TrimRight(origin, "/")
+	for _, trusted := range strings.Split(os.Getenv("YH_CONTROLD_TRUSTED_ORIGINS"), ",") {
+		if trusted = strings.TrimSpace(trusted); trusted != "" && strings.TrimRight(trusted, "/") == trimmed {
+			return true
+		}
+	}
+	return false
+}
+
+func capacitorControlOrigin(u *url.URL) bool {
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Host)
+	return (scheme == "capacitor" && host == "localhost") || (scheme == "https" && host == "localhost")
 }
 
 func trustedControlOrigin(origin string) bool {
+	return trustedControlOriginForMode(origin, ServerModeLocal, "")
+}
+
+func trustedControlOriginForMode(origin, mode, issuer string) bool {
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return false
 	}
+	if exactTrustedControlOrigin(origin) {
+		return true
+	}
+	if issuer != "" && strings.TrimRight(issuer, "/") == strings.TrimRight(origin, "/") {
+		return true
+	}
+	if capacitorControlOrigin(u) {
+		return true
+	}
 	scheme := strings.ToLower(u.Scheme)
+	if mode == ServerModeCloud {
+		return false
+	}
 	if scheme == "app" {
 		return true
 	}
@@ -125,31 +213,32 @@ func trustedControlOrigin(origin string) bool {
 			return true
 		}
 	}
-	trimmed := strings.TrimRight(origin, "/")
-	for _, trusted := range strings.Split(os.Getenv("YH_CONTROLD_TRUSTED_ORIGINS"), ",") {
-		if trusted = strings.TrimSpace(trusted); trusted != "" && strings.TrimRight(trusted, "/") == trimmed {
-			return true
-		}
-	}
 	return false
+}
+
+func (s *Server) trustedOrigin(origin string) bool {
+	return trustedControlOriginForMode(origin, s.mode, s.issuer)
 }
 
 func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin != "" && trustedControlOrigin(origin) {
+		trusted := origin != "" && s.trustedOrigin(origin)
+		if trusted {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
 		requestHeaders := r.Header.Get("Access-Control-Request-Headers")
-		if requestHeaders != "" && origin != "" && trustedControlOrigin(origin) {
+		if requestHeaders != "" && trusted {
 			w.Header().Set("Access-Control-Allow-Headers", requestHeaders)
-		} else {
+		} else if trusted {
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type,trpc-accept,x-trpc-source,x-superset-client,x-superset-organization-id")
 		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PATCH,PUT,DELETE,OPTIONS")
-		w.Header().Set("Access-Control-Expose-Headers", "set-auth-jwt")
+		if trusted {
+			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PATCH,PUT,DELETE,OPTIONS")
+			w.Header().Set("Access-Control-Expose-Headers", "set-auth-jwt")
+		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(204)
 			return
@@ -345,6 +434,44 @@ func (s *Server) sessionFromControlJWT(r *http.Request, token string) (*Session,
 	}, user, nil
 }
 
+// claimsFromToken accepts either a short-lived Control JWT or the opaque
+// session token minted by the OAuth/mobile exchange. The resulting claims are
+// always rehydrated from the database, so organization membership changes take
+// effect without waiting for a JWT to expire.
+func (s *Server) claimsFromToken(ctx context.Context, token string) (*controlJWTClaims, error) {
+	if token == "" {
+		return nil, fmt.Errorf("missing bearer token")
+	}
+	if strings.Count(token, ".") == 2 {
+		if claims, err := s.verifyControlJWT(token); err == nil {
+			return claims, nil
+		}
+	}
+	if s.auth == nil {
+		return nil, fmt.Errorf("invalid bearer token")
+	}
+	sess, err := s.auth.SessionByToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	organizationIDs := append([]string(nil), sess.OrganizationIDs...)
+	if organizations, orgErr := s.auth.OrganizationsForUser(ctx, sess.UserID); orgErr == nil && len(organizations) > 0 {
+		organizationIDs = organizationIDs[:0]
+		for _, organization := range organizations {
+			organizationIDs = append(organizationIDs, organization.ID)
+		}
+	}
+	return &controlJWTClaims{
+		Issuer: s.issuer, Audience: mustMarshalJSONString(s.issuer), ExpiresAt: sess.ExpiresAt.Unix(),
+		Subject: sess.UserID, OrganizationID: organizationIDs,
+	}, nil
+}
+
+func mustMarshalJSONString(value string) json.RawMessage {
+	data, _ := json.Marshal(value)
+	return data
+}
+
 func (s *Server) session(r *http.Request) (*Session, *User, error) {
 	token := bearerToken(r)
 	if token == "" {
@@ -382,6 +509,40 @@ func (s *Server) handleJWKS(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(body)
+}
+
+// handleControlTokenRefresh exchanges the long-lived opaque session token for
+// a fresh short-lived Control JWT. Desktop tunnels re-call this from their auth
+// provider before every reconnect; browsers may keep using the opaque token for
+// same-origin control-plane APIs. A JWT alone cannot mint another JWT.
+func (s *Server) handleControlTokenRefresh(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		return
+	}
+	token := bearerToken(r)
+	if token == "" || s.auth == nil {
+		writeJSON(w, 401, map[string]any{"error": "UNAUTHORIZED"})
+		return
+	}
+	sess, err := s.auth.SessionByToken(r.Context(), token)
+	if err != nil {
+		writeJSON(w, 401, map[string]any{"error": "UNAUTHORIZED"})
+		return
+	}
+	user, err := s.auth.UserByID(r.Context(), sess.UserID)
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"error": "user_load_failed"})
+		return
+	}
+	controlJWT, err := s.mintJWT(r.Context(), sess, user)
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"error": "control_token_failed"})
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"controlToken": controlJWT, "controlJwt": controlJWT, "controlExpiresIn": int(time.Hour / time.Second),
+	})
 }
 
 func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
@@ -426,9 +587,19 @@ func (s *Server) mintJWT(ctx context.Context, sess *Session, user *User) (string
 }
 
 func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
-	sess, user, err := s.session(r)
+	// This endpoint is a one-way opaque-session → Control JWT exchange. Unlike
+	// ordinary resource access it deliberately does not accept a Control JWT:
+	// otherwise a stolen one-hour JWT could mint successors forever after its
+	// backing session was revoked.
+	opaque := bearerToken(r)
+	sess, err := s.auth.SessionByToken(r.Context(), opaque)
 	if err != nil {
 		writeJSON(w, 401, map[string]any{"error": "UNAUTHORIZED"})
+		return
+	}
+	user, err := s.auth.UserByID(r.Context(), sess.UserID)
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"error": err.Error()})
 		return
 	}
 	token, err := s.mintJWT(r.Context(), sess, user)
@@ -451,6 +622,10 @@ func (s *Server) signInResponse(w http.ResponseWriter, r *http.Request, user *Us
 }
 
 func (s *Server) handleSignInEmail(w http.ResponseWriter, r *http.Request) {
+	if !s.allowLocalPWAuth {
+		writeJSON(w, 403, map[string]any{"code": "LOCAL_AUTH_DISABLED", "message": "Local password sign-in is disabled on this control plane"})
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeJSON(w, 405, map[string]any{"message": "method not allowed"})
 		return
@@ -469,6 +644,10 @@ func (s *Server) handleSignInEmail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSignUpEmail(w http.ResponseWriter, r *http.Request) {
+	if !s.allowLocalPWAuth {
+		writeJSON(w, 403, map[string]any{"code": "LOCAL_AUTH_DISABLED", "message": "Local password sign-up is disabled on this control plane"})
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeJSON(w, 405, map[string]any{"message": "method not allowed"})
 		return
@@ -490,6 +669,7 @@ func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request) {
 	if token := bearerToken(r); token != "" {
 		_ = s.auth.DeleteSession(r.Context(), token)
 	}
+	clearMobileSessionCookie(w, secureCommunityCookie(s.issuer))
 	writeJSON(w, 200, map[string]any{"success": true})
 }
 

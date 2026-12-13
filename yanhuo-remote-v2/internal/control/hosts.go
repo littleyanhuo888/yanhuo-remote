@@ -224,6 +224,27 @@ func (s *AuthStore) ListHostsForUser(ctx context.Context, userID, organizationID
 	return scanHostRows(rows)
 }
 
+func (s *AuthStore) UsersForHost(ctx context.Context, organizationID, machineID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT DISTINCT uh.user_id FROM user_hosts uh
+		 JOIN organization_members om ON om.organization_id=uh.organization_id AND om.user_id=uh.user_id
+		 WHERE uh.organization_id=? AND uh.host_id=?`,
+		organizationID, machineID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	users := make([]string, 0)
+	for rows.Next() {
+		var userID string
+		if err := rows.Scan(&userID); err != nil {
+			return nil, err
+		}
+		users = append(users, userID)
+	}
+	return users, rows.Err()
+}
+
 func (s *AuthStore) UserHasHost(ctx context.Context, userID, organizationID, machineID string) (bool, error) {
 	var count int
 	if err := s.db.QueryRowContext(ctx,
@@ -242,6 +263,60 @@ func (s *AuthStore) UserOwnsHost(ctx context.Context, userID, organizationID, ma
 		return false, err
 	}
 	return count > 0, nil
+}
+
+func (s *AuthStore) RenameHost(ctx context.Context, userID, organizationID, machineID, name string) (bool, error) {
+	owner, err := s.UserOwnsHost(ctx, userID, organizationID, machineID)
+	if err != nil || !owner {
+		return false, err
+	}
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE hosts SET name=?,updated_at=? WHERE organization_id=? AND machine_id=?`,
+		name, nowMillis(), organizationID, machineID)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	return affected > 0, err
+}
+
+// UnbindHost removes exactly the caller's binding. The host row itself is
+// removed only when no account can reach it any more; either way the caller
+// must not retain a reverse tunnel or subsequent access through that binding.
+func (s *AuthStore) UnbindHost(ctx context.Context, userID, organizationID, machineID string) (bool, error) {
+	owner, err := s.UserOwnsHost(ctx, userID, organizationID, machineID)
+	if err != nil || !owner {
+		return false, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx,
+		`DELETE FROM user_hosts WHERE organization_id=? AND host_id=? AND user_id=?`,
+		organizationID, machineID, userID)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil || affected == 0 {
+		return false, err
+	}
+	var remaining int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT count(1) FROM user_hosts WHERE organization_id=? AND host_id=?`,
+		organizationID, machineID).Scan(&remaining); err != nil {
+		return false, err
+	}
+	if remaining == 0 {
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM hosts WHERE organization_id=? AND machine_id=?`,
+			organizationID, machineID); err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
 }
 
 func requiredString(input map[string]any, key string) (string, error) {
@@ -267,4 +342,17 @@ func optionalString(input map[string]any, key string, maxLength int) (*string, e
 func validUUID(value string) bool {
 	_, err := uuid.Parse(value)
 	return err == nil
+}
+
+func validMachineID(value string) bool {
+	if value == "" || len(value) > 128 {
+		return false
+	}
+	for _, r := range value {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			continue
+		}
+		return false
+	}
+	return true
 }

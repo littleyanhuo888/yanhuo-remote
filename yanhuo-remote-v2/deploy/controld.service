@@ -1,0 +1,38 @@
+[Unit]
+Description=YanhuoRemote controld cloud control plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Copy this unit, then either edit the default below or put the real value in
+# /etc/yanhuo-cloud/controld.env (systemd EnvironmentFile syntax):
+#   YH_CONTROLD_PUBLIC_URL=https://cloud.example.com
+#   YH_OAUTH_ISSUER=https://yanhuo888.top
+#   YH_OAUTH_CLIENT_ID=...
+#   YH_OAUTH_CLIENT_SECRET=...
+Environment=YH_CONTROLD_PUBLIC_URL=https://cloud.example.com
+Environment=YH_OAUTH_ISSUER=https://yanhuo888.top
+EnvironmentFile=-/etc/yanhuo-cloud/controld.env
+WorkingDirectory=/opt/yanhuo-cloud
+ExecStart=/opt/yanhuo-cloud/controld \
+  --addr 127.0.0.1:4881 \
+  --data /opt/yanhuo-cloud/data \
+  --public-url ${YH_CONTROLD_PUBLIC_URL} \
+  --mode cloud \
+  --web /opt/yanhuo-cloud/web \
+  --download /opt/yanhuo-cloud/download \
+  --release-file /opt/yanhuo-cloud/mobile-release.json
+Restart=always
+RestartSec=2
+User=yanhuo
+Group=yanhuo
+UMask=007
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/yanhuo-cloud/data
+
+[Install]
+WantedBy=multi-user.target

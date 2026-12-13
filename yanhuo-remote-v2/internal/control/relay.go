@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,7 @@ const (
 	relayCloseTunnelGone    = 4410
 	relayDialTimeout        = 35 * time.Second
 	relayBodyChunkBytes     = 256 * 1024
+	relayMaxBodyBytes       = 16 << 20
 )
 
 type relayHost struct {
@@ -87,7 +89,7 @@ func (s *Server) authorizeRelayHost(ctx context.Context, token, hostID string, r
 		}
 		return &controlJWTClaims{Subject: hostID}, nil
 	}
-	claims, err := s.verifyControlJWT(token)
+	claims, err := s.claimsFromToken(ctx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +143,15 @@ func verifyChatRelayToken(token, hostID, role string, secret []byte) bool {
 	return json.Unmarshal(payload, &claims) == nil && claims.Host == hostID && claims.Role == role && claims.Exp > time.Now().Unix()
 }
 
-func acceptRelayWebSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {
+func (s *Server) acceptRelayWebSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {
+	// Desktop host-service clients normally send no Origin. Browsers always do
+	// on cross-site WebSockets, and yh_token is SameSite=None for the Capacitor
+	// shell, so accepting an untrusted browser Origin here would turn user
+	// events/host streams into a cross-site data exfiltration channel.
+	if origin := r.Header.Get("Origin"); origin != "" && !s.trustedOrigin(origin) {
+		http.Error(w, "forbidden origin", http.StatusForbidden)
+		return nil, errors.New("forbidden websocket origin")
+	}
 	return websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 }
 
@@ -191,6 +201,41 @@ func (s *Server) failHostStreams(hostID string, err error) {
 	}
 }
 
+// kickHost force-closes the current reverse tunnel and every in-flight dial
+// for hostID. It is used when ownership is revoked, so an unbound desktop
+// cannot continue serving traffic on an already-established websocket.
+func (s *Server) kickHost(hostID string) {
+	s.relay.mu.Lock()
+	host := s.relay.hosts[hostID]
+	s.relay.mu.Unlock()
+	if host != nil {
+		_ = host.conn.Close(websocket.StatusNormalClosure, "host unbound")
+	}
+	s.failHostStreams(hostID, errors.New("host unbound"))
+}
+
+func (s *Server) broadcastHostAvailability(hostID string, online bool) {
+	if s.auth == nil {
+		return
+	}
+	organizationID, machineID, ok := splitCompositeHostID(hostID)
+	if !ok {
+		return
+	}
+	users, err := s.auth.UsersForHost(context.Background(), organizationID, machineID)
+	if err != nil {
+		return
+	}
+	eventType := "host.offline"
+	if online {
+		eventType = "host.online"
+	}
+	event := map[string]any{"type": eventType, "hostId": hostID, "online": online, "at": time.Now().UnixMilli()}
+	for _, userID := range users {
+		s.publishUserEvent(userID, event)
+	}
+}
+
 func (s *Server) handleRelayControl(w http.ResponseWriter, r *http.Request) {
 	hostID := r.URL.Query().Get("hostId")
 	if hostID == "" {
@@ -201,7 +246,7 @@ func (s *Server) handleRelayControl(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	conn, err := acceptRelayWebSocket(w, r)
+	conn, err := s.acceptRelayWebSocket(w, r)
 	if err != nil {
 		return
 	}
@@ -215,16 +260,21 @@ func (s *Server) handleRelayControl(w http.ResponseWriter, r *http.Request) {
 	s.relay.hosts[hostID] = host
 	s.relay.mu.Unlock()
 	logRequest("relay host online %s", hostID)
+	s.broadcastHostAvailability(hostID, true)
 
 	defer func() {
 		s.relay.mu.Lock()
-		if s.relay.hosts[hostID] == host {
+		stillCurrent := s.relay.hosts[hostID] == host
+		if stillCurrent {
 			delete(s.relay.hosts, hostID)
 		}
 		s.relay.mu.Unlock()
 		s.failHostStreams(hostID, errors.New("host control disconnected"))
 		_ = conn.Close(websocket.StatusNormalClosure, "control closed")
 		logRequest("relay host offline %s", hostID)
+		if stillCurrent {
+			s.broadcastHostAvailability(hostID, false)
+		}
 	}()
 
 	for {
@@ -304,7 +354,7 @@ func (s *Server) handleRelayDial(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown ticket", http.StatusBadRequest)
 		return
 	}
-	conn, err := acceptRelayWebSocket(w, r)
+	conn, err := s.acceptRelayWebSocket(w, r)
 	if err != nil {
 		return
 	}
@@ -351,9 +401,22 @@ func relayCloseStatus(err error) int {
 
 func relayRequestHeaders(r *http.Request, userID string) map[string]string {
 	headers := make(map[string]string, len(r.Header)+3)
+	blocked := map[string]bool{
+		"authorization": true, "cookie": true, "cookie2": true, "proxy-authorization": true,
+		"host": true, "content-length": true, "connection": true, "keep-alive": true,
+		"upgrade": true, "transfer-encoding": true, "te": true, "trailer": true, "expect": true,
+	}
 	for key, values := range r.Header {
+		lower := strings.ToLower(key)
+		// The cloud credential authorizes this hop only. Forwarding it to the
+		// desktop would let a shared/hostile host owner reuse a collaborator's
+		// session outside the machine boundary; the host-service instead receives
+		// x-superset-user-id plus its own local tunnel secret.
+		if blocked[lower] {
+			continue
+		}
 		if len(values) > 0 {
-			headers[strings.ToLower(key)] = values[0]
+			headers[lower] = values[0]
 		}
 	}
 	headers["x-superset-user-id"] = userID
@@ -366,7 +429,7 @@ func relayRequestHeaders(r *http.Request, userID string) map[string]string {
 }
 
 func (s *Server) handleRelayHostHTTP(w http.ResponseWriter, r *http.Request, hostID, rest string, claims *controlJWTClaims) {
-	stream, err := s.prepareRelayStream(hostID, "http", rest+querySuffix(r.URL.RawQuery), "")
+	stream, err := s.prepareRelayStream(hostID, "http", rest+querySuffix(relayForwardQuery(r.URL.RawQuery)), "")
 	if err != nil {
 		http.Error(w, "relay: "+err.Error(), relayCloseStatus(err))
 		return
@@ -384,23 +447,32 @@ func (s *Server) handleRelayHostHTTP(w http.ResponseWriter, r *http.Request, hos
 		return dial.Write(ctx, websocket.MessageText, data)
 	}
 	if err := writeText(map[string]any{
-		"type": "http:request", "method": r.Method, "path": rest + querySuffix(r.URL.RawQuery), "headers": relayRequestHeaders(r, claims.Subject),
+		"type": "http:request", "method": r.Method, "path": rest + querySuffix(relayForwardQuery(r.URL.RawQuery)), "headers": relayRequestHeaders(r, claims.Subject),
 	}); err != nil {
 		http.Error(w, "relay: request write failed", http.StatusBadGateway)
 		return
 	}
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		http.Error(w, "relay: request body read failed", http.StatusBadRequest)
-		return
-	}
-	for offset := 0; offset < len(body); offset += relayBodyChunkBytes {
-		end := min(offset+relayBodyChunkBytes, len(body))
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		err = dial.Write(ctx, websocket.MessageBinary, body[offset:end])
-		cancel()
-		if err != nil {
-			http.Error(w, "relay: request body write failed", http.StatusBadGateway)
+	// Forward large tRPC/upload bodies incrementally. The dial protocol is
+	// explicitly chunked, so buffering the whole request here would only create
+	// a public-cloud memory-amplification primitive.
+	limitedBody := http.MaxBytesReader(w, r.Body, relayMaxBodyBytes)
+	buffer := make([]byte, relayBodyChunkBytes)
+	for {
+		n, readErr := limitedBody.Read(buffer)
+		if n > 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			err = dial.Write(ctx, websocket.MessageBinary, buffer[:n])
+			cancel()
+			if err != nil {
+				http.Error(w, "relay: request body write failed", http.StatusBadGateway)
+				return
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			http.Error(w, "relay: request body too large or unreadable", http.StatusRequestEntityTooLarge)
 			return
 		}
 	}
@@ -476,13 +548,28 @@ func querySuffix(rawQuery string) string {
 	return "?" + rawQuery
 }
 
+// relayForwardQuery removes the control-plane bearer fallback before a request
+// reaches the desktop. The tunnel authenticates the client at controld; exposing
+// the same token again in host-side access logs or crash reports serves no purpose.
+func relayForwardQuery(rawQuery string) string {
+	if rawQuery == "" {
+		return ""
+	}
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return ""
+	}
+	values.Del("token")
+	return values.Encode()
+}
+
 func (s *Server) handleRelayHostWS(w http.ResponseWriter, r *http.Request, hostID, rest string) {
-	stream, err := s.prepareRelayStream(hostID, "ws", rest, r.URL.RawQuery)
+	stream, err := s.prepareRelayStream(hostID, "ws", rest, relayForwardQuery(r.URL.RawQuery))
 	if err != nil {
 		http.Error(w, "relay: "+err.Error(), relayCloseStatus(err))
 		return
 	}
-	client, err := acceptRelayWebSocket(w, r)
+	client, err := s.acceptRelayWebSocket(w, r)
 	if err != nil {
 		s.failRelayStream(stream, err)
 		return
@@ -559,6 +646,16 @@ func (s *Server) StartRelayJanitor(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+func (s *Server) relayHostStatus(hostID string) (online bool, lastSeen int64) {
+	s.relay.mu.Lock()
+	host := s.relay.hosts[hostID]
+	s.relay.mu.Unlock()
+	if host == nil {
+		return false, 0
+	}
+	return true, host.lastSeen.Load()
 }
 
 func (s *Server) handleRelayPresence(w http.ResponseWriter, r *http.Request) {

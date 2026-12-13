@@ -37,6 +37,13 @@ type AuthStore struct {
 	dbPath string
 }
 
+type AuthStoreOptions struct {
+	// EnsureLocalIdentity controls creation of the built-in admin@local.test
+	// password account on an empty database. Cloud mode leaves it off unless
+	// the operator explicitly opts back into local password authentication.
+	EnsureLocalIdentity bool
+}
+
 type User struct {
 	ID                  string     `json:"id"`
 	Name                string     `json:"name"`
@@ -76,6 +83,10 @@ type Session struct {
 }
 
 func OpenAuthStore(ctx context.Context, path string) (*AuthStore, error) {
+	return OpenAuthStoreWithOptions(ctx, path, AuthStoreOptions{EnsureLocalIdentity: true})
+}
+
+func OpenAuthStoreWithOptions(ctx context.Context, path string, options AuthStoreOptions) (*AuthStore, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -90,9 +101,11 @@ func OpenAuthStore(ctx context.Context, path string) (*AuthStore, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := s.ensureLocalIdentity(ctx); err != nil {
-		db.Close()
-		return nil, err
+	if options.EnsureLocalIdentity {
+		if err := s.ensureLocalIdentity(ctx); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -145,6 +158,9 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS idx_user_hosts_user ON user_hosts(user_id,organization_id)`,
 		`CREATE TABLE IF NOT EXISTS user_settings(
 			user_id TEXT PRIMARY KEY,experimental_chat INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS user_notify_configs(
+			user_id TEXT PRIMARY KEY,config_json TEXT NOT NULL,updated_at INTEGER NOT NULL
 		)`,
 		`CREATE TABLE IF NOT EXISTS channels(
 			id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,name TEXT NOT NULL,description TEXT,

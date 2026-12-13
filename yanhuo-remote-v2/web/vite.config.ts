@@ -117,6 +117,20 @@ export default defineConfig({
         target: 'http://127.0.0.1:4735',
         changeOrigin: true,
       },
+      '/auth': {
+        target: 'http://127.0.0.1:4735',
+        changeOrigin: true,
+      },
+      '/hosts': {
+        target: 'http://127.0.0.1:4735',
+        changeOrigin: true,
+        ws: true,
+      },
+      '/v2': {
+        target: 'http://127.0.0.1:4735',
+        changeOrigin: true,
+        ws: true,
+      },
       '/healthz': {
         target: 'http://127.0.0.1:4735',
         changeOrigin: true,

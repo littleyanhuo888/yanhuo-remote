@@ -3,6 +3,13 @@
 buildscript {
 
     repositories {
+        // Normal builds use the official repositories below. build-cloud.sh retries
+        // with YH_GRADLE_MIRROR=1 after a Maven Central 429/timeout; only then do
+        // these mirrors take precedence, as a fallback rather than silent default.
+        if (System.getenv('YH_GRADLE_MIRROR') == '1') {
+            maven { url 'https://maven.aliyun.com/repository/google' }
+            maven { url 'https://maven.aliyun.com/repository/central' }
+        }
         google()
         mavenCentral()
     }
@@ -19,6 +26,10 @@ apply from: "variables.gradle"
 
 allprojects {
     repositories {
+        if (System.getenv('YH_GRADLE_MIRROR') == '1') {
+            maven { url 'https://maven.aliyun.com/repository/google' }
+            maven { url 'https://maven.aliyun.com/repository/central' }
+        }
         google()
         mavenCentral()
     }

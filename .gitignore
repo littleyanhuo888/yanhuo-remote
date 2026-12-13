@@ -31,6 +31,12 @@ release/
 tmp/
 .tmp-test/
 
+# ===== 云端构建产物（红线：严禁入库） =====
+out/
+*.apk
+*.exe
+*.tar.gz
+
 # ===== 日志 =====
 *.log
 

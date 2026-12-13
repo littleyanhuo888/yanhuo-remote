@@ -1,47 +1,39 @@
 # =============================================================================
-# YanhuoRemote V2 relayd — production Caddy reverse proxy template
+# YanhuoRemote V2 cloud controld — production Caddy reverse proxy template
 #
-# relayd listens on plain HTTP 127.0.0.1:4735 (see deploy/relay.service and
-# deploy/install-relay.sh). Caddy terminates TLS with automatic certificates
-# (ACME/Let's Encrypt) and proxies everything else.
+# controld listens on plain HTTP 127.0.0.1:4881 (deploy/controld.service).
+# Caddy terminates TLS with automatic certificates and reverse-proxies:
 #
-# Why almost nothing streaming-specific is configured here — this is correct,
-# not an oversight:
-#   * WebSocket (/v3/tunnel, and WSS on /api/hosts/{id}/events): Caddy's
-#     reverse_proxy performs the HTTP upgrade transparently and then tunnels
-#     bytes in both directions. No header rewriting is needed, ever.
-#   * SSE (GET /api/hosts/{id}/events): Caddy flushes upstream writes
-#     immediately whenever the response Content-Type is text/event-stream or
-#     Content-Length is unknown — both true for relayd's event stream, which
-#     also sends X-Accel-Buffering: no. Do NOT set flush_interval -1 here:
-#     negative flush intervals keep the upstream request alive even after the
-#     phone disconnects, which would leak relay-side streams.
-#   * Long RPCs: POST /api/hosts/{id}/rpc blocks for minutes (subagents.run
-#     wire budget 6m30s + relay margin). Caddy imposes no response read
-#     timeout by default, so nothing needs tuning.
+#   /v2/control                  desktop host-service control WebSocket
+#   /v2/dial                     per-stream desktop dial-back WebSocket
+#   /v2/user/events              phone/user realtime WebSocket
+#   /hosts/{org:machine}/...     reverse-tunneled desktop HTTP + chat-v3 WS
+#   /api/... /auth/...           control/mobile APIs + OAuth
+#   /download/<file>.apk         public APK files constrained by controld
+#   /                            static PWA
+#
+# This intentionally needs almost no streaming-specific configuration: Caddy's
+# reverse_proxy handles HTTP Upgrade transparently and then tunnels bytes in
+# both directions. It also imposes no proxy response read timeout by default,
+# so /v2/control and chat-v3 streams are not cut at a reverse-proxy minute
+# boundary. Do not insert a buffering/cache layer in front of these routes.
 #
 # INSTALL:
-#   1. replace `relay.example.com` with your real domain (this file does not
-#      assume a single fixed domain — copy the block per domain if needed):
-#        sed -i 's/relay\.example\.com/relay.your-domain.com/g' Caddyfile
-#   2. cp Caddyfile /etc/caddy/Caddyfile   (or caddy adapt/caddy reload)
+#   1. replace `cloud.example.com` with your real domain:
+#        sed -i 's/cloud\.example\.com/cloud.your-domain.com/g' Caddyfile
+#   2. cp Caddyfile /etc/caddy/Caddyfile (or caddy adapt/caddy reload)
 #   3. systemctl reload caddy
-# Caddy obtains and renews the certificate itself once DNS points at the host;
-# HTTP->HTTPS redirects are automatic too.
 #
-# FIREWALL: the shipped relayd unit binds 127.0.0.1:4735, so only this TLS proxy
-# can reach the plain-HTTP API. If you intentionally override that binding, keep
-# port 4735 unreachable from the public internet; only 80/443 need exposure.
+# FIREWALL: controld binds 127.0.0.1:4881, so only this TLS proxy can reach the
+# plain-HTTP API. Expose only ports 80/443 publicly.
 # =============================================================================
 
-relay.example.com {
+cloud.example.com {
 
-	# Relay everything to relayd — one proxy handles the tunnel, the events
-	# stream, the API, OAuth and the static PWA, because the behaviors above
-	# are all built-in defaults.
-	reverse_proxy 127.0.0.1:4735
+	# One reverse_proxy is correct for API, OAuth, PWA, /download/, and all
+	# WebSocket routes above. Caddy forwards Upgrade/Connection as needed.
+	reverse_proxy 127.0.0.1:4881
 
-	# Security headers (mirrors deploy/nginx-relay.conf).
 	header {
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
@@ -50,18 +42,15 @@ relay.example.com {
 		Strict-Transport-Security "max-age=63072000; includeSubDomains"
 		# Optional stricter CSP for the PWA — test before enabling:
 		# Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'"
-		# Never inject an extra cache layer: relayd already emits per-file
-		# Cache-Control for the PWA (immutable hashed assets, no-cache html).
+		# controld already emits exact Cache-Control for immutable hashed
+		# assets and no-cache HTML/sw.js/release responses; never add another
+		# cache layer here.
 		-Server
 	}
 
-	# OPTIONAL compression for the static PWA/JSON. If you enable it, keep the
-	# events stream excluded — gzipping SSE wastes the compression context for
-	# the life of the stream and buys nothing. The globular middle wildcard is
-	# real Caddy matcher syntax (/accounts/*/info style, segment-local):
+	# Optional compression. Keep streaming prefixes excluded even though
+	# WebSocket upgrade responses are not compressed anyway:
 	#
-	# 	@notEvents not path /api/hosts/*/events
-	# 	encode @notEvents zstd gzip
-	#
-	# (WebSocket upgrade requests are never compressed by encode regardless.)
+	# 	@notStreams not path /v2/control /v2/dial /v2/user/events /hosts/*
+	# 	encode @notStreams zstd gzip
 }

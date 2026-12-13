@@ -37,8 +37,8 @@ const PRECACHE_URLS = [
 
 // API、鉴权与 worker 自身永不拦截、永不缓存。精确匹配 /api 与 /auth
 // 是为了连裸路径也不误入缓存;带尾斜杠前缀覆盖全部子路径。
-const NEVER_INTERCEPT_PREFIXES = ['/api/', '/auth/'];
-const NEVER_INTERCEPT_EXACT_PATHS = ['/api', '/auth', '/sw.js'];
+const NEVER_INTERCEPT_PREFIXES = ['/api/', '/auth/', '/hosts/', '/v2/', '/download/'];
+const NEVER_INTERCEPT_EXACT_PATHS = ['/api', '/auth', '/sw.js', '/hosts', '/v2', '/download', '/presence'];
 // OAuth ticket/error 是明确的鉴权跳转参数:即使落在应用路径上,
 // 也完全不经过 SW,避免敏感跳转被缓存逻辑或离线回退语义污染。
 const NEVER_INTERCEPT_QUERY_PARAMS = ['oauth_ticket', 'oauth_error'];
@@ -176,9 +176,9 @@ self.addEventListener('install', (event) => {
     (async () => {
       const cache = await caches.open(CACHE_NAME);
       await Promise.all(PRECACHE_URLS.map((url) => precacheOne(cache, url)));
-      // 立即接管:配合 main.tsx 的 app-update-available 提示条,
-      // 用户点击刷新后即可拿到新版本外壳。
-      await self.skipWaiting();
+      // 不自动 skipWaiting:页面当前运行的代码必须与控制它的 SW 同代,
+      // 否则新版 SW 一旦 claim,前端就再也拿不回"我正在运行旧版"的准确事实。
+      // UpdateBanner 用户确认后发送 SKIP_WAITING,controllerchange 再刷新。
     })(),
   );
 });
@@ -201,6 +201,20 @@ self.addEventListener('activate', (event) => {
       await self.clients.claim();
     })(),
   );
+});
+
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || typeof data !== 'object') {
+    return;
+  }
+  if (data.type === 'SKIP_WAITING') {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
+  if (data.type === 'GET_BUILD_HASH' && event.source && typeof event.source.postMessage === 'function') {
+    event.source.postMessage({ type: 'BUILD_HASH', buildHash: BUILD_HASH });
+  }
 });
 
 self.addEventListener('fetch', (event) => {

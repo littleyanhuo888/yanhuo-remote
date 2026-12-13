@@ -11,6 +11,39 @@ import (
 	"github.com/coder/websocket"
 )
 
+func handshakeUserEventsConn(t *testing.T, ctx context.Context, conn *websocket.Conn) {
+	t.Helper()
+	if err := conn.Write(ctx, websocket.MessageText, []byte("ping")); err != nil {
+		t.Fatalf("realtime handshake ping: %v", err)
+	}
+	for {
+		messageType, data, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatalf("realtime handshake read: %v", err)
+		}
+		if messageType == websocket.MessageText && string(data) == "pong" {
+			return
+		}
+	}
+}
+
+func handshakeControlConn(t *testing.T, ctx context.Context, conn *websocket.Conn) {
+	t.Helper()
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"ping"}`)); err != nil {
+		t.Fatalf("control handshake ping: %v", err)
+	}
+	_, data, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("control handshake read: %v", err)
+	}
+	var pong struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(data, &pong); err != nil || pong.Type != "pong" {
+		t.Fatalf("control handshake data=%q err=%v", data, err)
+	}
+}
+
 func TestRealtimeUserEventsPingRespondsPong(t *testing.T) {
 	server, opaqueToken := newTestControlServer(t)
 	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/auth/token", nil)

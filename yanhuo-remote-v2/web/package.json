@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@capacitor/app": "^7.0.2",
+    "@capacitor/core": "^7.6.11",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
