@@ -7,6 +7,23 @@ export interface ApprovalCardProps {
   item: ApprovalItem;
   busy: boolean;
   onRespond: (item: ApprovalItem, optionId: string) => void;
+  /**
+   * 当前会话待决审批总数(含本卡)。>1 时在标题行尾部显示
+   * 「还有 N 个待决」徽章(N = queueCount - 1,镜像补丁 04 syncApprovalStack)。
+   * 建议只对最新一张待决卡传入,其余待决卡不传,避免每张卡都挂徽章。
+   */
+  queueCount?: number;
+  /**
+   * 深链定位高亮:false→true 沿触发一次 600ms 边框闪烁(ap-flash),
+   * 类在组件内自留 1.5s 后摘除;reduced-motion 下退化为停留期间的静态 amber 边框。
+   * 再次定位需先回落 false 再置 true(重触发沿)。
+   */
+  highlighted?: boolean;
+  /**
+   * 取消审批入口(对应 hostd approvals.cancel):仅 pending 且传入时显示,
+   * 采用两段式行内确认(取消审批 → 确认取消/返回),确认后回传完整 item。
+   */
+  onCancel?: (item: ApprovalItem) => void;
 }
 
 /** 点击后按钮先半透明保持 200ms,再上抛 onRespond(镜像补丁 04 的点击响应节奏)。 */
@@ -19,6 +36,12 @@ const FRESH_REMOVE_MS = 1200;
 const DESC_CLAMP_CHARS = 600;
 /** 收拢动画后清理内联高度的时刻(高度过渡 160/200ms + 余量)。 */
 const COLLAPSE_CLEANUP_MS = 240;
+/** 深链闪烁类驻留时长:正常动效只播 600ms 闪烁;reduced-motion 静态高亮覆盖整个驻留期。 */
+const FLASH_DWELL_MS = 1500;
+/** 取消确认态无操作自动解除的时长(防止破坏性按钮长期待命误触)。 */
+const CANCEL_DISARM_MS = 6000;
+/** 取消请求发出后的本地锁定时长:期间不可重复发送,超时回到入口允许重试。 */
+const CANCEL_RESET_MS = 2500;
 
 type VerdictKind = 'allow' | 'deny' | 'other';
 
@@ -80,23 +103,31 @@ function ShieldIcon({ size }: { size: number }) {
   );
 }
 
+type CancelPhase = 'idle' | 'confirm' | 'sent';
+
 /**
  * 审批卡(纯展示 + 本地 UI 状态)。
  * 状态切换是同组件内换 props(集成时不要换 key):
  * pending → answered 走 200ms 半透明点击前摇 + 160ms 高度过渡收拢成单行;
  * pending → stale 走 200ms 溶解(底板透明度淡出 + 高度收拢),原地留一行残文。
+ * queueCount/highlighted/onCancel 均为可选增强:多审批栈徽章、深链边框闪烁、两段式取消审批。
  */
-export function ApprovalCard({ item, busy, onRespond }: ApprovalCardProps) {
+export function ApprovalCard({ item, busy, onRespond, queueCount, highlighted, onCancel }: ApprovalCardProps) {
   const pending = item.state === 'pending';
   const [entering, setEntering] = useState(true);
   const [fresh, setFresh] = useState(true);
   const [descOpen, setDescOpen] = useState(false);
   const [respondOptionId, setRespondOptionId] = useState<string | null>(null);
   const [collapsing, setCollapsing] = useState(false);
+  const [flashing, setFlashing] = useState(false);
+  const [cancelPhase, setCancelPhase] = useState<CancelPhase>('idle');
   const cardRef = useRef<HTMLDivElement | null>(null);
   const pendingHeightRef = useRef<number | null>(null);
   const respondTimerRef = useRef<number | undefined>(undefined);
   const collapseTimerRef = useRef<number | undefined>(undefined);
+  const flashTimerRef = useRef<number | undefined>(undefined);
+  const cancelDisarmRef = useRef<number | undefined>(undefined);
+  const cancelResetRef = useRef<number | undefined>(undefined);
   const prevStateRef = useRef(item.state);
   const prevBusyRef = useRef(false);
 
@@ -158,13 +189,38 @@ export function ApprovalCard({ item, busy, onRespond }: ApprovalCardProps) {
     prevBusyRef.current = busy;
   }, [busy, item.state]);
 
+  /* 深链定位:highlighted 上升沿挂 ap-flash,驻留 1.5s 后摘除(锁存语义:
+   * 一旦触发必播完整驻留期,highlighted 提前回落不打断;重复上升沿重置驻留计时)。
+   * 正常动效播一次 600ms 边框闪烁;reduced-motion 下 CSS 把它降级为驻留期静态 amber 高亮。 */
+  useEffect(() => {
+    if (!highlighted) {
+      return;
+    }
+    setFlashing(true);
+    window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setFlashing(false), FLASH_DWELL_MS);
+  }, [highlighted]);
+
+  /* 响应选项已锁定(允许/拒绝在途)时,取消入口退场并复位,避免与回答路径竞争。 */
+  useEffect(() => {
+    if (respondOptionId !== null && cancelPhase !== 'idle') {
+      window.clearTimeout(cancelDisarmRef.current);
+      window.clearTimeout(cancelResetRef.current);
+      setCancelPhase('idle');
+    }
+  }, [respondOptionId, cancelPhase]);
+
   /* 防御:同实例被复用(item.key 变化)时复位本地 UI 态与收拢残高。 */
   useEffect(() => {
     window.clearTimeout(respondTimerRef.current);
     window.clearTimeout(collapseTimerRef.current);
+    window.clearTimeout(cancelDisarmRef.current);
+    window.clearTimeout(cancelResetRef.current);
     setRespondOptionId(null);
     setDescOpen(false);
     setCollapsing(false);
+    setFlashing(false);
+    setCancelPhase('idle');
     if (cardRef.current) {
       cardRef.current.style.height = '';
     }
@@ -175,6 +231,9 @@ export function ApprovalCard({ item, busy, onRespond }: ApprovalCardProps) {
     () => () => {
       window.clearTimeout(respondTimerRef.current);
       window.clearTimeout(collapseTimerRef.current);
+      window.clearTimeout(flashTimerRef.current);
+      window.clearTimeout(cancelDisarmRef.current);
+      window.clearTimeout(cancelResetRef.current);
     },
     [],
   );
@@ -190,10 +249,43 @@ export function ApprovalCard({ item, busy, onRespond }: ApprovalCardProps) {
     }, RESPOND_DELAY_MS);
   }
 
+  /* 取消审批一段:进入行内确认态,6s 无操作自动解除(防破坏性按钮待命误触)。 */
+  function handleCancelAsk(): void {
+    if (!pending || busy || respondOptionId !== null || cancelPhase !== 'idle') {
+      return;
+    }
+    setCancelPhase('confirm');
+    window.clearTimeout(cancelDisarmRef.current);
+    cancelDisarmRef.current = window.setTimeout(() => setCancelPhase('idle'), CANCEL_DISARM_MS);
+  }
+
+  /* 取消确认态返回:拆除自动解除计时,回到一段入口。 */
+  function handleCancelBack(): void {
+    window.clearTimeout(cancelDisarmRef.current);
+    setCancelPhase('idle');
+  }
+
+  /* 取消二段确认:上抛完整 item 后进入 sent 锁定(防连点重发),2.5s 后回落允许重试。 */
+  function handleCancelConfirm(): void {
+    if (!onCancel || !pending || busy || cancelPhase !== 'confirm') {
+      return;
+    }
+    window.clearTimeout(cancelDisarmRef.current);
+    window.clearTimeout(cancelResetRef.current);
+    setCancelPhase('sent');
+    onCancel(item);
+    cancelResetRef.current = window.setTimeout(() => setCancelPhase('idle'), CANCEL_RESET_MS);
+  }
+
   const sortedOptions = [...item.options].sort((a, b) => Number(isRejectOption(b)) - Number(isRejectOption(a)));
   const descLong = item.description.length > DESC_CLAMP_CHARS;
   const descClamped = descLong && !descOpen;
   const verdict = item.state === 'answered' ? verdictOf(item) : null;
+  /* 多审批栈徽章:queueCount 为含本卡的待决总数,>1 时显示「还有 N 个待决」(N = 其余待决数)。 */
+  const queueExtra = (queueCount ?? 0) - 1;
+  const showQueueBadge = pending && queueExtra >= 1;
+  /* 取消入口:仅 pending、父级注入 onCancel 且本地无响应锁定时出现。 */
+  const showCancel = pending && onCancel !== undefined && respondOptionId === null;
 
   const cardClass = [
     'ap-card',
@@ -201,6 +293,7 @@ export function ApprovalCard({ item, busy, onRespond }: ApprovalCardProps) {
     pending && entering ? 'ap-enter' : '',
     pending && fresh ? 'ap-fresh' : '',
     collapsing ? 'ap-collapsing' : '',
+    flashing ? 'ap-flash' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -212,6 +305,7 @@ export function ApprovalCard({ item, busy, onRespond }: ApprovalCardProps) {
           <div className="ap-top">
             <ShieldIcon size={16} />
             <span className="ap-title">{item.title}</span>
+            {showQueueBadge ? <span className="ap-count">还有 {queueExtra} 个待决</span> : null}
           </div>
           {item.description ? (
             <p className={descClamped ? 'ap-desc ap-desc-clamped' : 'ap-desc'}>{item.description}</p>
@@ -241,6 +335,29 @@ export function ApprovalCard({ item, busy, onRespond }: ApprovalCardProps) {
               );
             })}
           </div>
+          {showCancel ? (
+            cancelPhase === 'sent' ? (
+              <div className="ap-cancel-sent" role="status">
+                取消请求已发送,等待生效…
+              </div>
+            ) : cancelPhase === 'confirm' ? (
+              <div className="ap-cancel-confirm">
+                <span className="ap-cancel-tip">确认取消该审批请求?取消后代理将无法执行对应操作。</span>
+                <div className="ap-cancel-row">
+                  <button type="button" className="ap-cancel-do" disabled={busy} onClick={handleCancelConfirm}>
+                    确认取消
+                  </button>
+                  <button type="button" className="ap-cancel-back" onClick={handleCancelBack}>
+                    返回
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className="ap-cancel-link" disabled={busy} onClick={handleCancelAsk}>
+                取消审批
+              </button>
+            )
+          ) : null}
           {busy ? <div className="ap-busybar" aria-hidden="true" /> : null}
         </>
       ) : null}

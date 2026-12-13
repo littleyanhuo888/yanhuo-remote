@@ -1,17 +1,37 @@
 [CmdletBinding()]
 param(
   [string]$PackageDir = $PSScriptRoot,
+  [string]$InstallRoot = '',
   [switch]$KeepRunningProcesses
 )
 
 $ErrorActionPreference = 'Stop'
+
+# HARD GUARD: the V2 mobile-web package must NEVER overwrite the original desktop IDE.
+# Electron ignores resources\app.asar whenever a resources\app directory exists, which is
+# exactly the mistake this script used to make. The only legitimate desktop client is the
+# full IDE built from paradev-build/apps/desktop. Use install-original-ui-localmode.ps1.
+$forbidden = Join-Path $env:LOCALAPPDATA 'Programs\YanhuoRemote'
+$candidates = @($InstallRoot, (Join-Path $env:USERPROFILE 'AppData\Local\Programs\YanhuoRemote'))
+foreach ($candidate in $candidates) {
+  if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
+  $normalized = [IO.Path]::GetFullPath($candidate).TrimEnd('\', '/')
+  $forbiddenNormalized = [IO.Path]::GetFullPath($forbidden).TrimEnd('\', '/')
+  if ($normalized -ieq $forbiddenNormalized -or $normalized -imatch [regex]::Escape('Programs\YanhuoRemote') + '$') {
+    throw "BLOCKED: this V2 web package must never be installed into '$normalized'. That path belongs to the original paradev-build desktop IDE (resources\app.asar). Use scripts/install-original-ui-localmode.ps1 instead."
+  }
+}
+
+if ([string]::IsNullOrWhiteSpace($InstallRoot)) {
+  throw 'BLOCKED: -InstallRoot is required and must NOT be %LOCALAPPDATA%\Programs\YanhuoRemote. The V2 mobile-web package has no legitimate desktop install target; use the web UI or install-original-ui-localmode.ps1 for the desktop IDE.'
+}
 
 $packageApp = Join-Path $PackageDir 'app'
 if (-not (Test-Path -LiteralPath (Join-Path $packageApp 'main.js'))) {
   throw "Package app payload not found: $packageApp"
 }
 
-$installRoot = Join-Path $env:USERPROFILE 'AppData\Local\Programs\YanhuoRemote'
+$installRoot = $InstallRoot
 $exe = Join-Path $installRoot 'YanhuoRemote.exe'
 $resources = Join-Path $installRoot 'resources'
 if (-not (Test-Path -LiteralPath $exe)) {
@@ -61,4 +81,3 @@ $installInfo | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $resources '
 
 Write-Host 'YanhuoRemote V2 desktop package installed.'
 Write-Host "Payload: $appDir"
-Write-Host 'The existing desktop and Start Menu shortcuts now load the V2 package.'

@@ -1,0 +1,341 @@
+/* ═══════════════════════════════════════════════════════════════════════
+ * ImageLightbox 全屏图片灯箱 + MessageBubble 图片/操作行样式(SA-18)
+ *
+ * 文件归属说明:Wave 3 契约规定 chat.css 归其他子代理,因此消息气泡侧的
+ * msg-image-strip / msg-image-thumb / msg-actions / msg-action-btn 样式
+ * 也集中在本文件(MessageBubble.tsx 会显式 import 本 css),避免跨代理冲突。
+ *
+ * 颜色全部引用 styles/tokens.css 的 var(--*);遮罩用 rgba(0,0,0,*) 纯黑
+ * 透明层(dark-only,沿用 sheets.css 遮罩先例),无浅色/白底。
+ * 动画时长 160~200ms(规格 150~250ms 区间),reduced-motion 显式降级。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 灯箱骨架:portal 挂载在 document.body,fixed 覆盖整个视口 ── */
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+}
+
+.image-lightbox.lb-closing {
+  animation: lb-root-fade-out 180ms ease-in forwards;
+}
+
+@keyframes lb-root-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* 纯黑遮罩:透明度在手势下滑时由 JS 内联驱动,关闭动画接管后随根节点淡出 */
+.lb-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.94);
+  animation: lb-fade-in 180ms ease-out;
+}
+
+@keyframes lb-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* 手势舞台:铺满视口,touch-action:none 接管全部触摸行为(禁用浏览器
+ * 下拉刷新/双击缩放,改由组件内手势实现) */
+.lb-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  touch-action: none;
+}
+
+/* 图片本体:布局尺寸即适配尺寸(max-* 约束),transform 只做缩放/平移,
+ * transform-origin 默认中心,与手势数学一致 */
+.lb-img {
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  border-radius: 4px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  touch-action: none;
+  will-change: transform;
+  animation: lb-img-in 180ms ease-out;
+  cursor: zoom-in;
+}
+
+.lb-img.lb-zoomed {
+  cursor: grab;
+}
+
+/* 程序化缩放/回位时的平滑过渡;拖拽跟手期间必须摘掉该类(直接写 transform) */
+.lb-img.lb-smooth {
+  transition: transform 180ms ease-out;
+}
+
+@keyframes lb-img-in {
+  from { opacity: 0; transform: scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 关闭钮:44px 圆形,右上安全区内 */
+.lb-close {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  right: calc(10px + env(safe-area-inset-right, 0px));
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: lb-fade-in 180ms ease-out;
+}
+
+.lb-close:active {
+  background: var(--elev);
+}
+
+/* 底部操作提示:纯展示,不拦截手势(pointer-events:none,点按穿透视为遮罩关闭) */
+.lb-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  animation: lb-fade-in 200ms ease-out;
+}
+
+/* 图片加载失败兜底 */
+.lb-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.lb-error-icon {
+  color: var(--faint);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 消息气泡图片预览条(MessageBubble 用户消息;契约类名 msg-image-strip /
+ * msg-image-thumb / msg-image-thumb-failed,供 SA-20/SA-26 依赖)
+ * ═══════════════════════════════════════════════════════════════════════ */
+.msg-image-strip {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+/* 纯图片消息(无文本)时预览条贴齐气泡顶部,去掉多余间距 */
+.msg-image-strip.msg-image-strip-solo {
+  margin-top: 0;
+}
+
+.msg-image-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* 96px 缩略图:视觉尺寸即命中尺寸(≥44px 要求天然满足) */
+.msg-image-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 96px;
+  height: 96px;
+  padding: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-deep);
+  border: 1px solid var(--hairline);
+  display: block;
+}
+
+.msg-image-thumb:active {
+  opacity: 0.8;
+}
+
+.msg-image-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* 失败态:红边 + 图片压暗 + 居中胶囊提示 */
+.msg-image-thumb-failed {
+  border-color: var(--failed);
+}
+
+.msg-image-thumb-failed img {
+  opacity: 0.4;
+}
+
+.msg-image-thumb-badge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.msg-image-thumb-badge-text {
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  color: var(--failed);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 5px 9px;
+}
+
+/* 无预览数据时的占位(深色底 + 线框图标,不用 emoji) */
+.msg-image-thumb-ph {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+/* 发送/失败态气泡透明度(镜像 demo .bubble.sending / .msg.user.failed) */
+.msg-user .msg-bubble.msg-bubble-sending {
+  opacity: 0.55;
+}
+
+.msg-user .msg-bubble.msg-bubble-failed {
+  opacity: 0.7;
+}
+
+/* 发送状态提示行(用户气泡右对齐;msg-row 是 flex-column 且 msg-user 已 align-end) */
+.msg-send-state {
+  margin-top: 4px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: right;
+}
+
+.msg-send-state-failed {
+  color: var(--failed);
+}
+
+/* 失败重试胶囊按钮:命中区 min-height 44px,视觉仍是小胶囊 */
+.msg-send-retry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--failed);
+}
+
+.msg-send-retry:active {
+  background: var(--elev);
+}
+
+.msg-send-retry[aria-disabled='true'] {
+  opacity: 0.6;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * 代理消息操作行(契约类名 msg-actions / msg-action-btn,复制成功态 copied)
+ * ═══════════════════════════════════════════════════════════════════════ */
+.msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 0 2px;
+}
+
+/* 视觉 32px,::after 透明扩边到 44px 命中区(与 tokens.css .hit 同构,这里自包含) */
+.msg-action-btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.msg-action-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.msg-action-btn:active {
+  background: var(--secondary);
+  color: var(--fg);
+}
+
+.msg-action-btn:disabled {
+  color: var(--faint);
+}
+
+.msg-action-btn.copied {
+  color: var(--idle);
+}
+
+.msg-action-time {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * reduced-motion 显式降级:入场/退出动画与缩放过渡全部静态化
+ * (tokens.css 已有 0.01ms 通杀,此处兜住 JS 驱动的 transition class)
+ * ═══════════════════════════════════════════════════════════════════════ */
+@media (prefers-reduced-motion: reduce) {
+  .image-lightbox.lb-closing,
+  .lb-backdrop,
+  .lb-img,
+  .lb-close,
+  .lb-hint {
+    animation: none;
+  }
+
+  .lb-img.lb-smooth {
+    transition: none;
+  }
+}

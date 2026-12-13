@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import type { UnknownItem } from '../../lib/viewModels';
 
 export interface UnknownCardProps {
@@ -9,7 +9,7 @@ export interface UnknownCardProps {
  * 未识别更新卡:标题「未识别更新 · variant」(variant 等宽 11.5px);
  * 点击头部展开/收起 rawText 等宽折叠块。
  */
-export function UnknownCard({ item }: UnknownCardProps) {
+function UnknownCardInner({ item }: UnknownCardProps) {
   const [open, setOpen] = useState(false);
   return (
     <div className={open ? 'unk-card unk-open' : 'unk-card'}>
@@ -53,3 +53,6 @@ export function UnknownCard({ item }: UnknownCardProps) {
     </div>
   );
 }
+
+/** memo 包裹:未识别条目引用稳定,流式期间不重渲染。 */
+export const UnknownCard = memo(UnknownCardInner);

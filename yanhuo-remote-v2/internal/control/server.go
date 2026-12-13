@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -21,15 +22,18 @@ import (
 const ControlPlaneVersion = "0.1.0"
 
 type Server struct {
-	auth     *AuthStore
-	key      *rsa.PrivateKey
-	keyID    string
-	issuer   string
-	mux      *http.ServeMux
-	relay    *relayState
-	realtime *realtimeState
-	relayURL string
-	botTurns *botTurnRunner
+	auth            *AuthStore
+	key             *rsa.PrivateKey
+	keyID           string
+	issuer          string
+	mux             *http.ServeMux
+	relay           *relayState
+	realtime        *realtimeState
+	relayURL        string
+	chatRelayHostID string
+	chatRelaySecret []byte
+	botTurns        *botTurnRunner
+	community       communityLogin
 
 	githubMu             sync.Mutex
 	githubSyncMu         sync.Mutex
@@ -56,6 +60,20 @@ func LoadKey(path string) (*rsa.PrivateKey, string, error) { return loadOrCreate
 
 func (s *Server) Handler() http.Handler { return s.cors(s.mux) }
 
+// The standalone chat relay is opt-in and cannot claim an IDE device namespace.
+func (s *Server) ConfigureChatRelay(hostID, secret string) error {
+	if hostID == "" && secret == "" {
+		return nil
+	}
+	organization, machine, ok := strings.Cut(hostID, ":")
+	if !ok || organization != "local" || machine == "" || len(secret) < 32 {
+		return fmt.Errorf("chat relay requires a local:<host> ID and a secret of at least 32 bytes")
+	}
+	s.chatRelayHostID = hostID
+	s.chatRelaySecret = []byte(secret)
+	return nil
+}
+
 func (s *Server) routes() {
 	s.mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "service": "yanhuo-control", "version": ControlPlaneVersion})
@@ -70,6 +88,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/auth/sign-up/email", s.handleSignUpEmail)
 	s.mux.HandleFunc("/api/auth/sign-out", s.handleSignOut)
 	s.mux.HandleFunc("/api/auth/desktop/connect", s.handleDesktopConnect)
+	s.mux.HandleFunc("GET "+communityCallbackPath, s.finishCommunityLogin)
+	s.mux.HandleFunc("POST /api/auth/desktop/yanhuo/exchange", s.exchangeCommunityTicket)
 	s.mux.HandleFunc("/api/auth/organization/list", s.handleAuthOrganizationList)
 	s.mux.HandleFunc("/api/auth/organization/get-full-organization", s.handleGetFullOrganization)
 	s.mux.HandleFunc("/api/auth/organization/get-active-member", s.handleGetActiveMember)
@@ -87,16 +107,43 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/hosts/", s.handleRelayHosts)
 }
 
+func trustedControlOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme == "app" {
+		return true
+	}
+	if scheme == "http" || scheme == "https" {
+		host := strings.ToLower(u.Hostname())
+		if host == "localhost" {
+			return true
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return true
+		}
+	}
+	trimmed := strings.TrimRight(origin, "/")
+	for _, trusted := range strings.Split(os.Getenv("YH_CONTROLD_TRUSTED_ORIGINS"), ",") {
+		if trusted = strings.TrimSpace(trusted); trusted != "" && strings.TrimRight(trusted, "/") == trimmed {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin != "" {
+		if origin != "" && trustedControlOrigin(origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
 		requestHeaders := r.Header.Get("Access-Control-Request-Headers")
-		if requestHeaders != "" {
+		if requestHeaders != "" && origin != "" && trustedControlOrigin(origin) {
 			w.Header().Set("Access-Control-Allow-Headers", requestHeaders)
 		} else {
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type,trpc-accept,x-trpc-source,x-superset-client,x-superset-organization-id")
@@ -453,14 +500,24 @@ func (s *Server) handleDesktopConnect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"message": "state and protocol are required"})
 		return
 	}
-	user, err := s.auth.DefaultUser(r.Context())
-	if err != nil {
-		writeJSON(w, 500, map[string]any{"message": err.Error()})
+	protocol = strings.ToLower(strings.TrimSpace(protocol))
+	if q.Has("provider") {
+		if q.Get("provider") != "yanhuo" || r.Method != http.MethodGet || !desktopScheme.MatchString(protocol) {
+			http.Error(w, "Unsupported desktop login", http.StatusBadRequest)
+			return
+		}
+		s.startCommunityLogin(w, r, state, protocol)
 		return
 	}
-	sess, err := s.auth.CreateSession(r.Context(), user.ID, remoteIP(r), r.UserAgent())
+	switch protocol {
+	case "yanhuoremote", "paradev", "superset":
+	default:
+		writeJSON(w, 400, map[string]any{"message": "unsupported desktop protocol"})
+		return
+	}
+	sess, _, err := s.session(r)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"message": err.Error()})
+		writeJSON(w, 401, map[string]any{"error": "UNAUTHORIZED", "message": "sign in before connecting the desktop app"})
 		return
 	}
 	target := fmt.Sprintf("%s://auth/callback?token=%s&expiresAt=%s&state=%s", protocol, sess.Token, urlQueryEscape(sess.ExpiresAt.Format(time.RFC3339Nano)), urlQueryEscape(state))

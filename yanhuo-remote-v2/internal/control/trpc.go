@@ -834,6 +834,10 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 		return []any{}, nil
 	case "environment.list":
 		return []any{}, nil
+	case "environment.create", "environment.update", "cloudWorkspace.create":
+		// The upstream SaaS sandbox never runs here. Say where cloud machines
+		// live instead of failing with an opaque "not implemented".
+		return nil, newTRPCError("PRECONDITION_FAILED", "本地自托管模式不提供上游云沙盒（Environments）。请改用「SSH & 云端机器」接入 Linux 云服务器，或通过 SSH 安装 host-service 作为远程主机。", 412)
 	case "integration.list":
 		return []any{}, nil
 	default:

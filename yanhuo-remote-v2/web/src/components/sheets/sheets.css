@@ -356,6 +356,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: var(--hit-target-min);
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--card);
@@ -570,4 +571,218 @@
     width: 100%;
     opacity: 0.6;
   }
+}
+
+.sheet-label{display:block;margin:8px 0 5px;font-size:12px;color:var(--muted)}
+.sheet-textarea{resize:vertical;min-height:76px;font-family:inherit}
+.subagent-role-card{border:1px solid var(--border);border-radius:14px;padding:12px;margin:12px 0;background:var(--card)}
+.subagent-role-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.subagent-role-name{font-weight:700}
+.subagent-role-id{font-size:11px;color:var(--muted);font-weight:400}
+.subagent-policy{flex:none;border-radius:999px;padding:3px 8px;font-size:11px;background:var(--secondary);color:var(--fg)}
+.subagent-policy.workspace_write{background:color-mix(in srgb,var(--destructive) 12%,transparent);color:var(--destructive)}
+.subagent-role-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.subagent-provider-row{display:flex;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid var(--border)}
+.subagent-provider-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.subagent-provider-main span{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.subagent-ready{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.subagent-ready.ok{background:var(--idle)}
+.subagent-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;border-radius:12px;background:var(--secondary);margin-bottom:12px}
+.subagent-tab{border:0;border-radius:9px;padding:9px;background:transparent;color:var(--muted);font-weight:650}
+.subagent-tab.active{background:var(--elev);color:var(--fg);box-shadow:0 1px 3px rgb(0 0 0/.12)}
+
+.sheet-secondary{border:1px solid var(--border);background:var(--elev);color:var(--fg);border-radius:10px;padding:8px 12px;font-weight:600}
+.sheet-danger{border:1px solid color-mix(in srgb,var(--destructive) 35%,transparent);background:transparent;color:var(--destructive);border-radius:10px;padding:8px 12px;font-weight:600}
+.subagent-role-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+.subagent-section-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+
+/* ═══════ P2-1/P2-2 修复:子代理弹层缺失类与挤压折行 ═══════ */
+
+/* 小号弱提示文本(P2-1 欠账:.sheet-muted 此前不存在,文字继承前景色过亮)。 */
+.sheet-muted{font-size:12px;color:var(--muted)}
+
+/* 弹层错误条与 sheet-err 统一视觉(SubagentRolesSheet 顶部使用)。 */
+.sheet-error{margin:8px 0;padding:9px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--destructive) 35%,transparent);background:color-mix(in srgb,var(--destructive) 10%,transparent);color:var(--destructive);font-size:12.5px}
+
+/* 首次加载占位态:明确「正在加载」,不再像数据被清空的空白表单。 */
+.sheet-loading-placeholder{display:flex;align-items:center;justify-content:center;gap:10px;padding:48px 16px;color:var(--muted);font-size:13px}
+.sheet-loading-dot{width:8px;height:8px;border-radius:50%;background:var(--blue);animation:sheet-loading-pulse 1s ease-in-out infinite}
+@keyframes sheet-loading-pulse{0%,100%{opacity:.3;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
+
+/* 「新增角色」按钮不挤压折行。 */
+.subagent-add-btn{flex-shrink:0;white-space:nowrap}
+
+/* 角色卡操作按钮:主按钮不再 width:100% 撑满挤爆次要按钮,次按钮不折行。 */
+.subagent-role-actions .sheet-primary{width:auto;flex:1 1 auto;white-space:nowrap}
+.subagent-role-actions .sheet-secondary,
+.subagent-role-actions .sheet-danger{flex:0 0 auto;white-space:nowrap}
+
+/* 新增角色/网关表单列布局:输入项之间 8px 间距,不再 0px 紧贴。 */
+.subagent-new-role{display:flex;flex-direction:column;gap:8px}
+.subagent-new-role .sheet-label{margin:2px 0 0}
+.subagent-form-col{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+
+/* 网关行删除按钮:紧凑、不折行。 */
+.subagent-provider-delete{flex:0 0 auto;white-space:nowrap;padding:5px 10px;font-size:12px}
+
+/* 网关行的状态文本不允许挤压变形。 */
+.subagent-provider-row .sheet-muted{flex:0 0 auto;white-space:nowrap;font-size:11px}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * Wave 3:进程诊断 / Git Diff / 通知配置 / 用量统计
+ * 仅追加类,不改变 NewSessionSheet 与 SubagentRolesSheet 既有规则。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 通用工具行、分段控件与小按钮(全部 ≥44px 命中区) ── */
+.sheet-root-wide{max-height:92%}
+.sheet-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}
+.sheet-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 9px}
+.sheet-section-head>.sheet-section-title{margin-bottom:0}
+.sheet-icon-button{min-height:var(--hit-target-min);border-radius:10px;background:var(--elev);color:var(--fg);display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 11px;font-size:12.5px;font-weight:600;flex:0 0 auto}
+.sheet-icon-button:disabled{opacity:.45}
+.sheet-icon-button:active{background:var(--secondary)}
+.sheet-spinning{display:inline-flex;animation:sheet-spin 1s linear infinite}
+@keyframes sheet-spin{to{transform:rotate(360deg)}}
+.sheet-segmented{display:flex;align-items:center;gap:4px;padding:4px;border-radius:12px;background:var(--secondary);min-width:0}
+.sheet-segment{min-height:var(--hit-target-min);border-radius:9px;padding:8px 13px;color:var(--muted);font-size:13px;font-weight:650;white-space:nowrap}
+.sheet-segment.active{background:var(--elev);color:var(--fg);box-shadow:0 1px 3px color-mix(in srgb,var(--bg-deep) 28%,transparent)}
+.sheet-action-button{min-height:var(--hit-target-min);padding:9px 13px;font-size:13px}
+.sheet-footer-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:10px;align-items:center}
+.sheet-footer-primary{width:100%}
+.sheet-empty-inline{margin-top:10px}
+.sheet-empty-path{margin-top:8px;font-size:11px;color:var(--faint);overflow-wrap:anywhere}
+.sheet-hint-inline{margin:8px 0;border-radius:8px;background:color-mix(in srgb,var(--bg-deep) 48%,transparent);border:1px solid var(--hairline);color:var(--muted);font-size:12px;line-height:1.55;padding:9px 11px;overflow-wrap:anywhere}
+.sheet-inline-success{margin:8px 0;padding:9px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--idle) 35%,transparent);background:color-mix(in srgb,var(--idle) 10%,transparent);color:var(--idle);font-size:12.5px;line-height:1.5}
+.sheet-loading-inline{padding:22px 8px;justify-content:flex-start}
+
+/* ── 进程诊断 ── */
+.sheet-debug-card{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:10px;margin-bottom:10px}
+.sheet-debug-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.sheet-debug-item{min-width:0;border-radius:9px;background:var(--bg);padding:8px 9px;display:flex;flex-direction:column;gap:3px}
+.sheet-debug-wide{grid-column:1/-1}
+.sheet-debug-label{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--faint);text-transform:uppercase}
+.sheet-debug-value{font-size:12.5px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet-debug-state{display:inline-flex;align-items:center;width:max-content;max-width:100%;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:650;background:var(--secondary);color:var(--muted)}
+.sheet-debug-state.running{background:color-mix(in srgb,var(--idle) 14%,transparent);color:var(--idle)}
+.sheet-debug-state.starting{background:color-mix(in srgb,var(--amber) 14%,transparent);color:var(--amber)}
+.sheet-debug-state.stopped{background:color-mix(in srgb,var(--destructive) 12%,transparent);color:var(--destructive)}
+.sheet-debug-approvals{margin:9px 0 0;padding:8px 9px 8px 24px;border-radius:9px;background:color-mix(in srgb,var(--bg-deep) 44%,transparent);color:var(--muted);font-size:12px;line-height:1.55}
+.sheet-debug-approvals li+li{margin-top:3px}
+.sheet-stderr-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+.sheet-stderr{margin:7px 0 0;max-height:190px;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border-radius:9px;background:var(--bg-deep);border:1px solid var(--hairline);padding:10px;font-family:var(--mono);font-size:11px;line-height:1.55;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.sheet-stderr-empty{margin-top:7px;border-radius:9px;background:color-mix(in srgb,var(--bg-deep) 38%,transparent);padding:10px;color:var(--faint);font-size:12px}
+.sheet-process-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.sheet-danger-solid{border:1px solid var(--destructive);background:var(--destructive);color:var(--fg);border-radius:10px;padding:8px 12px;font-weight:650}
+.sheet-danger-solid:disabled{opacity:.5}
+.sheet-confirm-box{margin-top:10px;border:1px solid color-mix(in srgb,var(--destructive) 38%,transparent);border-radius:12px;background:color-mix(in srgb,var(--destructive) 8%,transparent);padding:11px}
+.sheet-confirm-title{font-size:13px;font-weight:650;color:var(--destructive)}
+.sheet-confirm-text{margin-top:5px;font-size:12px;line-height:1.6;color:var(--muted)}
+.sheet-confirm-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
+
+/* ── Git Diff ── */
+.git-meta-card{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:10px 12px;margin-top:10px}
+.git-meta-row{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.git-branch{color:var(--blue);font-size:12.5px;font-weight:650}
+.git-meta-sub{margin-top:5px;color:var(--faint);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.git-file-list{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:12px;background:var(--card);overflow:hidden}
+.git-file-row{width:100%;min-height:54px;display:flex;align-items:center;gap:9px;padding:9px 10px;text-align:left;border-bottom:1px solid var(--hairline);color:var(--fg)}
+.git-file-row:last-child{border-bottom:0}
+.git-file-row:active{background:var(--secondary)}
+.git-file-row.selected{background:color-mix(in srgb,var(--blue) 11%,transparent);box-shadow:inset 3px 0 0 var(--blue)}
+.git-file-all{font-weight:600}
+.git-file-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.git-file-path{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.git-file-sub{font-size:10.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.git-file-stats{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);white-space:nowrap}
+.git-file-binary{color:var(--amber)}
+.git-add{color:var(--idle)}
+.git-del{color:var(--destructive)}
+.git-status-badge{flex:0 0 auto;border-radius:999px;padding:3px 7px;font-size:10.5px;font-weight:650;background:var(--secondary);color:var(--muted)}
+.git-status-badge.added,.git-status-badge.untracked{color:var(--idle);background:color-mix(in srgb,var(--idle) 12%,transparent)}
+.git-status-badge.modified,.git-status-badge.typechange{color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent)}
+.git-status-badge.deleted{color:var(--destructive);background:color-mix(in srgb,var(--destructive) 12%,transparent)}
+.git-status-badge.renamed,.git-status-badge.copied{color:var(--violet);background:color-mix(in srgb,var(--violet) 12%,transparent)}
+.git-status-badge.conflicted{color:var(--amber);background:color-mix(in srgb,var(--amber) 13%,transparent)}
+.git-untracked-note{display:block;margin-top:7px}
+.git-wrap-toggle{min-height:var(--hit-target-min);display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;flex:0 0 auto}
+.git-wrap-toggle input{width:18px;height:18px;accent-color:var(--fg)}
+.git-diff-view{max-height:380px;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:1px solid var(--border);border-radius:12px;background:var(--bg-deep);padding:8px 0;user-select:text}
+.git-diff-line{font-family:var(--mono);font-size:11px;line-height:1.55;color:var(--muted);padding:0 10px;min-height:17px}
+.git-diff-view.wrap .git-diff-line{white-space:pre-wrap;overflow-wrap:anywhere}
+.git-diff-view.nowrap .git-diff-line{white-space:pre;width:max-content;min-width:100%}
+.git-diff-line.add{color:var(--idle);background:color-mix(in srgb,var(--idle) 9%,transparent)}
+.git-diff-line.del{color:var(--destructive);background:color-mix(in srgb,var(--destructive) 9%,transparent)}
+.git-diff-line.hunk{color:var(--violet);background:color-mix(in srgb,var(--violet) 10%,transparent);font-weight:650}
+.git-diff-line.file{color:var(--blue);background:color-mix(in srgb,var(--blue) 9%,transparent);font-weight:650}
+.git-diff-line.file-meta{color:var(--blue)}
+.git-diff-line.meta{color:var(--faint)}
+.git-diff-line.context{color:var(--muted)}
+.git-diff-more{display:flex;flex-direction:column;gap:8px;margin-top:9px;border-radius:10px;background:color-mix(in srgb,var(--bg-deep) 40%,transparent);padding:10px}
+
+/* ── 通知配置 ── */
+.notify-status-card{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:11px 12px;margin-top:4px;display:flex;flex-direction:column;gap:7px}
+.notify-status-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.notify-state{border-radius:999px;background:var(--secondary);color:var(--muted);padding:3px 9px;font-size:11px;font-weight:650}
+.notify-state.enabled{background:color-mix(in srgb,var(--idle) 13%,transparent);color:var(--idle)}
+.notify-last-error{font-size:12px;color:var(--destructive);line-height:1.5;overflow-wrap:anywhere}
+.notify-toggle-row{min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;color:var(--fg)}
+.notify-toggle-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.notify-toggle-label{font-size:13px;font-weight:550}
+.notify-toggle-description{font-size:11.5px;color:var(--faint);line-height:1.45}
+.notify-toggle-row input[type='checkbox']{appearance:none;flex:0 0 auto;width:46px;height:28px;border-radius:999px;background:var(--secondary);position:relative;margin:0;outline-offset:4px;transition:background-color 140ms ease-out}
+.notify-toggle-row input[type='checkbox']::before{content:'';position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:var(--muted);transition:transform 140ms ease-out,background-color 140ms ease-out}
+.notify-toggle-row input[type='checkbox']:checked{background:var(--fg)}
+.notify-toggle-row input[type='checkbox']:checked::before{transform:translateX(18px);background:var(--bg)}
+.notify-toggle-row input[type='checkbox']:disabled{opacity:.45}
+.notify-toggle-spacer{margin-top:8px}
+.notify-secret-field{margin-top:12px}
+.notify-secret-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
+.notify-secret-head .sheet-label{margin:0}
+.notify-secret-status{font-size:10.5px;color:var(--faint);white-space:nowrap}
+.notify-secret-status.saved{color:var(--idle)}
+.notify-clear-row{min-height:var(--hit-target-min);display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+.notify-clear-row input{width:18px;height:18px;accent-color:var(--destructive)}
+.notify-clear-row input:disabled{opacity:.4}
+.notify-events-list{display:flex;flex-direction:column;border-top:1px solid var(--hairline)}
+.notify-events-list .notify-toggle-row{border-bottom:1px solid var(--hairline)}
+.notify-vapid{margin:8px 0;border-radius:8px;background:color-mix(in srgb,var(--bg-deep) 44%,transparent);padding:8px 10px;color:var(--muted);font-size:11px;overflow-wrap:anywhere;user-select:text}
+.notify-test-note{display:block;margin:0 0 8px}
+
+/* ── 用量统计 ── */
+.usage-range{min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.usage-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}
+.usage-summary-card{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:11px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.usage-summary-label{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--faint);text-transform:uppercase}
+.usage-summary-value{font-size:19px;line-height:1.15;font-weight:700;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.usage-summary-value.cost{color:var(--amber)}
+.usage-summary-sub{font-size:10.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.usage-metric-switch{padding:3px}
+.usage-metric-switch .sheet-segment{min-height:var(--hit-target-min);padding:7px 11px;font-size:12px}
+.usage-chart{height:154px;display:flex;align-items:stretch;gap:3px;border:1px solid var(--border);border-radius:12px;background:var(--card);padding:12px 8px 6px;margin-top:4px}
+.usage-chart-col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:4px}
+.usage-chart-track{flex:1 1 auto;min-height:104px;display:flex;align-items:flex-end;border-radius:5px;background:color-mix(in srgb,var(--bg-deep) 34%,transparent);overflow:hidden}
+.usage-chart-bar{display:block;width:100%;border-radius:5px 5px 0 0;background:var(--blue);transition:height 160ms ease-out}
+.usage-chart.cost .usage-chart-bar{background:var(--amber)}
+.usage-chart-day{flex:0 0 auto;text-align:center;font-family:var(--mono);font-size:9px;color:var(--faint);line-height:1.2}
+.usage-chart-caption{margin-top:6px;font-size:11px}
+.usage-model-list{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:12px;background:var(--card);overflow:hidden}
+.usage-model-row{min-height:64px;display:flex;align-items:center;gap:10px;padding:10px 11px;border-bottom:1px solid var(--hairline)}
+.usage-model-row:last-child{border-bottom:0}
+.usage-model-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:5px}
+.usage-model-name{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.usage-model-meter{height:5px;border-radius:999px;background:var(--secondary);overflow:hidden}
+.usage-model-meter span{display:block;height:100%;border-radius:inherit;background:var(--blue)}
+.usage-model-sub{font-size:10.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.usage-model-cost{flex:0 0 auto;color:var(--amber);font-size:12px;font-weight:650}
+.usage-day-list{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:12px;background:var(--card);overflow:hidden}
+.usage-day-row{min-height:50px;display:flex;align-items:center;gap:10px;padding:8px 11px;border-bottom:1px solid var(--hairline)}
+.usage-day-row:last-child{border-bottom:0}
+.usage-day-date{flex:0 0 auto;color:var(--muted);font-size:11.5px}
+.usage-day-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:12px}
+.usage-day-main .sheet-muted{font-size:10.5px}
+.usage-day-cost{flex:0 0 auto;color:var(--amber);font-size:11.5px}
+
+@media (prefers-reduced-motion:reduce){
+  .sheet-spinning{animation:none}
+  .usage-chart-bar{transition:none}
 }

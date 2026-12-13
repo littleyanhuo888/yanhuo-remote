@@ -103,10 +103,18 @@ export function TurnStatusBar({ turnActive, awaitingApproval, backoff, usage, in
           <span className="turn-backoff">重连中…</span>
         ) : usage ? (
           <>
-            <span className="turn-stat">
-              {formatTokens(usage.used)}/{formatTokens(usage.size)} · {formatContextPercent(usage.used, usage.size)}
-            </span>
-            <span className="turn-stat">{formatCostUsd(usage.cost ?? 0)}</span>
+            {/*
+              P2-3:上下文窗口未知(size<=0)时只报 token 用量,不渲染 /0 · —;
+              无真实计费数据(cost 缺失)时不硬显 $0.0000。
+            */}
+            {usage.size > 0 ? (
+              <span className="turn-stat">
+                {formatTokens(usage.used)}/{formatTokens(usage.size)} · {formatContextPercent(usage.used, usage.size)}
+              </span>
+            ) : (
+              <span className="turn-stat">{formatTokens(usage.used)} tokens</span>
+            )}
+            {usage.cost !== undefined && usage.cost !== null && <span className="turn-stat">{formatCostUsd(usage.cost)}</span>}
           </>
         ) : (
           <span className="turn-stat">—</span>

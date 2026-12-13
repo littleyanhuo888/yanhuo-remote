@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportHeight="108"
+    android:viewportWidth="108">
+    <!-- 由 web/public/icons/icon.svg 的 512 视窗等比缩放到 108 视窗；
+         省略方形底，因为 adaptive-icon 的 background 已提供品牌渐变。 -->
+    <group
+        android:scaleX="0.2109375"
+        android:scaleY="0.2109375">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M256,84 C351,84 428,161 428,256 C428,351 351,428 256,428 C161,428 84,351 84,256 C84,161 161,84 256,84 Z"
+            android:strokeAlpha="0.35"
+            android:strokeColor="#BFDBFE"
+            android:strokeWidth="18" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M256,140 C320,140 372,192 372,256 C372,320 320,372 256,372 C192,372 140,320 140,256 C140,192 192,140 256,140 Z"
+            android:strokeAlpha="0.5"
+            android:strokeColor="#DBEAFE"
+            android:strokeWidth="14" />
+        <path
+            android:fillColor="#FB923C"
+            android:pathData="M267 91c12 62-46 88-46 148 0 35 24 61 57 61 36 0 63-28 63-67 0-54-52-76-74-142Zm-8 251c-56 0-98-43-98-101 0-20 5-39 14-57-36 20-58 59-58 103 0 77 62 134 139 134s139-57 139-134c0-17-3-34-9-49-18 51-66 104-127 104Z" />
+        <path
+            android:fillColor="#EFF6FF"
+            android:pathData="M256,238 C266,238 274,246 274,256 C274,266 266,274 256,274 C246,274 238,266 238,256 C238,246 246,238 256,238 Z" />
+    </group>
+</vector>

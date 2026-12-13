@@ -10,6 +10,7 @@
 - 配对流程：relay 生成一次性 8 位配对码，hostd 使用配对码换取设备令牌。
 - 本地 Loopback API：`127.0.0.1:4880`，随机本地 Bearer token。
 - 本机 CLI 快速扫描：Claude / Codex / Gemini / OpenCode / Vibe / ZCode / OpenSquilla / Hermes / Aider / PowerShell。
+- Islo：通过 `hostd islo-acp` 以 ACP 接入官方 Islo CLI（远端执行），配置与真实冒烟测试见 [docs/islo-acp/README.md](docs/islo-acp/README.md)。
 - `yhctl`：配对码、主机列表、远程 RPC、本地 API 调试命令。
 
 ## 构建

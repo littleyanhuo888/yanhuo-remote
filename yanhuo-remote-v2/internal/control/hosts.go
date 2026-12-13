@@ -234,6 +234,16 @@ func (s *AuthStore) UserHasHost(ctx context.Context, userID, organizationID, mac
 	return count > 0, nil
 }
 
+func (s *AuthStore) UserOwnsHost(ctx context.Context, userID, organizationID, machineID string) (bool, error) {
+	var count int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT count(1) FROM user_hosts WHERE user_id=? AND organization_id=? AND host_id=? AND role='owner'`,
+		userID, organizationID, machineID).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 func requiredString(input map[string]any, key string) (string, error) {
 	value, ok := input[key].(string)
 	if !ok || value == "" {
