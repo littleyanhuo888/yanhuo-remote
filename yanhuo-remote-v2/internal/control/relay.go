@@ -2,6 +2,9 @@ package control
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -64,38 +67,80 @@ func relayToken(r *http.Request) string {
 	if token := r.URL.Query().Get("token"); token != "" {
 		return token
 	}
-	if cookie, err := r.Cookie("yh_token"); err == nil {
+	if cookie, err := r.Cookie("yh_token"); err == nil && cookie.Value != "" {
 		return cookie.Value
 	}
-	return ""
+	// Browser WebSocket handshakes cannot set Authorization headers. The cloud
+	// login sets the same session cookie the REST API uses, so accept it here.
+	return bearerToken(r)
 }
 
-func relayHostOrganization(hostID string) string {
-	separator := strings.Index(hostID, ":")
-	if separator <= 0 {
-		return ""
-	}
-	return hostID[:separator]
-}
-
-func (s *Server) authorizeRelayHost(token, hostID string) (*controlJWTClaims, error) {
+func (s *Server) authorizeRelayHost(ctx context.Context, token, hostID string, register bool) (*controlJWTClaims, error) {
 	if token == "" {
 		return nil, errors.New("missing token")
+	}
+	if s.chatRelayHostID != "" && hostID == s.chatRelayHostID {
+		role := "client"
+		if register {
+			role = "host"
+		}
+		if !verifyChatRelayToken(token, hostID, role, s.chatRelaySecret) {
+			return nil, errors.New("invalid chat relay credential")
+		}
+		return &controlJWTClaims{Subject: hostID}, nil
 	}
 	claims, err := s.verifyControlJWT(token)
 	if err != nil {
 		return nil, err
 	}
-	organizationID := relayHostOrganization(hostID)
-	if organizationID == "" {
+	organizationID, machineID, ok := strings.Cut(hostID, ":")
+	if !ok || organizationID == "" || machineID == "" {
 		return nil, errors.New("invalid host id")
 	}
 	for _, claimed := range claims.OrganizationID {
 		if claimed == organizationID {
+			member, err := s.auth.IsOrganizationMember(ctx, claims.Subject, organizationID)
+			if err != nil || !member {
+				return nil, errors.New("organization membership required")
+			}
+			checkAccess := s.auth.UserHasHost
+			if register {
+				checkAccess = s.auth.UserOwnsHost
+			}
+			allowed, err := checkAccess(ctx, claims.Subject, organizationID, machineID)
+			if err != nil || !allowed {
+				return nil, errors.New("device access required")
+			}
 			return claims, nil
 		}
 	}
 	return nil, errors.New("host organization is not in jwt")
+}
+
+func verifyChatRelayToken(token, hostID, role string, secret []byte) bool {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 || parts[0] != "v1" {
+		return false
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write([]byte(parts[1]))
+	if !hmac.Equal(signature, mac.Sum(nil)) {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		Host string `json:"host"`
+		Role string `json:"role"`
+		Exp  int64  `json:"exp"`
+	}
+	return json.Unmarshal(payload, &claims) == nil && claims.Host == hostID && claims.Role == role && claims.Exp > time.Now().Unix()
 }
 
 func acceptRelayWebSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {
@@ -154,7 +199,7 @@ func (s *Server) handleRelayControl(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing hostId", http.StatusBadRequest)
 		return
 	}
-	if _, err := s.authorizeRelayHost(relayToken(r), hostID); err != nil {
+	if _, err := s.authorizeRelayHost(r.Context(), relayToken(r), hostID, true); err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -315,6 +360,9 @@ func relayRequestHeaders(r *http.Request, userID string) map[string]string {
 	}
 	headers["x-superset-user-id"] = userID
 	headers["x-forwarded-proto"] = "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		headers["x-forwarded-proto"] = "https"
+	}
 	headers["x-forwarded-host"] = r.Host
 	return headers
 }
@@ -462,7 +510,7 @@ func (s *Server) handleRelayHosts(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 2 {
 		rest += parts[1]
 	}
-	claims, err := s.authorizeRelayHost(relayToken(r), hostID)
+	claims, err := s.authorizeRelayHost(r.Context(), relayToken(r), hostID, false)
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -528,7 +576,7 @@ func (s *Server) handleRelayPresence(w http.ResponseWriter, r *http.Request) {
 		if hostID == "" {
 			continue
 		}
-		if _, err := s.authorizeRelayHost(token, hostID); err != nil {
+		if _, err := s.authorizeRelayHost(r.Context(), token, hostID, false); err != nil {
 			continue
 		}
 		s.relay.mu.Lock()

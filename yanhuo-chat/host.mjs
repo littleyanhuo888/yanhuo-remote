@@ -5,7 +5,7 @@
 //
 // 配置:~/.yanhuo/remote.json
 //   { "relayUrl": "https://relay.example.com", "hostId": "local:pc",
-//     "secret": "<与 relay 的 RELAY_SECRET 相同>", "localPort": 3101 }
+//     "secret": "<与 controld 的 YH_CHAT_RELAY_SECRET 相同>", "localPort": 3101 }
 // 运行:node host.mjs        (--no-spawn 可禁止自动拉起本地服务)
 
 import http from "node:http";
@@ -37,12 +37,15 @@ function loadConfig() {
 	const file = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
 	const relayUrl = (file.relayUrl ?? "").replace(/\/$/, "");
 	const hostId = file.hostId ?? "";
-	const secret = process.env.RELAY_SECRET ?? file.secret ?? "";
+	const secret = process.env.YH_CHAT_RELAY_SECRET ?? process.env.RELAY_SECRET ?? file.secret ?? "";
 	const localPort = Number(file.localPort ?? 3101);
 	if (!relayUrl || !hostId || !secret) {
 		throw new Error(
-			`配置不完整:${CONFIG_PATH}\n需要 relayUrl / hostId / secret(或环境变量 RELAY_SECRET)`,
+			`配置不完整:${CONFIG_PATH}\n需要 relayUrl / hostId / secret(或环境变量 YH_CHAT_RELAY_SECRET)`,
 		);
+	}
+	if (!hostId.startsWith("local:") || hostId.length <= "local:".length || Buffer.byteLength(secret) < 32) {
+		throw new Error("controld 需要 local:<主机名> 格式的 hostId 和至少 32 字节的密钥");
 	}
 	const wsBase = relayUrl.replace(/^http/, "ws");
 	return {
@@ -52,7 +55,6 @@ function loadConfig() {
 		secret,
 		localPort,
 		clientToken: mint(secret, hostId, "client"),
-		hostToken: mint(secret, hostId, "host"),
 	};
 }
 
@@ -78,16 +80,17 @@ function initConfig() {
 		const i = process.argv.indexOf(name);
 		return i >= 0 ? process.argv[i + 1] : undefined;
 	};
-	const relayUrl = (arg("--relay") ?? "http://127.0.0.1:8788").replace(/\/+$/, "");
+	const relayUrl = (arg("--relay") ?? "http://127.0.0.1:4881").replace(/\/+$/, "");
 	const hostId =
 		arg("--host") ??
 		`local:${os.hostname().toLowerCase().replace(/[^a-z0-9-]/g, "")}`;
+	if (!hostId.startsWith("local:") || hostId.length <= "local:".length) throw new Error("--host 需要 local:<主机名> 格式");
 	const secret = crypto.randomBytes(32).toString("base64url");
 	const body = { relayUrl, hostId, secret, localPort: 3101 };
 	fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
 	fs.writeFileSync(CONFIG_PATH, JSON.stringify(body, null, 2));
 	console.log(`已写入 ${CONFIG_PATH}`);
-	console.log(`relay 启动时需要:RELAY_SECRET=${secret}`);
+	console.log(`controld 需要 YH_CHAT_RELAY_HOST_ID=${hostId}，将配置文件中的 secret 设为 YH_CHAT_RELAY_SECRET。`);
 	console.log(`手机访问: ${relayUrl}/hosts/${encodeURIComponent(hostId)}/?token=${mint(secret, hostId, "client")}`);
 }
 
@@ -125,6 +128,7 @@ async function ensureLocalServer() {
 		stdio: "inherit",
 		env: {
 			...process.env,
+			PORT: String(config.localPort),
 			YANHUO_CHAT_TOKEN: config.clientToken,
 			YANHUO_CHAT_SECRET: config.secret,
 			YANHUO_CHAT_HOST_ID: config.hostId,
@@ -238,7 +242,7 @@ function connect() {
 	ensureLocalServer().then(() => {
 		const url =
 			`${config.wsBase}/v2/control?hostId=${encodeURIComponent(config.hostId)}` +
-			`&token=${encodeURIComponent(config.hostToken)}`;
+			`&token=${encodeURIComponent(mint(config.secret, config.hostId, "host"))}`;
 		const ws = new WebSocket(url);
 		ws.binaryType = "arraybuffer";
 		let pingTimer = null;

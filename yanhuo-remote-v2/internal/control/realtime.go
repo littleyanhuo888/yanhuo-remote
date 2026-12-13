@@ -232,7 +232,8 @@ func (s *Server) handleRealtimeUsersPublish(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "method not allowed", 405)
 		return
 	}
-	if _, err := s.verifyControlJWT(realtimeSocketToken(r)); err != nil {
+	claims, err := s.verifyControlJWT(realtimeSocketToken(r))
+	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
@@ -240,19 +241,47 @@ func (s *Server) handleRealtimeUsersPublish(w http.ResponseWriter, r *http.Reque
 		UserIDs []string        `json:"userIds"`
 		Event   json.RawMessage `json:"event"`
 	}
-	if err := readJSON(r, &body); err != nil || len(body.UserIDs) == 0 || len(body.Event) == 0 {
+	if err := readJSON(r, &body); err != nil || len(body.Event) == 0 {
 		http.Error(w, "bad request", 400)
 		return
+	}
+	// An empty userIds list means "my own account", which is the only target a
+	// host may publish to. Explicit foreign ids are rejected below.
+	targets := body.UserIDs
+	if len(targets) == 0 {
+		targets = []string{claims.Subject}
+	}
+	// A host may publish only to its own account. Accepting caller-supplied
+	// user ids would turn this endpoint into a cross-tenant event injector.
+	for _, userID := range targets {
+		if userID != claims.Subject {
+			http.Error(w, "forbidden", 403)
+			return
+		}
 	}
 	var event any
 	if err := json.Unmarshal(body.Event, &event); err != nil {
 		http.Error(w, "bad event", 400)
 		return
 	}
+	var sessionEvent publishedSessionEvent
+	_ = json.Unmarshal(body.Event, &sessionEvent)
+	if sessionEvent.HostID != "" {
+		organizationID, machineID, ok := strings.Cut(sessionEvent.HostID, ":")
+		if !ok || organizationID == "" || machineID == "" {
+			http.Error(w, "bad host id", 400)
+			return
+		}
+		owns, ownErr := s.auth.UserOwnsHost(r.Context(), claims.Subject, organizationID, machineID)
+		if ownErr != nil || !owns {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+	}
 	delivered := 0
 	s.realtime.mu.Lock()
 	clients := make([]*realtimeClient, 0)
-	for _, userID := range body.UserIDs {
+	for _, userID := range targets {
 		for client := range s.realtime.users[userID] {
 			clients = append(clients, client)
 		}
@@ -261,6 +290,9 @@ func (s *Server) handleRealtimeUsersPublish(w http.ResponseWriter, r *http.Reque
 	for _, client := range clients {
 		writeRealtimeJSON(client, event)
 		delivered++
+	}
+	if sessionEvent.EventKind != "" {
+		s.dispatchUserNotification(claims.Subject, sessionEvent)
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "delivered": delivered})
 }

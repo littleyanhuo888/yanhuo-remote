@@ -10,6 +10,7 @@ import (
 
 	"yanhuo-remote-v2/internal/drivers/acp"
 	"yanhuo-remote-v2/internal/store"
+	"yanhuo-remote-v2/internal/subagent"
 )
 
 type promptParams struct {
@@ -32,17 +33,44 @@ func (rt *Runtime) Prompt(ctx context.Context, in promptParams) (map[string]stri
 	if in.Prompt == "" && len(in.Content) == 0 {
 		return nil, errors.New("bad_params: prompt or content is required")
 	}
-	content := in.Content
-	if len(content) == 0 {
-		content = []acp.ContentBlock{acp.TextBlock(in.Prompt)}
-	}
-	if in.Prompt != "" && len(in.Content) != 0 {
-		// The simple mobile contract sends prompt; the richer design contract sends content.
-		content = []acp.ContentBlock{acp.TextBlock(in.Prompt)}
+	// The simple mobile contract sends prompt; the richer design contract sends
+	// content blocks. When both arrive the prompt text must be prepended as a
+	// text block instead of replacing the content array: dropping the caller's
+	// image/resource blocks here is what silently ate pasted screenshots. A
+	// text block identical to the prompt is not duplicated because clients may
+	// echo the same text in both fields.
+	content := mobileMergePromptContent(in.Prompt, in.Content)
+	// text is the plain-text projection of the prompt: the explicit prompt
+	// string when present, otherwise the concatenated text blocks. It never
+	// carries image/resource payloads, so it stays safe for turn summaries and
+	// the subagent engine's text-only input.
+	text := in.Prompt
+	if text == "" {
+		text = mobileJoinTextBlocks(content)
 	}
 	sess, err := rt.store.GetSession(ctx, in.SessionID)
 	if err != nil {
 		return nil, fmt.Errorf("session_not_found")
+	}
+	if strings.HasPrefix(sess.ProfileID, subagent.ProfilePrefix) {
+		if rt.subagents == nil {
+			return nil, errors.New("subagent_unavailable")
+		}
+		// The subagent engine is currently a text-only provider pipeline. Reject
+		// rich blocks at the RPC boundary instead of silently dropping screenshots
+		// or files while still journaling a successful-looking prompt.
+		for _, block := range content {
+			if block.Type != "text" {
+				return nil, errors.New("bad_params: subagent sessions support text prompts only")
+			}
+		}
+		if err := rt.subagents.Prompt(ctx, sess.ID, text); err != nil {
+			if strings.HasPrefix(err.Error(), "turn_already_running") {
+				return nil, errors.New("turn_in_progress")
+			}
+			return nil, err
+		}
+		return map[string]string{"turnId": "", "sessionId": sess.ID}, nil
 	}
 	if sess.Status == store.SessionStatusClosed {
 		return nil, errors.New("session_not_running: session is closed")
@@ -60,7 +88,10 @@ func (rt *Runtime) Prompt(ctx context.Context, in promptParams) (map[string]stri
 	}
 	summary := in.Summary
 	if summary == "" {
-		summary = in.Prompt
+		// The summary is always derived from the plain-text projection, never
+		// from raw content blocks, so base64 image data can never leak into the
+		// turn list row.
+		summary = text
 		runes := []rune(summary)
 		if len(runes) > 100 {
 			summary = string(runes[:100])
@@ -73,17 +104,11 @@ func (rt *Runtime) Prompt(ctx context.Context, in promptParams) (map[string]stri
 	}
 	state := &turnState{id: turn.ID}
 	proc.activeTurn = state
-	text := in.Prompt
-	if text == "" {
-		var parts []string
-		for _, block := range content {
-			if block.Text != "" {
-				parts = append(parts, block.Text)
-			}
-		}
-		text = strings.Join(parts, "\n")
-	}
-	rt.appendEvent(sess.ID, turn.ID, "user_prompt", map[string]any{"kind": "user_prompt", "text": text})
+	// The journal payload keeps the full content blocks next to the safe text
+	// projection so mobile clients can render pasted images/files; binary-heavy
+	// payloads cross InlinePayloadLimit and are spilled to blob storage by
+	// appendEvent, with journal.blob reassembling them client-side.
+	rt.appendEvent(sess.ID, turn.ID, "user_prompt", map[string]any{"kind": "user_prompt", "text": text, "content": content})
 	proc.turnMu.Unlock()
 
 	go rt.promptWorker(proc, state, content)
@@ -173,6 +198,15 @@ func (rt *Runtime) promptWorker(proc *sessionProc, state *turnState, content []a
 }
 
 func (rt *Runtime) CancelTurn(ctx context.Context, sessionID string) (map[string]any, error) {
+	if sess, err := rt.store.GetSession(ctx, sessionID); err == nil && strings.HasPrefix(sess.ProfileID, subagent.ProfilePrefix) {
+		if rt.subagents == nil {
+			return nil, errors.New("subagent_unavailable")
+		}
+		if err := rt.subagents.Cancel(sessionID); err != nil && err.Error() != "turn_not_running" {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, nil
+	}
 	rt.mu.Lock()
 	proc := rt.procs[sessionID]
 	rt.mu.Unlock()
@@ -209,6 +243,12 @@ func (rt *Runtime) RespondApproval(ctx context.Context, sessionID string, reques
 	if optionID == "" {
 		return errors.New("bad_params: optionId is required")
 	}
+	if sess, err := rt.store.GetSession(ctx, sessionID); err == nil && strings.HasPrefix(sess.ProfileID, subagent.ProfilePrefix) {
+		if rt.subagents == nil {
+			return errors.New("subagent_unavailable")
+		}
+		return rt.subagents.RespondApproval(sessionID, requestID, optionID)
+	}
 	rt.mu.Lock()
 	proc := rt.procs[sessionID]
 	rt.mu.Unlock()
@@ -241,6 +281,9 @@ func (rt *Runtime) SetMode(ctx context.Context, sessionID, modeID string) error 
 	if err != nil {
 		return errors.New("session_not_found")
 	}
+	if strings.HasPrefix(sess.ProfileID, subagent.ProfilePrefix) {
+		return errors.New("bad_params: subagent sessions do not support ACP modes")
+	}
 	proc, err := rt.ensureProcess(ctx, sess)
 	if err != nil {
 		return err
@@ -266,6 +309,33 @@ func (rt *Runtime) SetConfig(ctx context.Context, sessionID, optionID string, va
 	sess, err := rt.store.GetSession(ctx, sessionID)
 	if err != nil {
 		return errors.New("session_not_found")
+	}
+	if strings.HasPrefix(sess.ProfileID, subagent.ProfilePrefix) {
+		if optionID != "model" && optionID != "effort" {
+			return errors.New("bad_params: subagent sessions only support model and effort")
+		}
+		model, effort := sess.ActiveModel, sess.ActiveEffort
+		if v, ok := value.(string); ok && optionID == "model" {
+			if rt.subagents != nil {
+				if err := rt.subagents.ValidateModelOverride(v); err != nil {
+					return err
+				}
+			}
+			model = v
+		}
+		if v, ok := value.(string); ok && optionID == "effort" {
+			switch v {
+			case "low", "medium", "high":
+				effort = v
+			default:
+				return errors.New("bad_params: effort must be low, medium or high")
+			}
+		}
+		if err := rt.store.UpdateSessionConfig(ctx, sessionID, model, sess.ActiveMode, effort); err != nil {
+			return err
+		}
+		rt.appendEvent(sessionID, "", "config_option_update", map[string]any{"kind": "config_option_update", "raw": map[string]any{"optionId": optionID, "current": value}})
+		return nil
 	}
 	proc, err := rt.ensureProcess(ctx, sess)
 	if err != nil {
@@ -297,6 +367,10 @@ func (rt *Runtime) SetConfig(ctx context.Context, sessionID, optionID string, va
 }
 
 func (rt *Runtime) Spawn(ctx context.Context, sess *store.Session) (map[string]any, error) {
+	if strings.HasPrefix(sess.ProfileID, subagent.ProfilePrefix) {
+		fresh, _ := rt.store.GetSession(ctx, sess.ID)
+		return map[string]any{"session": fresh, "agent": map[string]any{"name": "subagent", "protocolVersion": 0, "pid": 0}}, nil
+	}
 	proc, err := rt.ensureProcess(ctx, sess)
 	if err != nil {
 		rt.appendEvent(sess.ID, "", "spawn_failed", map[string]any{"kind": "spawn_failed", "raw": map[string]any{"message": err.Error(), "error": err.Error()}})

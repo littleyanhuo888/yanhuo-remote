@@ -234,6 +234,50 @@ func (s *AuthStore) UserHasHost(ctx context.Context, userID, organizationID, mac
 	return count > 0, nil
 }
 
+func (s *AuthStore) UserOwnsHost(ctx context.Context, userID, organizationID, machineID string) (bool, error) {
+	var count int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT count(1) FROM user_hosts WHERE user_id=? AND organization_id=? AND host_id=? AND role='owner'`,
+		userID, organizationID, machineID).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func (s *AuthStore) RenameHost(ctx context.Context, organizationID, machineID, name string) error {
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE hosts SET name=?,updated_at=? WHERE organization_id=? AND machine_id=?`,
+		name, nowMillis(), organizationID, machineID)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func (s *AuthStore) DeleteHost(ctx context.Context, organizationID, machineID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM user_hosts WHERE organization_id=? AND host_id=?`, organizationID, machineID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM hosts WHERE organization_id=? AND machine_id=?`, organizationID, machineID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func requiredString(input map[string]any, key string) (string, error) {
 	value, ok := input[key].(string)
 	if !ok || value == "" {

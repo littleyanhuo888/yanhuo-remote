@@ -1,12 +1,16 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	goruntime "runtime"
 	"strings"
 	"sync"
@@ -14,14 +18,18 @@ import (
 
 	"yanhuo-remote-v2/internal/drivers/acp"
 	"yanhuo-remote-v2/internal/protocol"
+	"yanhuo-remote-v2/internal/providers"
 	"yanhuo-remote-v2/internal/store"
-	"yanhuo-remote-v2/internal/supervisor"
 )
 
 type ServiceOptions struct {
 	BlobDir     string
 	Factory     acp.CommandFactory
 	AgentLister AgentLister
+	Providers   *providers.Manager
+	MCPServers  []any
+	MCPBridge   *MCPBridgeOptions
+	NotifyOps   *NotifyOps
 }
 
 type Service struct {
@@ -31,6 +39,7 @@ type Service struct {
 	credentials *protocol.HostCredentials
 	startedAt   time.Time
 	rt          *Runtime
+	notifyOps   *NotifyOps
 }
 
 func NewService(st *store.Store, name string) *Service {
@@ -44,14 +53,17 @@ func NewServiceWithOptions(st *store.Store, name string, opts ServiceOptions) *S
 	if name == "" {
 		name = "yanhuo-host"
 	}
-	service := &Service{store: st, name: name, startedAt: time.Now()}
-	service.rt = NewRuntime(st, RuntimeOptions{BlobDir: opts.BlobDir, Factory: opts.Factory, AgentLister: opts.AgentLister})
+	service := &Service{store: st, name: name, startedAt: time.Now(), notifyOps: opts.NotifyOps}
+	service.rt = NewRuntime(st, RuntimeOptions{BlobDir: opts.BlobDir, Factory: opts.Factory, AgentLister: opts.AgentLister, Providers: opts.Providers, MCPServers: opts.MCPServers, MCPBridge: opts.MCPBridge})
 	return service
 }
 
 func (s *Service) Shutdown() {
 	if s.rt != nil {
 		s.rt.Shutdown()
+	}
+	if s.notifyOps != nil {
+		s.notifyOps.Close()
 	}
 }
 
@@ -88,14 +100,48 @@ func runtimeError(err error) *protocol.RPCError {
 	}
 	msg := err.Error()
 	code := "agent_error"
-	for _, candidate := range []string{"bad_params", "agent_not_installed", "spawn_failed", "session_not_found", "session_not_running", "turn_in_progress", "approval_not_found", "timeout"} {
-		if strings.HasPrefix(msg, candidate) {
-			code = candidate
-			msg = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(msg, candidate)), ":"))
-			if msg == "" {
-				msg = candidate
+	if errors.Is(err, context.DeadlineExceeded) {
+		code = "timeout"
+		msg = "operation timed out"
+	} else {
+		for _, candidate := range []string{
+			"bad_params",
+			"agent_not_installed",
+			"spawn_failed",
+			"session_not_found",
+			"session_not_running",
+			"turn_in_progress",
+			"approval_not_found",
+			"timeout",
+			"subagent_unavailable",
+			"subagent_role_not_found",
+			"subagent_not_running",
+			"turn_already_running",
+			"workspace_not_repo",
+			"workspace_not_found",
+			"fs_error",
+			"git_error",
+			"git_not_available",
+			"git_spawn_failed",
+			"store_error",
+			"journal_event_not_found",
+			"journal_blob_not_found",
+			"journal_blob_too_large",
+			"journal_blob_unavailable",
+			"journal_blob_unsafe",
+			"notify_unavailable",
+			"notify_save_failed",
+			"notify_error",
+			"agent_error",
+		} {
+			if strings.HasPrefix(msg, candidate) {
+				code = candidate
+				msg = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(msg, candidate)), ":"))
+				if msg == "" {
+					msg = candidate
+				}
+				break
 			}
-			break
 		}
 	}
 	return &protocol.RPCError{Code: code, Message: msg}
@@ -106,8 +152,30 @@ func (s *Service) dedupe(ctx context.Context, commandID, sessionID string, fn fu
 		result, err := fn()
 		return result, runtimeError(err)
 	}
-	s.rt.dedupeMu.Lock()
-	defer s.rt.dedupeMu.Unlock()
+	for {
+		s.rt.dedupeMu.Lock()
+		pending := s.rt.dedupeInFlight[commandID]
+		if pending == nil {
+			if s.rt.dedupeInFlight == nil {
+				s.rt.dedupeInFlight = make(map[string]chan struct{})
+			}
+			s.rt.dedupeInFlight[commandID] = make(chan struct{})
+			s.rt.dedupeMu.Unlock()
+			break
+		}
+		s.rt.dedupeMu.Unlock()
+		select {
+		case <-pending:
+		case <-ctx.Done():
+			return nil, runtimeError(ctx.Err())
+		}
+	}
+	defer func() {
+		s.rt.dedupeMu.Lock()
+		close(s.rt.dedupeInFlight[commandID])
+		delete(s.rt.dedupeInFlight, commandID)
+		s.rt.dedupeMu.Unlock()
+	}()
 	if cached, ok, err := s.store.LookupCommand(ctx, commandID); err == nil && ok {
 		var result any
 		if json.Unmarshal([]byte(cached), &result) == nil {
@@ -119,27 +187,92 @@ func (s *Service) dedupe(ctx context.Context, commandID, sessionID string, fn fu
 		return nil, runtimeError(err)
 	}
 	if encoded, marshalErr := json.Marshal(result); marshalErr == nil {
-		_ = s.store.RememberCommand(ctx, commandID, sessionID, string(encoded))
+		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = s.store.RememberCommand(persistCtx, commandID, sessionID, string(encoded))
 	}
 	return result, nil
 }
 
+// decodeJSONScalarUseNumber decodes exactly one JSON value while preserving
+// numbers as json.Number. Approval request ids are correlation tokens, not
+// floating-point quantities: converting them through float64 can corrupt large
+// integer ids before they ever reach the agent bridge.
+func decodeJSONScalarUseNumber(raw json.RawMessage) (any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return nil, errors.New("multiple JSON values")
+		}
+		return nil, err
+	}
+	switch value.(type) {
+	case string, json.Number:
+		return value, nil
+	default:
+		return nil, errors.New("value must be a JSON string or number")
+	}
+}
+
+func decodeLegacyApprovalRequestID(raw json.RawMessage) (any, error) {
+	value, err := decodeJSONScalarUseNumber(raw)
+	if err != nil {
+		return nil, errors.New("bad_params: requestId must be a JSON string or number")
+	}
+	return value, nil
+}
+
+// decodeOpaqueApprovalID implements the dual approvalId contract. ACP hosts
+// expose approvalId as the canonical JSON encoding of the raw request id, so
+// such values are decoded back to string/json.Number before entering the legacy
+// runtime path. Subagent approval ids are plain opaque strings (for example
+// "subagent-..."); those are deliberately passed through unchanged.
+func decodeOpaqueApprovalID(approvalID string) any {
+	raw := json.RawMessage(approvalID)
+	value, err := decodeJSONScalarUseNumber(raw)
+	if err == nil && mobileCanonicalJSON(raw) == approvalID {
+		return value
+	}
+	return approvalID
+}
+
+func validateApprovalIdentifierPresence(approvalID string, requestID json.RawMessage) error {
+	hasApprovalID := approvalID != ""
+	hasRequestID := len(requestID) > 0
+	if hasApprovalID == hasRequestID {
+		return errors.New("bad_params: exactly one of approvalId or requestId is required")
+	}
+	return nil
+}
+
 func (s *Service) dispatch(ctx context.Context, method string, params json.RawMessage) (any, *protocol.RPCError) {
+	if result, handled, rpcErr := s.dispatchSubagentRPC(ctx, method, params); handled {
+		return result, rpcErr
+	}
 	switch method {
 	case "host.info":
 		info := protocol.HostInfo{
-			Version:   "0.1.0-m0",
+			Version:   "0.2.0",
 			Name:      s.name,
 			StartedAt: s.startedAt,
 			OS:        goruntime.GOOS,
 			Arch:      goruntime.GOARCH,
+		}
+		if home, err := os.UserHomeDir(); err == nil {
+			info.DefaultCwd = home
 		}
 		if creds := s.Credentials(); creds != nil {
 			info.HostID = creds.HostID
 		}
 		return info, nil
 	case "agents.list":
-		return supervisor.ScanAgents(ctx), nil
+		return s.rt.agentLister(ctx), nil
 	case "sessions.list":
 		sessions, err := s.store.ListSessions(ctx, store.ListSessionsFilter{Limit: 200})
 		if err != nil {
@@ -209,6 +342,125 @@ func (s *Service) dispatch(ctx context.Context, method string, params json.RawMe
 			return nil, &protocol.RPCError{Code: "store_error", Message: err.Error()}
 		}
 		return events, nil
+	case string(protocol.RPCMethodSessionsDebug):
+		var in protocol.SessionsDebugParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		result, err := s.rt.DebugSession(ctx, in)
+		return result, runtimeError(err)
+	case string(protocol.RPCMethodSessionsKill):
+		var in protocol.SessionsKillParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		return s.dedupe(ctx, in.CommandID, in.SessionID, func() (any, error) {
+			return s.rt.KillSession(ctx, in)
+		})
+	case string(protocol.RPCMethodSessionsUpdate):
+		var in protocol.SessionsUpdateParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		return s.dedupe(ctx, in.CommandID, in.SessionID, func() (any, error) {
+			return s.rt.UpdateSession(ctx, in)
+		})
+	case string(protocol.RPCMethodSessionsDelete):
+		var in protocol.SessionsDeleteParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		// Delete removes the session row itself. The dedupe record must
+		// therefore use the empty session scope so a weak-network replay can
+		// still return the original successful deletion response.
+		return s.dedupe(ctx, in.CommandID, "", func() (any, error) {
+			return s.rt.DeleteSession(ctx, in)
+		})
+	case string(protocol.RPCMethodApprovalsCancel):
+		var in protocol.ApprovalsCancelParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		if err := validateApprovalIdentifierPresence(in.ApprovalID, in.RequestID); err != nil {
+			return nil, runtimeError(err)
+		}
+		if len(in.RequestID) > 0 {
+			if _, err := decodeLegacyApprovalRequestID(in.RequestID); err != nil {
+				return nil, runtimeError(err)
+			}
+		}
+		return s.dedupe(ctx, in.CommandID, in.SessionID, func() (any, error) {
+			return s.rt.CancelApproval(ctx, in)
+		})
+	case string(protocol.RPCMethodJournalBefore):
+		var in protocol.JournalBeforeParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		result, err := s.rt.JournalBefore(ctx, in)
+		return result, runtimeError(err)
+	case string(protocol.RPCMethodJournalBlob):
+		var in protocol.JournalBlobParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		result, err := s.rt.JournalBlob(ctx, in)
+		return result, runtimeError(err)
+	case string(protocol.RPCMethodWorkspacesList):
+		var in protocol.WorkspacesListParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		result, err := s.rt.ListWorkspaces(ctx, in)
+		return result, runtimeError(err)
+	case string(protocol.RPCMethodFSList):
+		var in protocol.FSListParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		result, err := s.rt.ListDirectory(ctx, in)
+		return result, runtimeError(err)
+	case string(protocol.RPCMethodWorkspaceGitStatus):
+		var in protocol.WorkspaceGitStatusParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		result, err := s.rt.GitStatus(ctx, in)
+		return result, runtimeError(err)
+	case string(protocol.RPCMethodWorkspaceGitDiff):
+		var in protocol.WorkspaceGitDiffParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		result, err := s.rt.GitDiff(ctx, in)
+		return result, runtimeError(err)
+	case string(protocol.RPCMethodStatsUsage):
+		var in protocol.StatsUsageParams
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, &protocol.RPCError{Code: "bad_params", Message: err.Error()}
+		}
+		result, err := s.rt.UsageStats(ctx, in)
+		return result, runtimeError(err)
+	case string(protocol.RPCMethodNotifyConfigGet):
+		if s.notifyOps == nil || s.notifyOps.Notifier() == nil {
+			return nil, &protocol.RPCError{Code: "notify_unavailable", Message: "notification runtime is unavailable"}
+		}
+		result, err := s.notifyOps.GetRPC(ctx, params)
+		return result, runtimeError(err)
+	case string(protocol.RPCMethodNotifyConfigSave):
+		if s.notifyOps == nil || s.notifyOps.Notifier() == nil {
+			return nil, &protocol.RPCError{Code: "notify_unavailable", Message: "notification runtime is unavailable"}
+		}
+		return s.dedupe(ctx, NotifyRPCCommandID(params), "", func() (any, error) {
+			return s.notifyOps.SaveRPC(ctx, params)
+		})
+	case string(protocol.RPCMethodNotifyTest):
+		if s.notifyOps == nil || s.notifyOps.Notifier() == nil {
+			return nil, &protocol.RPCError{Code: "notify_unavailable", Message: "notification runtime is unavailable"}
+		}
+		return s.dedupe(ctx, NotifyRPCCommandID(params), "", func() (any, error) {
+			return s.notifyOps.TestRPC(ctx, params)
+		})
 	case "turns.start":
 		var in store.StartTurnInput
 		if err := json.Unmarshal(params, &in); err != nil {
@@ -245,6 +497,11 @@ func (s *Service) dispatch(ctx context.Context, method string, params json.RawMe
 			return nil, &protocol.RPCError{Code: "bad_params", Message: "agentId is required"}
 		}
 		return s.dedupe(ctx, in.CommandID, "", func() (any, error) {
+			// Validate the agent can actually launch before writing anything,
+			// so a missing CLI/bridge never persists a ghost session row.
+			if _, err := s.rt.findAgent(ctx, in.AgentID); err != nil {
+				return nil, err
+			}
 			cwd, err := validateCwd(in.Cwd)
 			if err != nil {
 				return nil, err
@@ -257,7 +514,14 @@ func (s *Service) dispatch(ctx context.Context, method string, params json.RawMe
 			if err != nil {
 				return nil, err
 			}
-			return s.rt.Spawn(ctx, sess)
+			result, err := s.rt.Spawn(ctx, sess)
+			if err != nil {
+				// The process or handshake failed: roll back the empty session
+				// so sessions.list never shows a zombie active row.
+				_ = s.store.DeleteSession(context.WithoutCancel(ctx), sess.ID)
+				return nil, err
+			}
+			return result, nil
 		})
 	case "sessions.prompt":
 		var in promptParams
@@ -275,20 +539,28 @@ func (s *Service) dispatch(ctx context.Context, method string, params json.RawMe
 		}
 		return s.dedupe(ctx, in.CommandID, in.SessionID, func() (any, error) { return s.rt.CancelTurn(ctx, in.SessionID) })
 	case "approvals.respond":
-		var in struct {
-			CommandID string `json:"commandId"`
-			SessionID string `json:"sessionId"`
-			RequestID any    `json:"requestId"`
-			OptionID  string `json:"optionId"`
-		}
+		var in protocol.ApprovalsRespondParams
 		if err := json.Unmarshal(params, &in); err != nil || in.SessionID == "" {
 			return nil, &protocol.RPCError{Code: "bad_params", Message: "sessionId is required"}
 		}
+		if err := validateApprovalIdentifierPresence(in.ApprovalID, in.RequestID); err != nil {
+			return nil, runtimeError(err)
+		}
+		var requestID any
+		if in.ApprovalID != "" {
+			requestID = decodeOpaqueApprovalID(in.ApprovalID)
+		} else {
+			decoded, err := decodeLegacyApprovalRequestID(in.RequestID)
+			if err != nil {
+				return nil, runtimeError(err)
+			}
+			requestID = decoded
+		}
 		return s.dedupe(ctx, in.CommandID, in.SessionID, func() (any, error) {
-			if err := s.rt.RespondApproval(ctx, in.SessionID, in.RequestID, in.OptionID); err != nil {
+			if err := s.rt.RespondApproval(ctx, in.SessionID, requestID, in.OptionID); err != nil {
 				return nil, err
 			}
-			return map[string]bool{"ok": true}, nil
+			return protocol.ApprovalsRespondResult{OK: true}, nil
 		})
 	case "sessions.mode":
 		var in struct {
@@ -360,6 +632,7 @@ func (s *Service) LocalHandler(localToken string) http.Handler {
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "service": "yanhuo-hostd"})
 	})
+	mux.HandleFunc("POST /api/mcp/rpc", s.handleSubagentMCP)
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !trustedLocalOrigin(r) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin browser access is not allowed"})
@@ -377,19 +650,76 @@ func (s *Service) LocalHandler(localToken string) http.Handler {
 			method = "agents.list"
 		case "/api/sessions":
 			method = "sessions.list"
+		case "/api/providers":
+			method = "providers.list"
+		case "/api/subagents/roles":
+			method = "subagents.roles.list"
+		case "/api/subagents/run":
+			method = "subagents.run"
+		case "/api/subagents/read":
+			method = "subagents.read"
+		case "/api/subagents/list":
+			method = "subagents.list"
+		case "/api/rpc":
+			if r.Method != http.MethodPost {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+				return
+			}
+			var rpcIn struct {
+				Method string          `json:"method"`
+				Params json.RawMessage `json:"params"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&rpcIn); err != nil || rpcIn.Method == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "method is required"})
+				return
+			}
+			resp := s.HandleRPC(r.Context(), protocol.RPCRequest{ID: "local", Kind: protocol.StreamKindRPC, Method: rpcIn.Method, Params: rpcIn.Params})
+			if resp.Error != nil {
+				writeJSON(w, httpStatusForRPCError(resp.Error), resp.Error)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(resp.Result)
+			return
 		default:
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return
 		}
-		resp := s.HandleRPC(r.Context(), protocol.RPCRequest{ID: "local", Kind: protocol.StreamKindRPC, Method: method})
+		var params json.RawMessage
+		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodDelete {
+			params = json.RawMessage(`{}`)
+			_ = json.NewDecoder(r.Body).Decode(&params)
+		}
+		resp := s.HandleRPC(r.Context(), protocol.RPCRequest{ID: "local", Kind: protocol.StreamKindRPC, Method: method, Params: params})
 		if resp.Error != nil {
-			writeJSON(w, http.StatusInternalServerError, resp.Error)
+			writeJSON(w, httpStatusForRPCError(resp.Error), resp.Error)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(resp.Result)
 	}))
 	return mux
+}
+
+// httpStatusForRPCError maps protocol error codes onto honest HTTP statuses
+// for the local loopback API, so clients can tell a bad request from a
+// missing session or a conflicting in-flight turn.
+func httpStatusForRPCError(err *protocol.RPCError) int {
+	if err == nil {
+		return http.StatusOK
+	}
+	switch err.Code {
+	case "bad_params", "bad_request", "marshal_error":
+		return http.StatusBadRequest
+	case "method_not_found", "session_not_found", "approval_not_found", "subagent_role_not_found":
+		return http.StatusNotFound
+	case "turn_in_progress", "turn_already_running":
+		return http.StatusConflict
+	case "subagent_unavailable", "session_not_running", "subagent_not_running":
+		return http.StatusConflict
+	default:
+		return http.StatusInternalServerError
+	}
 }
 
 func constantTimeTokenEqual(a, b string) bool {

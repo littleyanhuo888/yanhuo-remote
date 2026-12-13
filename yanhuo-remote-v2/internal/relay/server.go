@@ -77,6 +77,7 @@ func (s *Server) BootstrapToken() string { return s.bootstrapToken }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	s.RegisterOAuthRoutes(mux)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "service": "yanhuo-relayd", "proto": 3})
 	})
@@ -271,7 +272,21 @@ func (s *Server) handleHosts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHostSubroutes(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasSuffix(r.URL.Path, "/rpc") {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) >= 2 && parts[0] == "api" && parts[1] == "hosts" {
+		// Exact host management (/api/hosts/{id}) and the events stream must be
+		// dispatched before the legacy /rpc suffix logic; both handlers perform
+		// their own method and owner/OAuth authorization checks.
+		if len(parts) == 3 {
+			s.handleMobileHostManage(w, r)
+			return
+		}
+		if len(parts) == 4 && parts[3] == "events" {
+			s.handleMobileHostEvents(w, r)
+			return
+		}
+	}
+	if len(parts) != 4 || parts[0] != "api" || parts[1] != "hosts" || parts[3] != "rpc" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
@@ -281,11 +296,6 @@ func (s *Server) handleHostSubroutes(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.ownerAuthorized(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid owner token"})
-		return
-	}
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	if len(parts) != 4 || parts[0] != "api" || parts[1] != "hosts" || parts[3] != "rpc" {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
 	hostID := parts[2]
@@ -300,7 +310,9 @@ func (s *Server) handleHostSubroutes(w http.ResponseWriter, r *http.Request) {
 	if req.Kind == "" {
 		req.Kind = protocol.StreamKindRPC
 	}
-	resp, err := s.roundTrip(hostID, req, 30*time.Second)
+	// The relay-side budget mirrors the hostd execution budget (plus network
+	// margin) so a foreground subagents.run is not cut at the old blanket 30 s.
+	resp, err := s.roundTrip(hostID, req, protocol.RPCTimeoutForMethod(req.Method)+15*time.Second)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
@@ -385,7 +397,13 @@ func (s *Server) findHostByToken(token string) (registeredHost, bool) {
 
 func (s *Server) ownerAuthorized(r *http.Request) bool {
 	token := bearerToken(r)
-	return token != "" && constantTimeEqual(hashToken(token), s.state.OwnerTokenHash)
+	if token != "" && constantTimeEqual(hashToken(token), s.state.OwnerTokenHash) {
+		return true
+	}
+	// Community OAuth sessions are an additional owner credential for browser
+	// clients. They never replace or relax the separate host/device tunnel token
+	// authentication path.
+	return s.IsOAuthAuthorized(r)
 }
 
 func (s *Server) hostSummaries() []protocol.HostSummary {
@@ -416,10 +434,13 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	path := filepath.Join(s.webDir, strings.TrimPrefix(cleaned, string(filepath.Separator)))
 	if st, err := os.Stat(path); err == nil && !st.IsDir() {
+		staticCacheApplyHeaders(w, path)
 		http.ServeFile(w, r, path)
 		return
 	}
-	http.ServeFile(w, r, filepath.Join(s.webDir, "index.html"))
+	indexPath := filepath.Join(s.webDir, "index.html")
+	staticCacheApplyHeaders(w, indexPath)
+	http.ServeFile(w, r, indexPath)
 }
 
 func (s *Server) saveStateLocked() error {

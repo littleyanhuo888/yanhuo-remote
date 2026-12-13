@@ -16,6 +16,10 @@ const (
 
 var ErrSessionNotFound = errors.New("store: session not found")
 
+// sessionSelectColumns is the single column order consumed by scanSession.
+// Keep every sessions query in this package aligned with it when columns are added.
+const sessionSelectColumns = `id, workspace_id, profile_id, native_session_id, title, status, active_model, active_mode, active_effort, last_seq, created_at, updated_at, closed_at, parent_session_id, subagent_role_id, pinned, archived_at`
+
 type Session struct {
 	ID              string `json:"id"`
 	WorkspaceID     string `json:"workspaceId"`
@@ -31,6 +35,10 @@ type Session struct {
 	CreatedAt       int64  `json:"createdAt"`
 	UpdatedAt       int64  `json:"updatedAt"`
 	ClosedAt        int64  `json:"closedAt,omitempty"` // 0 means still open
+	ParentSessionID string `json:"parentSessionId,omitempty"`
+	SubagentRoleID  string `json:"subagentRoleId,omitempty"`
+	Pinned          bool   `json:"pinned"`
+	ArchivedAt      int64  `json:"archivedAt,omitempty"` // 0 means not archived
 }
 
 type CreateSessionInput struct {
@@ -43,6 +51,8 @@ type CreateSessionInput struct {
 	ActiveModel     string
 	ActiveMode      string
 	ActiveEffort    string
+	ParentSessionID string
+	SubagentRoleID  string
 }
 
 func (s *Store) CreateSession(ctx context.Context, in CreateSessionInput) (*Session, error) {
@@ -58,10 +68,10 @@ func (s *Store) CreateSession(ctx context.Context, in CreateSessionInput) (*Sess
 	}
 	now := time.Now().UnixMilli()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO sessions(id, workspace_id, profile_id, native_session_id, title, status, active_model, active_mode, active_effort, last_seq, created_at, updated_at)
-		 VALUES(?,?,?,?,?,?,?,?,?,0,?,?)`,
+		`INSERT INTO sessions(id, workspace_id, profile_id, native_session_id, title, status, active_model, active_mode, active_effort, last_seq, created_at, updated_at, parent_session_id, subagent_role_id, pinned, archived_at)
+		 VALUES(?,?,?,?,?,?,?,?,?,0,?,?,?,?,0,NULL)`,
 		id, in.WorkspaceID, in.ProfileID, nullString(in.NativeSessionID), nullString(in.Title),
-		SessionStatusActive, nullString(in.ActiveModel), nullString(in.ActiveMode), nullString(in.ActiveEffort), now, now)
+		SessionStatusActive, nullString(in.ActiveModel), nullString(in.ActiveMode), nullString(in.ActiveEffort), now, now, nullString(in.ParentSessionID), nullString(in.SubagentRoleID))
 	if err != nil {
 		return nil, fmt.Errorf("store: create session: %w", err)
 	}
@@ -70,8 +80,7 @@ func (s *Store) CreateSession(ctx context.Context, in CreateSessionInput) (*Sess
 
 func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, workspace_id, profile_id, native_session_id, title, status, active_model, active_mode, active_effort, last_seq, created_at, updated_at, closed_at
-		 FROM sessions WHERE id = ?`, id)
+		`SELECT `+sessionSelectColumns+` FROM sessions WHERE id = ?`, id)
 	sess, err := scanSession(row)
 	if err == sql.ErrNoRows {
 		return nil, ErrSessionNotFound
@@ -84,14 +93,15 @@ func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 }
 
 type ListSessionsFilter struct {
-	WorkspaceID string // empty matches all workspaces
-	Status      string // empty matches all statuses
-	Limit       int    // <= 0 means no limit
+	WorkspaceID     string // empty matches all workspaces
+	Status          string // empty matches all statuses
+	ParentSessionID string // exact parent match; empty means no parent constraint
+	TopLevelOnly    bool   // true excludes all child/subagent sessions
+	Limit           int    // <= 0 means no limit
 }
 
 func (s *Store) ListSessions(ctx context.Context, filter ListSessionsFilter) ([]*Session, error) {
-	query := `SELECT id, workspace_id, profile_id, native_session_id, title, status, active_model, active_mode, active_effort, last_seq, created_at, updated_at, closed_at
-		FROM sessions`
+	query := `SELECT ` + sessionSelectColumns + ` FROM sessions`
 	var args []any
 	where := ""
 	if filter.WorkspaceID != "" {
@@ -106,6 +116,23 @@ func (s *Store) ListSessions(ctx context.Context, filter ListSessionsFilter) ([]
 		}
 		where += " status = ?"
 		args = append(args, filter.Status)
+	}
+	if filter.ParentSessionID != "" {
+		if where == "" {
+			where += " WHERE"
+		} else {
+			where += " AND"
+		}
+		where += " parent_session_id = ?"
+		args = append(args, filter.ParentSessionID)
+	}
+	if filter.TopLevelOnly {
+		if where == "" {
+			where += " WHERE"
+		} else {
+			where += " AND"
+		}
+		where += " parent_session_id IS NULL"
 	}
 	query += where + " ORDER BY updated_at DESC, id ASC"
 	limit := filter.Limit
@@ -234,10 +261,11 @@ type sessionScanner interface {
 
 func scanSession(row sessionScanner) (*Session, error) {
 	var sess Session
-	var native, title, model, mode, effort sql.NullString
-	var closedAt sql.NullInt64
+	var native, title, model, mode, effort, parentID, roleID sql.NullString
+	var closedAt, archivedAt sql.NullInt64
+	var pinned int
 	err := row.Scan(&sess.ID, &sess.WorkspaceID, &sess.ProfileID, &native, &title, &sess.Status,
-		&model, &mode, &effort, &sess.LastSeq, &sess.CreatedAt, &sess.UpdatedAt, &closedAt)
+		&model, &mode, &effort, &sess.LastSeq, &sess.CreatedAt, &sess.UpdatedAt, &closedAt, &parentID, &roleID, &pinned, &archivedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -246,8 +274,14 @@ func scanSession(row sessionScanner) (*Session, error) {
 	sess.ActiveModel = model.String
 	sess.ActiveMode = mode.String
 	sess.ActiveEffort = effort.String
+	sess.ParentSessionID = parentID.String
+	sess.SubagentRoleID = roleID.String
+	sess.Pinned = pinned != 0
 	if closedAt.Valid {
 		sess.ClosedAt = closedAt.Int64
+	}
+	if archivedAt.Valid {
+		sess.ArchivedAt = archivedAt.Int64
 	}
 	return &sess, nil
 }
@@ -257,4 +291,34 @@ func nullString(v string) sql.NullString {
 		return sql.NullString{}
 	}
 	return sql.NullString{String: v, Valid: true}
+}
+
+// DeleteSession removes a session together with its journal events, turns and
+// dedupe rows. It is used to roll back sessions whose process never started,
+// so a failed spawn never leaves a ghost active row behind.
+func (s *Store) DeleteSession(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, stmt := range []string{
+		`DELETE FROM journal_events WHERE session_id = ?`,
+		`DELETE FROM turns WHERE session_id = ?`,
+		`DELETE FROM command_dedupe WHERE session_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt, id); err != nil {
+			return err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrSessionNotFound
+	}
+	return tx.Commit()
 }

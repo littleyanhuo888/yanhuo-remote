@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -13,6 +14,41 @@ import (
 
 type Store struct {
 	db *sql.DB
+
+	eventHookMu sync.RWMutex
+	eventHook   func(JournalEvent)
+}
+
+// SetEventHook installs the single post-commit journal event hook used by
+// hostd's fan-out composition root. Passing nil clears the hook. The hook is
+// invoked only after AppendJournalEvent's transaction has committed; it is
+// process-local infrastructure and does not change any query or migration
+// semantics. Implementations must be non-blocking and must not treat the hook
+// as the durable source of truth — SQLite remains that source.
+func (s *Store) SetEventHook(hook func(JournalEvent)) {
+	s.eventHookMu.Lock()
+	s.eventHook = hook
+	s.eventHookMu.Unlock()
+}
+
+func (s *Store) journalEventHook() func(JournalEvent) {
+	if s == nil {
+		return nil
+	}
+	s.eventHookMu.RLock()
+	defer s.eventHookMu.RUnlock()
+	return s.eventHook
+}
+
+func (s *Store) emitJournalEventHook(ev JournalEvent) {
+	hook := s.journalEventHook()
+	if hook == nil {
+		return
+	}
+	// A notification/fan-out hook is observability infrastructure and must not
+	// be able to crash the database writer after a successful commit.
+	defer func() { _ = recover() }()
+	hook(ev)
 }
 
 func Open(ctx context.Context, path string) (*Store, error) {
@@ -84,7 +120,9 @@ func (s *Store) migrate(ctx context.Context) error {
 			last_seq INTEGER NOT NULL DEFAULT 0,
 			created_at INTEGER NOT NULL,
 			updated_at INTEGER NOT NULL,
-			closed_at INTEGER
+			closed_at INTEGER,
+			pinned INTEGER NOT NULL DEFAULT 0,
+			archived_at INTEGER
 		)`,
 		`CREATE TABLE IF NOT EXISTS turns (
 			id TEXT PRIMARY KEY,
@@ -125,6 +163,25 @@ func (s *Store) migrate(ctx context.Context) error {
 			created_at INTEGER NOT NULL,
 			updated_at INTEGER NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS subagent_roles (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			description TEXT NOT NULL,
+			system_prompt TEXT NOT NULL,
+			default_model TEXT,
+			default_effort TEXT,
+			tool_policy TEXT NOT NULL,
+			allowed_tools_json TEXT,
+			max_steps INTEGER NOT NULL DEFAULT 20,
+			builtin INTEGER NOT NULL DEFAULT 0,
+			enabled INTEGER NOT NULL DEFAULT 1,
+			updated_at INTEGER NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS app_meta (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`,
 		`CREATE INDEX IF NOT EXISTS idx_journal_events_session ON journal_events(session_id, seq)`,
 		`CREATE INDEX IF NOT EXISTS idx_command_dedupe_created ON command_dedupe(created_at)`,
 	}
@@ -133,7 +190,52 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	if err := s.ensureSessionColumn(ctx, "parent_session_id", "parent_session_id TEXT"); err != nil {
+		return err
+	}
+	if err := s.ensureSessionColumn(ctx, "subagent_role_id", "subagent_role_id TEXT"); err != nil {
+		return err
+	}
+	if err := s.ensureSessionColumn(ctx, "pinned", "pinned INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := s.ensureSessionColumn(ctx, "archived_at", "archived_at INTEGER"); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id)`); err != nil {
+		return err
+	}
+	return s.seedBuiltinSubagentRoles(ctx)
+}
+
+func (s *Store) ensureSessionColumn(ctx context.Context, name, definition string) error {
+	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(sessions)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var cid int
+		var colName, colType string
+		var notNull int
+		var defaultValue any
+		var pk int
+		if err := rows.Scan(&cid, &colName, &colType, &notNull, &defaultValue, &pk); err != nil {
+			return err
+		}
+		if colName == name {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	_, err = s.db.ExecContext(ctx, `ALTER TABLE sessions ADD COLUMN `+definition)
+	return err
 }
 
 func (s *Store) RememberCommand(ctx context.Context, commandID, sessionID, responseJSON string) error {

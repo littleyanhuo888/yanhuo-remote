@@ -23,7 +23,26 @@ interface HostConn {
 }
 
 const hostConns = new Map<string, HostConn>();
-const wss = new WebSocketServer({ noServer: true });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+
+function isHostMessage(value: unknown): value is HostToRelayMessage {
+	if (!value || typeof value !== "object" || !("type" in value)) return false;
+	switch (value.type) {
+		case "ping":
+			return true;
+		case "host.status":
+			return "status" in value && (value.status === "busy" || value.status === "idle") &&
+				(!("detail" in value) || typeof value.detail === "string");
+		case "hello":
+			return "name" in value && typeof value.name === "string" && "version" in value &&
+				typeof value.version === "string" && "agents" in value && Array.isArray(value.agents) &&
+				value.agents.every((agent: unknown) => Boolean(agent && typeof agent === "object" &&
+					"id" in agent && typeof agent.id === "string" && "name" in agent && typeof agent.name === "string" &&
+					(!("description" in agent) || typeof agent.description === "string")));
+		default:
+			return false;
+	}
+}
 
 function send(ws: WebSocket, message: RelayToHostMessage): void {
 	if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
@@ -45,27 +64,34 @@ function registerHost(ws: WebSocket, host: HostRow): void {
 	hostConns.set(host.id, conn);
 
 	ws.on("message", (data) => {
-		conn.lastSeen = Date.now();
-		let message: HostToRelayMessage;
+		if (hostConns.get(host.id) !== conn) return;
+		let message: unknown;
 		try {
-			message = JSON.parse(String(data)) as HostToRelayMessage;
+			message = JSON.parse(String(data));
 		} catch {
+			ws.close(RELAY_CLOSE.badRequest, "Invalid host message");
 			return;
 		}
-		if (message.type === "hello") {
-			conn.name = message.name || conn.name;
-			q.updateHostMeta.run(
-				message.name || conn.name,
-				JSON.stringify(message.agents ?? []),
-				host.id,
-			);
-			send(ws, { type: "welcome", hostId: host.id });
-		} else if (message.type === "ping") {
-			q.touchHost.run(conn.lastSeen, conn.status, host.id);
-			send(ws, { type: "pong" });
-		} else if (message.type === "host.status") {
-			conn.status = message.status === "busy" ? "busy" : "idle";
-			q.touchHost.run(conn.lastSeen, conn.status, host.id);
+		if (!isHostMessage(message)) {
+			ws.close(RELAY_CLOSE.badRequest, "Invalid host message");
+			return;
+		}
+		conn.lastSeen = Date.now();
+		try {
+			if (message.type === "hello") {
+				conn.name = message.name || conn.name;
+				q.updateHostMeta.run(conn.name, JSON.stringify(message.agents), host.id);
+				send(ws, { type: "welcome", hostId: host.id });
+			} else if (message.type === "ping") {
+				q.touchHost.run(conn.lastSeen, conn.status, host.id);
+				send(ws, { type: "pong" });
+			} else {
+				conn.status = message.status;
+				q.touchHost.run(conn.lastSeen, conn.status, host.id);
+			}
+		} catch (error) {
+			console.error("[relay] could not update host state", error);
+			ws.close(1011, "Could not update host state");
 		}
 	});
 

@@ -14,7 +14,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/coder/websocket"
+
+	"yanhuo-remote-v2/internal/islo"
+	"yanhuo-remote-v2/internal/notify"
 	"yanhuo-remote-v2/internal/protocol"
+	"yanhuo-remote-v2/internal/providers"
 	hostruntime "yanhuo-remote-v2/internal/runtime"
 	"yanhuo-remote-v2/internal/store"
 	"yanhuo-remote-v2/internal/tunnel"
@@ -29,6 +34,14 @@ type hostConfig struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "islo-acp" {
+		runIsloACP(os.Args[2:])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "mcp-subagent" {
+		runMCPSubagent(os.Args[2:])
+		return
+	}
 	configDir := flag.String("config-dir", defaultConfigDir(), "host config directory")
 	localAddr := flag.String("local", "127.0.0.1:4880", "local loopback listen address")
 	relayURL := flag.String("relay", "", "relay base URL used with --pair")
@@ -36,6 +49,12 @@ func main() {
 	name := flag.String("name", "", "host display name")
 	flag.Parse()
 
+	// The config directory must be absolute from here on: hostd launches
+	// child processes (the Islo bridge, MCP servers) with a session's cwd,
+	// where a relative --config-dir would point somewhere else entirely.
+	if abs, err := filepath.Abs(*configDir); err == nil {
+		*configDir = abs
+	}
 	if err := os.MkdirAll(*configDir, 0o700); err != nil {
 		log.Fatalf("create config dir: %v", err)
 	}
@@ -92,10 +111,47 @@ func main() {
 		log.Printf("marked %d interrupted turns after host restart", interrupted)
 	}
 
-	service := hostruntime.NewServiceWithOptions(st, cfg.Name, hostruntime.ServiceOptions{BlobDir: filepath.Join(*configDir, "blobs")})
+	providerManager, err := providers.NewManager(*configDir)
+	if err != nil {
+		log.Fatalf("load providers: %v", err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		log.Fatalf("resolve executable: %v", err)
+	}
+	mcpBridge := &hostruntime.MCPBridgeOptions{
+		Command:  executable,
+		LocalURL: "http://" + *localAddr,
+	}
+	// Islo's ACP adapter is this executable (`hostd islo-acp`), launched with
+	// the resolved CLI and the state directory, so agents.list reports
+	// exactly what sessions.spawn starts.
+	agentLister := islo.AgentLister(executable, *configDir)
+	eventHub := hostruntime.NewEventHub(hostruntime.EventHubOptions{})
+	notifier, err := notify.NewNotifier(*configDir, notify.WithDeepLinkBaseFallback(cfg.RelayURL))
+	if err != nil {
+		// A malformed notify.json must never prevent hostd startup or access to
+		// sessions. The fixed log message carries no provider configuration or
+		// secret material; delivery remains disabled until the user saves a
+		// valid configuration through the redacting RPC path.
+		log.Printf("notification config unavailable; notifications disabled until repaired: %v", err)
+		notifier = notify.NewDisabledNotifier(*configDir, notify.WithDeepLinkBaseFallback(cfg.RelayURL))
+	}
+	notifyOps := hostruntime.NewNotifyOps(notifier)
+	service := hostruntime.NewServiceWithOptions(st, cfg.Name, hostruntime.ServiceOptions{BlobDir: filepath.Join(*configDir, "blobs"), Providers: providerManager, MCPBridge: mcpBridge, AgentLister: agentLister, NotifyOps: notifyOps})
 	if cfg.HostID != "" {
 		service.SetCredentials(&protocol.HostCredentials{HostID: cfg.HostID, DeviceToken: cfg.DeviceToken, RelayURL: cfg.RelayURL})
 	}
+	st.SetEventHook(func(ev store.JournalEvent) {
+		// The store invokes this hook only after the journal transaction has
+		// committed. Publication is best-effort; SQLite remains authoritative.
+		_ = eventHub.Publish(ev)
+		hostID := ""
+		if creds := service.Credentials(); creds != nil {
+			hostID = creds.HostID
+		}
+		notifyOps.OnJournalEvent(hostID, ev.SessionID, ev.TurnID, ev.EventType, ev.PayloadJSON)
+	})
 
 	localServer := &http.Server{Addr: *localAddr, Handler: service.LocalHandler(cfg.LocalToken)}
 	go func() {
@@ -107,12 +163,22 @@ func main() {
 
 	if cfg.RelayURL != "" && cfg.DeviceToken != "" {
 		client := &tunnel.Client{
-			RelayURL:    cfg.RelayURL,
-			DeviceToken: cfg.DeviceToken,
-			Handler:     service.HandleRPC,
+			RelayURL:      cfg.RelayURL,
+			DeviceToken:   cfg.DeviceToken,
+			Handler:       service.HandleRPC,
+			EventsJournal: st,
+			EventsHub:     eventHub,
 		}
 		go func() {
 			if err := client.Run(ctx); err != nil && ctx.Err() == nil {
+				if websocket.CloseStatus(err) == protocol.CloseReplaced {
+					// 4409: a newer hostd owns this device token now. Keeping a
+					// zombie duplicate alive serves nobody — shut this process
+					// down gracefully so supervisors can surface the conflict.
+					log.Printf("hostd superseded by a newer connection (close 4409); shutting down")
+					stop()
+					return
+				}
 				log.Printf("tunnel exited: %v", err)
 			}
 		}()
@@ -122,6 +188,7 @@ func main() {
 
 	<-ctx.Done()
 	service.Shutdown()
+	_ = eventHub.Close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = localServer.Shutdown(shutdownCtx)

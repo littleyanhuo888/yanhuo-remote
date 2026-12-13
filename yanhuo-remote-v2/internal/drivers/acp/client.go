@@ -221,7 +221,14 @@ func (c *Client) Initialize(ctx context.Context) (*InitializeResult, error) {
 // `{cwd, mcpServers: []}` at every reference call site.
 // Reference: acpAdapter.ts:573-577, 1187-1191.
 func (c *Client) NewSession(ctx context.Context, cwd string) (*SessionNewResult, error) {
-	params := SessionNewParams{Cwd: cwd, MCPServers: []any{}}
+	return c.NewSessionWithMCP(ctx, cwd, nil)
+}
+
+func (c *Client) NewSessionWithMCP(ctx context.Context, cwd string, mcpServers []any) (*SessionNewResult, error) {
+	if mcpServers == nil {
+		mcpServers = []any{}
+	}
+	params := SessionNewParams{Cwd: cwd, MCPServers: mcpServers}
 	ctx, cancel := context.WithTimeout(ctx, c.startupTimeout())
 	defer cancel()
 	raw, err := c.rpc.request(ctx, MethodSessionNew, params)
@@ -243,7 +250,14 @@ func (c *Client) NewSession(ctx context.Context, cwd string) (*SessionNewResult,
 // fall back to NewSession — SessionMissing classifies it.
 // Reference: acpAdapter.ts:1142-1176.
 func (c *Client) LoadSession(ctx context.Context, sessionID, cwd string) (*SessionNewResult, error) {
-	params := SessionLoadParams{SessionID: sessionID, Cwd: cwd, MCPServers: []any{}}
+	return c.LoadSessionWithMCP(ctx, sessionID, cwd, nil)
+}
+
+func (c *Client) LoadSessionWithMCP(ctx context.Context, sessionID, cwd string, mcpServers []any) (*SessionNewResult, error) {
+	if mcpServers == nil {
+		mcpServers = []any{}
+	}
+	params := SessionLoadParams{SessionID: sessionID, Cwd: cwd, MCPServers: mcpServers}
 	ctx, cancel := context.WithTimeout(ctx, c.startupTimeout())
 	defer cancel()
 	raw, err := c.rpc.request(ctx, MethodSessionLoad, params)

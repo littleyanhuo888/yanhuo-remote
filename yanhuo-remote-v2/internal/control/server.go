@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -22,15 +21,25 @@ import (
 const ControlPlaneVersion = "0.1.0"
 
 type Server struct {
-	auth     *AuthStore
-	key      *rsa.PrivateKey
-	keyID    string
-	issuer   string
-	mux      *http.ServeMux
-	relay    *relayState
-	realtime *realtimeState
-	relayURL string
-	botTurns *botTurnRunner
+	auth            *AuthStore
+	key             *rsa.PrivateKey
+	keyID           string
+	issuer          string
+	mux             *http.ServeMux
+	relay           *relayState
+	realtime        *realtimeState
+	relayURL        string
+	chatRelayHostID string
+	chatRelaySecret []byte
+	botTurns        *botTurnRunner
+	community       communityLogin
+
+	mode         Mode
+	webDir       string
+	downloadsDir string
+	releaseFile  string
+	release      *mobileReleaseState
+	notify       *userNotifyStore
 
 	githubMu             sync.Mutex
 	githubSyncMu         sync.Mutex
@@ -48,7 +57,9 @@ func NewServerWithRelayURL(auth *AuthStore, key *rsa.PrivateKey, kid, issuer, re
 	if relayURL == "" {
 		relayURL = issuer
 	}
-	s := &Server{auth: auth, key: key, keyID: kid, issuer: issuer, mux: http.NewServeMux(), relay: newRelayState(), realtime: newRealtimeState(), relayURL: relayURL, botTurns: newBotTurnRunner()}
+	s := &Server{auth: auth, key: key, keyID: kid, issuer: issuer, mux: http.NewServeMux(), relay: newRelayState(), realtime: newRealtimeState(), relayURL: relayURL, botTurns: newBotTurnRunner(), mode: ModeLocal}
+	s.notify = newUserNotifyStore(auth)
+	s.release = newMobileReleaseState()
 	s.routes()
 	return s
 }
@@ -57,9 +68,23 @@ func LoadKey(path string) (*rsa.PrivateKey, string, error) { return loadOrCreate
 
 func (s *Server) Handler() http.Handler { return s.cors(s.mux) }
 
+// The standalone chat relay is opt-in and cannot claim an IDE device namespace.
+func (s *Server) ConfigureChatRelay(hostID, secret string) error {
+	if hostID == "" && secret == "" {
+		return nil
+	}
+	organization, machine, ok := strings.Cut(hostID, ":")
+	if !ok || organization != "local" || machine == "" || len(secret) < 32 {
+		return fmt.Errorf("chat relay requires a local:<host> ID and a secret of at least 32 bytes")
+	}
+	s.chatRelayHostID = hostID
+	s.chatRelaySecret = []byte(secret)
+	return nil
+}
+
 func (s *Server) routes() {
 	s.mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"ok": true, "service": "yanhuo-control", "version": ControlPlaneVersion})
+		writeJSON(w, 200, map[string]any{"ok": true, "service": "yanhuo-control", "version": ControlPlaneVersion, "mode": string(s.mode)})
 	})
 	s.mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "database": "ok", "latencyMs": 1})
@@ -71,6 +96,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/auth/sign-up/email", s.handleSignUpEmail)
 	s.mux.HandleFunc("/api/auth/sign-out", s.handleSignOut)
 	s.mux.HandleFunc("/api/auth/desktop/connect", s.handleDesktopConnect)
+	s.mux.HandleFunc("GET "+communityCallbackPath, s.finishCommunityLogin)
+	s.mux.HandleFunc("GET "+communityMobileCallbackPath, s.finishCommunityLogin)
+	s.mux.HandleFunc("GET "+communityMobileStartPath, s.startMobileCommunityLogin)
+	s.mux.HandleFunc("POST /api/auth/desktop/yanhuo/exchange", s.exchangeCommunityTicket)
+	s.mux.HandleFunc("POST /api/auth/mobile/yanhuo/exchange", s.exchangeMobileCommunityTicket)
 	s.mux.HandleFunc("/api/auth/organization/list", s.handleAuthOrganizationList)
 	s.mux.HandleFunc("/api/auth/organization/get-full-organization", s.handleGetFullOrganization)
 	s.mux.HandleFunc("/api/auth/organization/get-active-member", s.handleGetActiveMember)
@@ -86,57 +116,23 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/v2/users/publish", s.handleRealtimeUsersPublish)
 	s.mux.HandleFunc("/presence", s.handleRelayPresence)
 	s.mux.HandleFunc("/hosts/", s.handleRelayHosts)
+	s.mux.HandleFunc("/api/mobile/hosts", s.handleMobileHosts)
+	s.mux.HandleFunc("/api/mobile/hosts/", s.handleMobileHosts)
+	s.mux.HandleFunc("/api/mobile/release", s.handleMobileRelease)
+	s.mux.HandleFunc("/api/mobile/notify/config", s.handleUserNotifyConfig)
+	s.mux.HandleFunc("/download/", s.handleDownload)
 }
 
-func trustedControlOrigin(origin string) bool {
-	u, err := url.Parse(origin)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return false
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme == "app" {
+func (s *Server) authAllowed(r *http.Request) bool {
+	if s.mode != ModeCloud {
 		return true
 	}
-	if scheme == "http" || scheme == "https" {
-		host := strings.ToLower(u.Hostname())
-		if host == "localhost" {
-			return true
-		}
-		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-			return true
-		}
-	}
-	trimmed := strings.TrimRight(origin, "/")
-	for _, trusted := range strings.Split(os.Getenv("YH_CONTROLD_TRUSTED_ORIGINS"), ",") {
-		if trusted = strings.TrimSpace(trusted); trusted != "" && strings.TrimRight(trusted, "/") == trimmed {
+	for _, prefix := range []string{"/api/auth/", "/api/health", "/healthz", "/auth/yanhuo/"} {
+		if strings.HasPrefix(r.URL.Path, prefix) {
 			return true
 		}
 	}
 	return false
-}
-
-func (s *Server) cors(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		origin := r.Header.Get("Origin")
-		if origin != "" && trustedControlOrigin(origin) {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
-		}
-		requestHeaders := r.Header.Get("Access-Control-Request-Headers")
-		if requestHeaders != "" && origin != "" && trustedControlOrigin(origin) {
-			w.Header().Set("Access-Control-Allow-Headers", requestHeaders)
-		} else {
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type,trpc-accept,x-trpc-source,x-superset-client,x-superset-organization-id")
-		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PATCH,PUT,DELETE,OPTIONS")
-		w.Header().Set("Access-Control-Expose-Headers", "set-auth-jwt")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(204)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
@@ -427,11 +423,15 @@ func (s *Server) signInResponse(w http.ResponseWriter, r *http.Request, user *Us
 		writeJSON(w, 500, map[string]any{"message": err.Error()})
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "better-auth.session_token", Value: sess.Token, Path: "/", Expires: sess.ExpiresAt, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: "better-auth.session_token", Value: sess.Token, Path: "/", Expires: sess.ExpiresAt, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.mode == ModeCloud})
 	writeJSON(w, 200, map[string]any{"redirect": false, "token": sess.Token, "user": user})
 }
 
 func (s *Server) handleSignInEmail(w http.ResponseWriter, r *http.Request) {
+	if s.mode == ModeCloud {
+		writeJSON(w, 403, map[string]any{"code": "OAUTH_REQUIRED", "message": "Password sign-in is disabled in cloud mode. Use Yanhuo community OAuth."})
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeJSON(w, 405, map[string]any{"message": "method not allowed"})
 		return
@@ -450,6 +450,10 @@ func (s *Server) handleSignInEmail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSignUpEmail(w http.ResponseWriter, r *http.Request) {
+	if s.mode == ModeCloud {
+		writeJSON(w, 403, map[string]any{"code": "OAUTH_REQUIRED", "message": "Password sign-up is disabled in cloud mode. Use Yanhuo community OAuth."})
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeJSON(w, 405, map[string]any{"message": "method not allowed"})
 		return
@@ -482,6 +486,14 @@ func (s *Server) handleDesktopConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	protocol = strings.ToLower(strings.TrimSpace(protocol))
+	if q.Has("provider") {
+		if q.Get("provider") != "yanhuo" || r.Method != http.MethodGet || !desktopScheme.MatchString(protocol) {
+			http.Error(w, "Unsupported desktop login", http.StatusBadRequest)
+			return
+		}
+		s.startCommunityLogin(w, r, state, protocol)
+		return
+	}
 	switch protocol {
 	case "yanhuoremote", "paradev", "superset":
 	default:

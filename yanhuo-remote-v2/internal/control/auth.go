@@ -76,6 +76,16 @@ type Session struct {
 }
 
 func OpenAuthStore(ctx context.Context, path string) (*AuthStore, error) {
+	return openAuthStore(ctx, path, false)
+}
+
+// OpenCloudAuthStore never seeds the local admin password account: a public
+// deployment must only admit community OAuth identities.
+func OpenCloudAuthStore(ctx context.Context, path string) (*AuthStore, error) {
+	return openAuthStore(ctx, path, true)
+}
+
+func openAuthStore(ctx context.Context, path string, cloud bool) (*AuthStore, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -90,9 +100,11 @@ func OpenAuthStore(ctx context.Context, path string) (*AuthStore, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := s.ensureLocalIdentity(ctx); err != nil {
-		db.Close()
-		return nil, err
+	if !cloud {
+		if err := s.ensureLocalIdentity(ctx); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -110,6 +122,10 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 			id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,name TEXT NOT NULL,
 			image TEXT,email_verified INTEGER NOT NULL DEFAULT 0,password_hash TEXT NOT NULL,
 			onboarded_at INTEGER,deletion_requested_at INTEGER,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS community_identities(
+			issuer TEXT NOT NULL,subject TEXT NOT NULL,user_id TEXT NOT NULL UNIQUE REFERENCES users(id),
+			PRIMARY KEY(issuer,subject)
 		)`,
 		`CREATE TABLE IF NOT EXISTS organizations(
 			id TEXT PRIMARY KEY,name TEXT NOT NULL,slug TEXT NOT NULL UNIQUE,logo TEXT,
@@ -214,6 +230,10 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS idx_github_repositories_user ON github_repositories(user_id,full_name)`,
 		`CREATE TABLE IF NOT EXISTS github_disconnects(
 			user_id TEXT PRIMARY KEY,disconnected_at INTEGER NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS user_notify_configs(
+			user_id TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,provider TEXT NOT NULL DEFAULT '',
+			config_encrypted TEXT NOT NULL DEFAULT '',updated_at INTEGER NOT NULL
 		)`,
 	}
 	for _, stmt := range stmts {
@@ -417,31 +437,47 @@ func (s *AuthStore) VerifyPassword(ctx context.Context, email, password string) 
 }
 
 func (s *AuthStore) CreateUser(ctx context.Context, email, password, name string) (*User, error) {
-	now := nowMillis()
 	id := uuid.NewString()
 	if name == "" {
 		name = strings.Split(email, "@")[0]
 	}
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO users(id,email,name,image,email_verified,password_hash,onboarded_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-		id, email, name, nil, 0, passwordHash(password), now, now, now)
+	hash := passwordHash(password)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
+	}
+	defer tx.Rollback()
+	if err := createAccount(ctx, tx, id, email, name, hash); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.UserByID(ctx, id)
+}
+
+func createAccount(ctx context.Context, tx *sql.Tx, id, email, name, hash string) error {
+	now := nowMillis()
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO users(id,email,name,image,email_verified,password_hash,onboarded_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		id, email, name, nil, 0, hash, now, now, now)
+	if err != nil {
+		return err
 	}
 	orgID := uuid.NewString()
 	orgName := name + "'s Team"
 	short := strings.ReplaceAll(id[:13], "-", "")
-	if _, err := s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO organizations(id,name,slug,logo,task_tracker,created_at) VALUES(?,?,?,?,?,?)`,
 		orgID, orgName, short+"-team", nil, "superset", now); err != nil {
-		return nil, err
+		return err
 	}
-	if _, err := s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO organization_members(organization_id,user_id,role,created_at) VALUES(?,?,?,?)`,
 		orgID, id, "owner", now); err != nil {
-		return nil, err
+		return err
 	}
-	return s.UserByID(ctx, id)
+	return nil
 }
 
 func (s *AuthStore) OrganizationsForUser(ctx context.Context, userID string) ([]Organization, error) {

@@ -1,0 +1,91 @@
+# =============================================================================
+# YanhuoRemote V2 relayd — production Caddy reverse proxy template
+#
+# relayd listens on plain HTTP 127.0.0.1:4735 (see deploy/relay.service and
+# deploy/install-relay.sh). Caddy terminates TLS with automatic certificates
+# (ACME/Let's Encrypt) and proxies everything else.
+#
+# Why almost nothing streaming-specific is configured here — this is correct,
+# not an oversight:
+#   * WebSocket (/v3/tunnel, and WSS on /api/hosts/{id}/events): Caddy's
+#     reverse_proxy performs the HTTP upgrade transparently and then tunnels
+#     bytes in both directions. No header rewriting is needed, ever.
+#   * SSE (GET /api/hosts/{id}/events): Caddy flushes upstream writes
+#     immediately whenever the response Content-Type is text/event-stream or
+#     Content-Length is unknown — both true for relayd's event stream, which
+#     also sends X-Accel-Buffering: no. Do NOT set flush_interval -1 here:
+#     negative flush intervals keep the upstream request alive even after the
+#     phone disconnects, which would leak relay-side streams.
+#   * Long RPCs: POST /api/hosts/{id}/rpc blocks for minutes (subagents.run
+#     wire budget 6m30s + relay margin). Caddy imposes no response read
+#     timeout by default, so nothing needs tuning.
+#
+# INSTALL:
+#   1. replace `relay.example.com` with your real domain (this file does not
+#      assume a single fixed domain — copy the block per domain if needed):
+#        sed -i 's/relay\.example\.com/relay.your-domain.com/g' Caddyfile
+#   2. cp Caddyfile /etc/caddy/Caddyfile   (or caddy adapt/caddy reload)
+#   3. systemctl reload caddy
+# Caddy obtains and renews the certificate itself once DNS points at the host;
+# HTTP->HTTPS redirects are automatic too.
+#
+# FIREWALL: the shipped relayd unit binds 127.0.0.1:4735, so only this TLS proxy
+# can reach the plain-HTTP API. If you intentionally override that binding, keep
+# port 4735 unreachable from the public internet; only 80/443 need exposure.
+# =============================================================================
+
+relay.example.com {
+
+	# Relay everything to relayd — one proxy handles the tunnel, the events
+	# stream, the API, OAuth and the static PWA, because the behaviors above
+	# are all built-in defaults.
+	reverse_proxy 127.0.0.1:4735
+
+	# Security headers (mirrors deploy/nginx-relay.conf).
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		# Correct only because this deployment is HTTPS-only.
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		# Optional stricter CSP for the PWA — test before enabling:
+		# Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'"
+		# Never inject an extra cache layer: relayd already emits per-file
+		# Cache-Control for the PWA (immutable hashed assets, no-cache html).
+		-Server
+	}
+
+	# OPTIONAL compression for the static PWA/JSON. If you enable it, keep the
+	# events stream excluded — gzipping SSE wastes the compression context for
+	# the life of the stream and buys nothing. The globular middle wildcard is
+	# real Caddy matcher syntax (/accounts/*/info style, segment-local):
+	#
+	# 	@notEvents not path /api/hosts/*/events
+	# 	encode @notEvents zstd gzip
+	#
+	# (WebSocket upgrade requests are never compressed by encode regardless.)
+}
+
+# =============================================================================
+# Cloud controld (multi-tenant OAuth relay + mobile PWA + APK downloads)
+#
+# controld binds plain HTTP 127.0.0.1:4881 (deploy/install-cloud-controld.sh).
+# Caddy terminates TLS and proxies WebSocket paths automatically:
+#   /v2/control, /v2/dial, /v2/user/events,
+#   /hosts/*/chat-v3/sessions/*/stream
+#
+# Install: replace cloud.example.com, then `caddy reload`. controld itself
+# emits Cache-Control for index.html/sw.js (no-cache) and /assets/* (immutable).
+# =============================================================================
+cloud.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:4881
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		-Server
+	}
+}

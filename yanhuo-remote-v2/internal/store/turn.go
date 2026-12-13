@@ -209,3 +209,23 @@ func nullFloat64(v *float64) sql.NullFloat64 {
 	}
 	return sql.NullFloat64{Float64: *v, Valid: true}
 }
+
+func (s *Store) ListTurnsForSession(ctx context.Context, sessionID string, limit int) ([]*Turn, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, session_id, user_prompt_summary, status, stop_reason, input_tokens, output_tokens, cost_usd, started_at, ended_at FROM turns WHERE session_id=? ORDER BY started_at DESC,id DESC LIMIT ?`, sessionID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Turn{}
+	for rows.Next() {
+		turn, err := scanTurn(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, turn)
+	}
+	return out, rows.Err()
+}

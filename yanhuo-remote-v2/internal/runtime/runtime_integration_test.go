@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -25,6 +27,7 @@ type fakeACPCommand struct {
 	permissionResolved chan struct{}
 	mu                 sync.Mutex
 	prompts            int
+	mcpServers         []any
 }
 
 func newFakeACPCommand() *fakeACPCommand {
@@ -85,6 +88,13 @@ func (f *fakeACPCommand) serve(r io.Reader, w io.WriteCloser) {
 		case acp.MethodInitialize:
 			f.respond(w, frame.ID, map[string]any{"protocolVersion": 1, "agentInfo": map[string]any{"name": "fake-agent", "version": "test"}})
 		case acp.MethodSessionNew, acp.MethodSessionLoad:
+			var params struct {
+				MCPServers []any `json:"mcpServers"`
+			}
+			_ = json.Unmarshal(frame.Params, &params)
+			f.mu.Lock()
+			f.mcpServers = params.MCPServers
+			f.mu.Unlock()
 			f.respond(w, frame.ID, map[string]any{"sessionId": "native-1"})
 		case acp.MethodSessionPrompt:
 			go func() {
@@ -125,7 +135,7 @@ func TestRuntimePromptApprovalConfigAndIdempotency(t *testing.T) {
 		return newFakeACPCommand(), nil
 	})
 	lister := func(context.Context) []supervisor.AgentStatus {
-		return []supervisor.AgentStatus{{ID: "fake", Installed: true, ACPCommand: []string{"fake"}}}
+		return []supervisor.AgentStatus{{ID: "fake", Installed: true, Launchable: true, ACPCommand: []string{"fake"}}}
 	}
 	svc := NewServiceWithOptions(st, "test", ServiceOptions{BlobDir: filepath.Join(t.TempDir(), "blobs"), Factory: factory, AgentLister: lister})
 	defer svc.Shutdown()
@@ -285,7 +295,7 @@ func TestRuntimeLoadSessionMissingFallbackStreamsFirstTurn(t *testing.T) {
 		return &fakeACPCommand{stdin: inW, stdout: outR, stderr: errR, done: done}, nil
 	})
 	lister := func(context.Context) []supervisor.AgentStatus {
-		return []supervisor.AgentStatus{{ID: "fake", Installed: true, ACPCommand: []string{"fake"}}}
+		return []supervisor.AgentStatus{{ID: "fake", Installed: true, Launchable: true, ACPCommand: []string{"fake"}}}
 	}
 	svc := NewServiceWithOptions(st, "test", ServiceOptions{Factory: factory, AgentLister: lister})
 	defer svc.Shutdown()
@@ -342,3 +352,250 @@ func TestRuntimeLoadSessionMissingFallbackStreamsFirstTurn(t *testing.T) {
 }
 
 func strconvQuote(v string) string { b, _ := json.Marshal(v); return string(b) }
+
+// TestProcessSurvivesRPCContextCancellation is the P0-1 regression test: the
+// ACP process must be bound to the runtime lifecycle, never to the single-RPC
+// context. Cancelling the RPC context right after spawn/prompt returns must
+// leave the process alive and fully functional for later turns.
+func TestProcessSurvivesRPCContextCancellation(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	var mu sync.Mutex
+	var launchCtx context.Context
+	factory := acp.CommandFactoryFunc(func(ctx context.Context, spec acp.CommandSpec) (acp.Command, error) {
+		mu.Lock()
+		launchCtx = ctx
+		mu.Unlock()
+		return newFakeACPCommand(), nil
+	})
+	lister := func(context.Context) []supervisor.AgentStatus {
+		return []supervisor.AgentStatus{{ID: "fake", Installed: true, Launchable: true, ACPCommand: []string{"fake"}}}
+	}
+	svc := NewServiceWithOptions(st, "test", ServiceOptions{BlobDir: filepath.Join(t.TempDir(), "blobs"), Factory: factory, AgentLister: lister})
+	defer svc.Shutdown()
+
+	cwd := t.TempDir()
+	spawnCtx, cancelSpawn := context.WithCancel(ctx)
+	spawned := svc.HandleRPC(spawnCtx, protocol.RPCRequest{ID: "s", Method: "sessions.spawn", Params: json.RawMessage(`{"agentId":"fake","cwd":` + strconvQuote(cwd) + `}`)})
+	if spawned.Error != nil {
+		t.Fatalf("spawn: %+v", spawned.Error)
+	}
+	var spawnResult struct {
+		Session store.Session `json:"session"`
+	}
+	if err := json.Unmarshal(spawned.Result, &spawnResult); err != nil {
+		t.Fatal(err)
+	}
+	sessID := spawnResult.Session.ID
+	// The RPC returns; the tunnel/http layer immediately cancels the request
+	// context. In the buggy version this killed the process within ~32 ms.
+	cancelSpawn()
+	time.Sleep(120 * time.Millisecond)
+
+	mu.Lock()
+	captured := launchCtx
+	mu.Unlock()
+	if captured == nil {
+		t.Fatal("factory never launched a process")
+	}
+	select {
+	case <-captured.Done():
+		t.Fatal("process launch context was cancelled with the RPC context — P0-1 regression")
+	default:
+	}
+
+	// A follow-up prompt on a fresh short-lived RPC context must still reach a
+	// live process and complete a turn.
+	promptCtx, cancelPrompt := context.WithCancel(ctx)
+	p1 := svc.HandleRPC(promptCtx, protocol.RPCRequest{ID: "p1", Method: "sessions.prompt", Params: json.RawMessage(`{"sessionId":"` + sessID + `","prompt":"hi","commandId":"lc-1"}`)})
+	cancelPrompt()
+	if p1.Error != nil {
+		t.Fatalf("prompt after rpc cancel: %+v", p1.Error)
+	}
+
+	// Approve the pending permission with yet another cancellable context so
+	// the turn can finish; then verify turn_completed lands in the journal.
+	deadline := time.Now().Add(3 * time.Second)
+	var events []store.JournalEvent
+	var permissionRaw json.RawMessage
+	for time.Now().Before(deadline) {
+		resp := svc.HandleRPC(ctx, protocol.RPCRequest{ID: "j", Method: "journal.since", Params: json.RawMessage(`{"sessionId":"` + sessID + `","sinceSeq":0,"limit":200}`)})
+		_ = json.Unmarshal(resp.Result, &events)
+		for _, ev := range events {
+			if ev.EventType == "permission_request" {
+				var payload struct {
+					Permission struct {
+						RequestID json.RawMessage `json:"requestId"`
+					} `json:"permission"`
+				}
+				if json.Unmarshal([]byte(ev.PayloadJSON), &payload) == nil {
+					permissionRaw = payload.Permission.RequestID
+				}
+			}
+		}
+		if permissionRaw != nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if permissionRaw == nil {
+		t.Fatal("process died or never emitted permission_request after rpc cancel")
+	}
+	var rawID any
+	_ = json.Unmarshal(permissionRaw, &rawID)
+	answer, _ := json.Marshal(map[string]any{"sessionId": sessID, "requestId": rawID, "optionId": "allow"})
+	if resp := svc.HandleRPC(ctx, protocol.RPCRequest{ID: "a", Method: "approvals.respond", Params: answer}); resp.Error != nil {
+		t.Fatalf("approval after cancel: %+v", resp.Error)
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	completed := false
+	for time.Now().Before(deadline) {
+		resp := svc.HandleRPC(ctx, protocol.RPCRequest{ID: "j2", Method: "journal.since", Params: json.RawMessage(`{"sessionId":"` + sessID + `","sinceSeq":0,"limit":300}`)})
+		_ = json.Unmarshal(resp.Result, &events)
+		for _, ev := range events {
+			if ev.EventType == "turn_completed" {
+				completed = true
+			}
+		}
+		if completed {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !completed {
+		t.Fatal("turn never completed — process did not survive RPC cancellation")
+	}
+
+	// SetMode / CancelTurn keep working on the surviving process.
+	if resp := svc.HandleRPC(ctx, protocol.RPCRequest{ID: "m", Method: "sessions.mode", Params: json.RawMessage(`{"sessionId":"` + sessID + `","modeId":"plan"}`)}); resp.Error != nil {
+		t.Fatalf("set mode after cancel: %+v", resp.Error)
+	}
+	if resp := svc.HandleRPC(ctx, protocol.RPCRequest{ID: "c", Method: "turns.cancel", Params: json.RawMessage(`{"sessionId":"` + sessID + `"}`)}); resp.Error != nil {
+		t.Fatalf("cancel after cancel: %+v", resp.Error)
+	}
+	// Process exit must not have been journaled.
+	for _, ev := range events {
+		if ev.EventType == "process_exit" {
+			t.Fatal("process_exit was journaled even though the process must still be alive")
+		}
+	}
+}
+
+// TestSpawnFailureLeavesNoZombieSession is the P1-3 regression test: a spawn
+// whose process or handshake fails must roll back the empty session row.
+func TestSpawnFailureLeavesNoZombieSession(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	factory := acp.CommandFactoryFunc(func(ctx context.Context, spec acp.CommandSpec) (acp.Command, error) {
+		// A command whose stdio closes immediately: initialize can never
+		// succeed, so the handshake fails.
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+		errR, _ := io.Pipe()
+		done := make(chan struct{})
+		close(done)
+		_ = inW.Close()
+		_ = outW.Close()
+		_ = inR.Close()
+		return &fakeACPCommand{stdin: inW, stdout: outR, stderr: errR, done: done}, nil
+	})
+	lister := func(context.Context) []supervisor.AgentStatus {
+		return []supervisor.AgentStatus{{ID: "fake", Installed: true, Launchable: true, ACPCommand: []string{"fake"}}}
+	}
+	svc := NewServiceWithOptions(st, "test", ServiceOptions{Factory: factory, AgentLister: lister})
+	defer svc.Shutdown()
+
+	spawned := svc.HandleRPC(ctx, protocol.RPCRequest{ID: "s", Method: "sessions.spawn", Params: json.RawMessage(`{"agentId":"fake","cwd":` + strconvQuote(t.TempDir()) + `}`)})
+	if spawned.Error == nil {
+		t.Fatal("spawn with a dead process must fail")
+	}
+	sessions, err := st.ListSessions(ctx, store.ListSessionsFilter{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sess := range sessions {
+		if sess.ProfileID == "fake" {
+			t.Fatalf("zombie session survived failed spawn: %+v", sess)
+		}
+	}
+
+	// Spawning an agent that is not launchable must fail before persisting.
+	spawned2 := svc.HandleRPC(ctx, protocol.RPCRequest{ID: "s2", Method: "sessions.spawn", Params: json.RawMessage(`{"agentId":"ghost","cwd":` + strconvQuote(t.TempDir()) + `}`)})
+	if spawned2.Error == nil || spawned2.Error.Code != "agent_not_installed" {
+		t.Fatalf("unknown agent spawn must be agent_not_installed, got %+v", spawned2.Error)
+	}
+	sessions, _ = st.ListSessions(ctx, store.ListSessionsFilter{Limit: 50})
+	for _, sess := range sessions {
+		if sess.ProfileID == "ghost" {
+			t.Fatalf("zombie session for unknown agent: %+v", sess)
+		}
+	}
+}
+
+// TestSubagentModeRejectedAndConfigValidated covers P1-7 backend rules.
+func TestSubagentModeRejectedAndConfigValidated(t *testing.T) {
+	ctx := context.Background()
+	_, service, engine := subagentFixture(t)
+	sess, err := engine.CreateSession(ctx, "explore", t.TempDir(), "child", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, params string) protocol.RPCResponse {
+		return service.HandleRPC(ctx, protocol.RPCRequest{ID: method, Method: method, Params: json.RawMessage(params)})
+	}
+	if resp := call("sessions.mode", `{"sessionId":"`+sess.ID+`","modeId":"plan"}`); resp.Error == nil || resp.Error.Code != "bad_params" {
+		t.Fatalf("subagent mode must be rejected with bad_params, got %+v", resp.Error)
+	}
+	if resp := call("sessions.config", `{"sessionId":"`+sess.ID+`","optionId":"model","valueId":"garbage-model"}`); resp.Error == nil {
+		t.Fatal("garbage model must be rejected")
+	}
+	if resp := call("sessions.config", `{"sessionId":"`+sess.ID+`","optionId":"model","valueId":"mock::m"}`); resp.Error != nil {
+		t.Fatalf("valid model rejected: %+v", resp.Error)
+	}
+	if resp := call("sessions.config", `{"sessionId":"`+sess.ID+`","optionId":"effort","valueId":"extreme"}`); resp.Error == nil {
+		t.Fatal("invalid effort must be rejected")
+	}
+	if resp := call("sessions.config", `{"sessionId":"`+sess.ID+`","optionId":"effort","valueId":"high"}`); resp.Error != nil {
+		t.Fatalf("valid effort rejected: %+v", resp.Error)
+	}
+}
+
+// TestLocalHandlerMapsRPCErrorCodes covers the P2-4 HTTP status mapping.
+func TestLocalHandlerMapsRPCErrorCodes(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := NewServiceWithOptions(st, "test", ServiceOptions{})
+	defer svc.Shutdown()
+	handler := svc.LocalHandler("tok")
+
+	post := func(method string, params string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/rpc", strings.NewReader(`{"method":"`+method+`","params":`+params+`}`))
+		req.Header.Set("Authorization", "Bearer tok")
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, req)
+		return recorder.Code
+	}
+	if got := post("sessions.mode", `{"sessionId":"x","modeId":"y"}`); got != http.StatusBadRequest && got != http.StatusNotFound {
+		// session "x" does not exist: session_not_found → 404
+		t.Fatalf("missing session status=%d", got)
+	}
+	if got := post("no.such.method", `{}`); got != http.StatusNotFound {
+		t.Fatalf("unknown method status=%d, want 404", got)
+	}
+	if got := post("approvals.respond", `{"sessionId":"missing","requestId":"r","optionId":"allow"}`); got != http.StatusNotFound && got != http.StatusConflict {
+		t.Fatalf("missing approval status=%d", got)
+	}
+}

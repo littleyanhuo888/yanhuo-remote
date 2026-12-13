@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,7 +40,17 @@ type botSSHHost struct {
 	RemoteWorkdir         string `json:"remoteWorkdir"`
 	ProxyJump             string `json:"proxyJump"`
 	ConnectTimeoutSeconds int    `json:"connectTimeoutSeconds"`
-	AllowInsecureHostKey  bool   `json:"allowInsecureHostKey"`
+	// Nil means unset: new host keys are trusted on first contact, matching
+	// the desktop's StrictHostKeyChecking=accept-new default.
+	AllowInsecureHostKey *bool  `json:"allowInsecureHostKey"`
+	BotSecret            string `json:"botSecret"`
+	CloudBotPort         int    `json:"cloudBotPort"`
+}
+
+// acceptsNewHostKeys reports whether first contact with an unknown host key is
+// trusted (accept-new). A changed key for a known host is still rejected.
+func (h *botSSHHost) acceptsNewHostKeys() bool {
+	return h == nil || h.AllowInsecureHostKey == nil || *h.AllowInsecureHostKey
 }
 
 type botEnvironment struct {
@@ -46,6 +58,15 @@ type botEnvironment struct {
 	Workdir         string
 	SSHHost         *botSSHHost
 	AllowUnsafeExec bool
+}
+
+// botDaemonURL is the loopback address of a yanhuo-bot-daemon reached through
+// an SSH tunnel. Empty when the host has no secret or port to reach it with.
+func (e botEnvironment) botDaemonURL() string {
+	if e.SSHHost == nil || e.SSHHost.BotSecret == "" || e.SSHHost.CloudBotPort <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d", e.SSHHost.CloudBotPort)
 }
 
 func loadBotRuntimeConfig(agentID string) botRuntimeConfig {
@@ -233,12 +254,13 @@ func shellQuotePOSIX(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
-func runSSHCommand(ctx context.Context, host *botSSHHost, command string, timeout time.Duration) (string, bool, error) {
-	if host.AuthType == "password" {
-		return "", false, errors.New("password SSH auth is not supported by the supervised runner; use key or agent auth")
-	}
+// passwordSSHError names the two working routes for a password-only host:
+// the tunnelled bot daemon (which serves password auth) or key auth.
+var passwordSSHError = errors.New("该云端机器使用密码登录，Bot 无法直接通过 SSH 执行。请任选其一：① 在「SSH & 云端机器」中一键部署云端服务并开启隧道（支持密码登录）；② 或把该机器改为 SSH 密钥登录后再试")
+
+func buildBotSSHArgs(host *botSSHHost, command string) []string {
 	hostKeyChecking := "yes"
-	if host.AllowInsecureHostKey {
+	if host.acceptsNewHostKeys() {
 		hostKeyChecking = "accept-new"
 	}
 	args := []string{"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=" + hostKeyChecking}
@@ -258,7 +280,14 @@ func runSSHCommand(ctx context.Context, host *botSSHHost, command string, timeou
 	if username == "" {
 		username = "root"
 	}
-	args = append(args, username+"@"+host.Host, command)
+	return append(args, username+"@"+host.Host, command)
+}
+
+func runSSHCommand(ctx context.Context, host *botSSHHost, command string, timeout time.Duration) (string, bool, error) {
+	if host.AuthType == "password" {
+		return "", false, passwordSSHError
+	}
+	args := buildBotSSHArgs(host, command)
 	var stdout, stderr bytes.Buffer
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -272,6 +301,87 @@ func runSSHCommand(ctx context.Context, host *botSSHHost, command string, timeou
 		output = strings.TrimSpace(output + "\nSTDERR:\n" + stderr.String())
 	}
 	return output, waitErr == nil, waitErr
+}
+
+var botProbeHTTPClient = &http.Client{Timeout: 3 * time.Second}
+var botExecHTTPClient = &http.Client{Timeout: 50 * time.Second}
+
+type botDaemonExecResult struct {
+	OK       bool   `json:"ok"`
+	ExitCode int    `json:"exitCode"`
+	Stdout   string `json:"stdout"`
+	Stderr   string `json:"stderr"`
+}
+
+// botDaemonReachable reports whether a yanhuo-bot-daemon answers on the local
+// tunnel port. The service name is checked so the secret is never sent to an
+// unrelated process that happens to serve the same port.
+func botDaemonReachable(ctx context.Context, env botEnvironment) bool {
+	base := env.botDaemonURL()
+	if base == "" {
+		return false
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, botProbeHTTPClient.Timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, base+"/healthz", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := botProbeHTTPClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var body struct {
+		Service string `json:"service"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) != nil {
+		return false
+	}
+	return body.Service == "yanhuo-bot-daemon"
+}
+
+func execViaBotDaemon(ctx context.Context, env botEnvironment, command string) (string, bool, error) {
+	payload, err := json.Marshal(map[string]string{"command": command, "cwd": env.Workdir})
+	if err != nil {
+		return "", false, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, env.botDaemonURL()+"/v1/exec", bytes.NewReader(payload))
+	if err != nil {
+		return "", false, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+env.SSHHost.BotSecret)
+	resp, err := botExecHTTPClient.Do(req)
+	if err != nil {
+		return "", false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", false, fmt.Errorf("yanhuo-bot-daemon returned HTTP %d", resp.StatusCode)
+	}
+	var result botDaemonExecResult
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result); err != nil {
+		return "", false, err
+	}
+	output := strings.TrimSpace(result.Stdout)
+	if stderr := strings.TrimSpace(result.Stderr); stderr != "" {
+		output = strings.TrimSpace(output + "\nSTDERR:\n" + stderr)
+	}
+	return output, result.OK && result.ExitCode == 0, nil
+}
+
+// runRemoteBotCommand executes on the cloud host. A tunnelled
+// yanhuo-bot-daemon is preferred: it also serves password-only hosts and
+// avoids a fresh SSH handshake per tool call.
+func runRemoteBotCommand(ctx context.Context, env botEnvironment, command string) (string, bool, error) {
+	if botDaemonReachable(ctx, env) {
+		return execViaBotDaemon(ctx, env, command)
+	}
+	return runSSHCommand(ctx, env.SSHHost, command, 45*time.Second)
 }
 
 func unsafeBotExecAllowed(env botEnvironment) bool {
@@ -387,7 +497,7 @@ func executeBotTool(ctx context.Context, name, rawArgs string, env botEnvironmen
 		default:
 			return name, "Error: unknown tool " + name, false
 		}
-		output, ok, err := runSSHCommand(ctx, env.SSHHost, remote, 45*time.Second)
+		output, ok, err := runRemoteBotCommand(ctx, env, remote)
 		if err != nil && output == "" {
 			return summary, "Error: " + err.Error(), false
 		}

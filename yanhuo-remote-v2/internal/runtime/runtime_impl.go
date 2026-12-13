@@ -15,16 +15,28 @@ import (
 	"time"
 
 	"yanhuo-remote-v2/internal/drivers/acp"
+	"yanhuo-remote-v2/internal/providers"
 	"yanhuo-remote-v2/internal/store"
+	"yanhuo-remote-v2/internal/subagent"
 	"yanhuo-remote-v2/internal/supervisor"
 )
 
 type AgentLister func(context.Context) []supervisor.AgentStatus
 
+type MCPBridgeOptions struct {
+	Command  string
+	LocalURL string
+}
+
 type RuntimeOptions struct {
-	BlobDir     string
-	Factory     acp.CommandFactory
-	AgentLister AgentLister
+	BlobDir             string
+	Factory             acp.CommandFactory
+	AgentLister         AgentLister
+	Providers           *providers.Manager
+	MCPServers          []any
+	MCPBridge           *MCPBridgeOptions
+	SubagentEng         *subagent.Engine
+	gitOperationTimeout time.Duration
 }
 
 type Runtime struct {
@@ -32,16 +44,23 @@ type Runtime struct {
 	blobDir     string
 	factory     acp.CommandFactory
 	agentLister AgentLister
+	providers   *providers.Manager
+	mcpServers  []any
+	mcpBridge   *MCPBridgeOptions
+	subagents   *subagent.Engine
 
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu        sync.Mutex
-	procs     map[string]*sessionProc
-	startMu   sync.Mutex
-	dedupeMu  sync.Mutex
-	journalMu sync.Mutex
-	closing   atomic.Bool
+	mu                  sync.Mutex
+	procs               map[string]*sessionProc
+	mcpLeases           sync.Map // token -> *sessionProc
+	startMu             sync.Mutex
+	dedupeMu            sync.Mutex
+	dedupeInFlight      map[string]chan struct{}
+	journalMu           sync.Mutex
+	closing             atomic.Bool
+	gitOperationTimeout time.Duration
 }
 
 type sessionProc struct {
@@ -51,7 +70,12 @@ type sessionProc struct {
 	agentName       string
 	protocolVersion int
 	cwd             string
+	mcpToken        string
 	client          *acp.Client
+	// lifecycleCancel terminates the per-process context the agent was
+	// launched with. It is derived from rt.ctx — never from a single-RPC
+	// context — so an RPC returning cannot kill the agent process tree.
+	lifecycleCancel context.CancelFunc
 
 	turnMu     sync.Mutex
 	activeTurn *turnState
@@ -82,8 +106,16 @@ func NewRuntime(st *store.Store, opts RuntimeOptions) *Runtime {
 	if opts.AgentLister == nil {
 		opts.AgentLister = supervisor.ScanAgents
 	}
-	return &Runtime{store: st, blobDir: opts.BlobDir, factory: opts.Factory, agentLister: opts.AgentLister, ctx: ctx, cancel: cancel, procs: map[string]*sessionProc{}}
+	rt := &Runtime{store: st, blobDir: opts.BlobDir, factory: opts.Factory, agentLister: opts.AgentLister, providers: opts.Providers, mcpServers: append([]any(nil), opts.MCPServers...), mcpBridge: opts.MCPBridge, subagents: opts.SubagentEng, ctx: ctx, cancel: cancel, procs: map[string]*sessionProc{}, gitOperationTimeout: opts.gitOperationTimeout}
+	if rt.subagents == nil && rt.providers != nil {
+		rt.subagents = subagent.NewEngine(st, rt.providers, opts.BlobDir)
+	}
+	return rt
 }
+
+func (rt *Runtime) Subagents() *subagent.Engine { return rt.subagents }
+
+func (rt *Runtime) Providers() *providers.Manager { return rt.providers }
 
 func (rt *Runtime) Shutdown() {
 	rt.closing.Store(true)
@@ -95,6 +127,9 @@ func (rt *Runtime) Shutdown() {
 	}
 	rt.mu.Unlock()
 	for _, proc := range procs {
+		if proc.lifecycleCancel != nil {
+			proc.lifecycleCancel()
+		}
 		_ = proc.client.Close()
 	}
 }
@@ -125,12 +160,40 @@ func (rt *Runtime) findAgent(ctx context.Context, agentID string) (supervisor.Ag
 	for _, agent := range rt.agentLister(ctx) {
 		if agent.ID == agentID {
 			if !agent.Installed || len(agent.ACPCommand) == 0 {
-				return agent, fmt.Errorf("agent_not_installed")
+				reason := agent.UnavailableReason
+				if reason == "" {
+					reason = "agent is not installed or has no ACP command"
+				}
+				return agent, fmt.Errorf("agent_not_installed: %s", reason)
+			}
+			if !agent.Launchable {
+				reason := agent.UnavailableReason
+				if reason == "" {
+					reason = "agent cannot be launched"
+				}
+				return agent, fmt.Errorf("agent_not_installed: %s", reason)
 			}
 			return agent, nil
 		}
 	}
 	return supervisor.AgentStatus{}, fmt.Errorf("agent_not_installed")
+}
+
+func (rt *Runtime) sessionMCPServers(proc *sessionProc) ([]any, error) {
+	out := append([]any(nil), rt.mcpServers...)
+	if rt.mcpBridge == nil || rt.mcpBridge.Command == "" {
+		return out, nil
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	proc.mcpToken = hex.EncodeToString(key)
+	rt.mcpLeases.Store(proc.mcpToken, proc)
+	args := []string{"mcp-subagent", "--local", rt.mcpBridge.LocalURL}
+	env := []map[string]string{{"name": "YH_SUBAGENT_TOKEN", "value": proc.mcpToken}}
+	out = append(out, map[string]any{"name": "yanhuo-subagent", "command": rt.mcpBridge.Command, "args": args, "env": env})
+	return out, nil
 }
 
 func (rt *Runtime) ensureProcess(ctx context.Context, sess *store.Session) (*sessionProc, error) {
@@ -159,17 +222,54 @@ func (rt *Runtime) ensureProcess(ctx context.Context, sess *store.Session) (*ses
 		return nil, err
 	}
 	command := append([]string(nil), agent.ACPCommand...)
-	client, err := acp.Start(ctx, acp.Options{Factory: rt.factory, Spec: acp.CommandSpec{Path: command[0], Args: command[1:], Dir: cwd}, StartupTimeoutMs: 15000})
+	// Resolve the adapter binary through the extended Windows lookup
+	// (%USERPROFILE%\.local\bin, npm-global, %APPDATA%\npm, .bun\bin). When the
+	// binary cannot be resolved the original name is kept so exec reports its
+	// own "not found" error — and test factories still see the raw spec.
+	if resolved := supervisor.LookupBinary(command[0]); resolved != "" {
+		command[0] = resolved
+	}
+
+	// P0-1: the process lifetime is bound to a per-process context derived
+	// from the long-lived runtime context, NEVER to the single-RPC ctx. The
+	// RPC ctx (tunnel 25s timeout or http request context) is only used for
+	// the handshake below; when the RPC returns and its ctx is cancelled, the
+	// agent process tree must keep running.
+	processCtx, lifecycleCancel := context.WithCancel(rt.ctx)
+	client, err := acp.Start(processCtx, acp.Options{Factory: rt.factory, Spec: acp.CommandSpec{Path: command[0], Args: command[1:], Dir: cwd}, StartupTimeoutMs: 30000})
 	if err != nil {
+		lifecycleCancel()
 		return nil, fmt.Errorf("spawn_failed: %w", err)
 	}
-	proc := &sessionProc{rt: rt, sessionID: sess.ID, agentID: sess.ProfileID, cwd: cwd, client: client, pending: map[string]json.RawMessage{}, eventsDone: make(chan struct{})}
+	proc := &sessionProc{rt: rt, sessionID: sess.ID, agentID: sess.ProfileID, cwd: cwd, client: client, lifecycleCancel: lifecycleCancel, pending: map[string]json.RawMessage{}, eventsDone: make(chan struct{})}
+	// closeOnFailure tears down both the client and the lifecycle context when
+	// the handshake cannot complete; stderr is appended so timeout/opaque ACP
+	// errors (e.g. gemini initialize) remain debuggable.
+	closeOnFailure := func(stage string, cause error) error {
+		tail := strings.TrimSpace(client.StderrTail())
+		proc.resuming.Store(false)
+		lifecycleCancel()
+		_ = client.Close()
+		if tail != "" {
+			runes := []rune(tail)
+			if len(runes) > 1200 {
+				tail = string(runes[len(runes)-1200:])
+			}
+			return fmt.Errorf("spawn_failed: %s: %v | stderr tail: %s", stage, cause, tail)
+		}
+		return fmt.Errorf("spawn_failed: %s: %w", stage, cause)
+	}
+	mcpServers, err := rt.sessionMCPServers(proc)
+	if err != nil {
+		lifecycleCancel()
+		_ = client.Close()
+		return nil, fmt.Errorf("spawn_failed: subagent MCP: %w", err)
+	}
 	go rt.pumpEvents(proc)
 
 	init, err := client.Initialize(ctx)
 	if err != nil {
-		_ = client.Close()
-		return nil, fmt.Errorf("spawn_failed: initialize: %w", err)
+		return nil, closeOnFailure("initialize", err)
 	}
 	proc.agentName = init.AgentName()
 	proc.protocolVersion = init.ProtocolVersion
@@ -178,7 +278,7 @@ func (rt *Runtime) ensureProcess(ctx context.Context, sess *store.Session) (*ses
 	var nativeID string
 	if resumed {
 		proc.resuming.Store(true)
-		loaded, loadErr := client.LoadSession(ctx, sess.NativeSessionID, cwd)
+		loaded, loadErr := client.LoadSessionWithMCP(ctx, sess.NativeSessionID, cwd, mcpServers)
 		if loadErr == nil {
 			nativeID = loaded.SessionID
 			if _, ok := client.InjectEventBarrier(); !ok {
@@ -187,9 +287,7 @@ func (rt *Runtime) ensureProcess(ctx context.Context, sess *store.Session) (*ses
 		} else {
 			var acpErr *acp.Error
 			if !errors.As(loadErr, &acpErr) || acpErr.Code != acp.ErrCodeSessionMissing {
-				proc.resuming.Store(false)
-				_ = client.Close()
-				return nil, fmt.Errorf("spawn_failed: load session: %w", loadErr)
+				return nil, closeOnFailure("load session", loadErr)
 			}
 			if _, ok := client.InjectEventBarrier(); !ok {
 				proc.resuming.Store(false)
@@ -197,11 +295,9 @@ func (rt *Runtime) ensureProcess(ctx context.Context, sess *store.Session) (*ses
 		}
 	}
 	if nativeID == "" {
-		created, err := client.NewSession(ctx, cwd)
+		created, err := client.NewSessionWithMCP(ctx, cwd, mcpServers)
 		if err != nil {
-			proc.resuming.Store(false)
-			_ = client.Close()
-			return nil, fmt.Errorf("spawn_failed: new session: %w", err)
+			return nil, closeOnFailure("new session", err)
 		}
 		nativeID = created.SessionID
 		resumed = false
@@ -209,7 +305,6 @@ func (rt *Runtime) ensureProcess(ctx context.Context, sess *store.Session) (*ses
 	if nativeID != sess.NativeSessionID {
 		_ = rt.store.UpdateSessionNativeID(ctx, sess.ID, nativeID)
 	}
-	proc.client = client
 	rt.mu.Lock()
 	rt.procs[sess.ID] = proc
 	rt.mu.Unlock()
@@ -228,6 +323,104 @@ func randomBlobName() string {
 	return hex.EncodeToString(b) + ".json"
 }
 
+func decodeJSONPreserveNumbers(data []byte) (any, error) {
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	return value, nil
+}
+
+func approvalPayloadRequestID(root map[string]any) (any, bool) {
+	for _, objectKey := range []string{"permission", "raw"} {
+		if nested, ok := root[objectKey].(map[string]any); ok {
+			if value, exists := nested["requestId"]; exists && value != nil {
+				return value, true
+			}
+		}
+	}
+	if value, exists := root["requestId"]; exists && value != nil {
+		return value, true
+	}
+	return nil, false
+}
+
+// normalizeApprovalEventPayload adds the contract-level approvalId correlation
+// field without removing any legacy requestId data. ACP approval ids are the
+// canonical JSON encoding of the raw JSON-RPC id; subagent approval ids must
+// remain the plain opaque strings understood by the subagent engine.
+func (rt *Runtime) normalizeApprovalEventPayload(sessionID, eventType string, payload any) any {
+	switch eventType {
+	case "permission_request", "permission_resolved", "permission_cancelled":
+	default:
+		return payload
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return payload
+	}
+	decoded, err := decodeJSONPreserveNumbers(data)
+	if err != nil {
+		return payload
+	}
+	root, ok := decoded.(map[string]any)
+	if !ok {
+		return payload
+	}
+
+	approvalID, _ := root["approvalId"].(string)
+	if approvalID == "" {
+		rawID, ok := approvalPayloadRequestID(root)
+		if !ok {
+			return payload
+		}
+		isSubagent := false
+		if rt != nil && rt.store != nil {
+			// Approval events are rare, so one session lookup is an acceptable
+			// price for keeping the two engine families' incompatible id rules
+			// straight without pushing session knowledge into every producer.
+			if sess, sessErr := rt.store.GetSession(context.Background(), sessionID); sessErr == nil {
+				isSubagent = mobileIsSubagent(sess)
+			}
+		}
+		switch value := rawID.(type) {
+		case string:
+			if isSubagent {
+				approvalID = value
+			} else if encoded, marshalErr := json.Marshal(value); marshalErr == nil {
+				approvalID = string(encoded)
+			}
+		case json.Number:
+			if isSubagent {
+				approvalID = value.String()
+			} else if encoded, marshalErr := json.Marshal(value); marshalErr == nil {
+				approvalID = string(encoded)
+			}
+		default:
+			// Legacy request ids outside string/number are invalid under the
+			// mobile contract; leave the legacy payload untouched rather than
+			// inventing a correlation identifier.
+			return payload
+		}
+		if approvalID == "" {
+			return payload
+		}
+		root["approvalId"] = approvalID
+	}
+	// Mirror the winning identifier into existing compatibility objects. This
+	// is additive only: requestId stays in place for old clients and for the
+	// underlying agent bridge.
+	if nested, ok := root["permission"].(map[string]any); ok {
+		nested["approvalId"] = approvalID
+	}
+	if nested, ok := root["raw"].(map[string]any); ok {
+		nested["approvalId"] = approvalID
+	}
+	return root
+}
+
 func (rt *Runtime) appendEvent(sessionID, turnID, eventType string, payload any) {
 	// Runtime-generated journal writes are serialized. SQLite is already a
 	// single-connection store; this extra ordering keeps last_seq optimistic
@@ -235,6 +428,7 @@ func (rt *Runtime) appendEvent(sessionID, turnID, eventType string, payload any)
 	// at the same instant.
 	rt.journalMu.Lock()
 	defer rt.journalMu.Unlock()
+	payload = rt.normalizeApprovalEventPayload(sessionID, eventType, payload)
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return
@@ -252,6 +446,10 @@ func (rt *Runtime) appendEvent(sessionID, turnID, eventType string, payload any)
 	}
 	for attempt := 0; attempt < 3; attempt++ {
 		if _, err := rt.store.AppendJournalEvent(context.Background(), in); err == nil {
+			// Live fan-out and notification delivery are intentionally not
+			// performed here. Store.AppendJournalEvent invokes the centralized
+			// post-commit hook installed by cmd/hostd, which is the single
+			// publication path for runtime, subagent and manual journal writes.
 			return
 		}
 		time.Sleep(time.Duration(25*(attempt+1)) * time.Millisecond)
@@ -274,8 +472,7 @@ func (rt *Runtime) pumpEvents(proc *sessionProc) {
 		}
 		turnID := proc.currentTurnID()
 		payload, _ := json.Marshal(ev)
-		var decoded any
-		_ = json.Unmarshal(payload, &decoded)
+		decoded, _ := decodeJSONPreserveNumbers(payload)
 		proc.noteObservedEvent(ev)
 		// Register/clear the approval before publishing the journal event so a
 		// fast client response can never race the pending-approval table.
@@ -294,6 +491,10 @@ func (rt *Runtime) pumpEvents(proc *sessionProc) {
 		rt.appendEvent(proc.sessionID, turnID, string(ev.Kind), decoded)
 	}
 	proc.dead.Store(true)
+	rt.mcpLeases.Delete(proc.mcpToken)
+	if proc.lifecycleCancel != nil {
+		proc.lifecycleCancel()
+	}
 	rt.mu.Lock()
 	if rt.procs[proc.sessionID] == proc {
 		delete(rt.procs, proc.sessionID)
@@ -307,8 +508,7 @@ func (rt *Runtime) pumpEvents(proc *sessionProc) {
 	proc.pending = map[string]json.RawMessage{}
 	proc.apprMu.Unlock()
 	for _, raw := range pending {
-		var id any
-		_ = json.Unmarshal(raw, &id)
+		id, _ := decodeJSONPreserveNumbers(raw)
 		rt.appendEvent(proc.sessionID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "raw": map[string]any{"requestId": id, "reason": "process_exit"}})
 	}
 	rt.appendEvent(proc.sessionID, "", "process_exit", map[string]any{"kind": "process_exit", "raw": map[string]any{"pid": proc.client.PID(), "stderrTail": proc.client.StderrTail()}})

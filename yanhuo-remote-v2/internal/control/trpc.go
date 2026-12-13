@@ -250,10 +250,32 @@ func writeTRPCError(w http.ResponseWriter, r *http.Request, status int, code, me
 	writeTRPCBatchResultsWithStatus(w, r.URL.Query().Get("batch") == "1", results, status)
 }
 
+// cloudContentWriteProcedures persist user content (prompts, chat bodies) or
+// third-party credentials into control.db. The cloud privacy redline only
+// permits account mapping, organizations, host metadata, presence, notification
+// configuration and static release files, so these procedures are rejected in
+// cloud mode. Read procedures stay available: with writes blocked the tables
+// are empty and the desktop UI degrades to empty lists instead of errors.
+var cloudContentWriteProcedures = map[string]bool{
+	"channel.create": true, "channel.update": true, "channel.archive": true,
+	"channel.join": true, "channel.leave": true,
+	"channel.addMembers": true, "channel.removeMember": true,
+	"channelMessage.send": true, "channelMessage.edit": true,
+	"channelMessage.delete": true, "channelMessage.react": true,
+	"agent.create": true, "agent.update": true, "agent.pause": true,
+	"agent.resume": true, "agent.archive": true, "agent.openDirectMessage": true,
+	"agent.interruptTurn": true, "agent.promptSession": true,
+	"githubUser.connect": true, "githubUser.disconnect": true,
+	"integration.github.triggerSync": true, "integration.github.disconnect": true,
+}
+
 func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.RawMessage, sess *Session, user *User) (any, error) {
 	ctx := r.Context()
 	input := inputObject(inputRaw)
 	_ = input
+	if s.mode == ModeCloud && cloudContentWriteProcedures[procedure] {
+		return nil, newTRPCError("FORBIDDEN", "云端中继模式不存储会话正文与第三方凭据，该功能仅在桌面本机模式可用。", 403)
+	}
 	switch procedure {
 	case "organization.list":
 		return s.auth.OrganizationsForUser(ctx, user.ID)
@@ -834,6 +856,10 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 		return []any{}, nil
 	case "environment.list":
 		return []any{}, nil
+	case "environment.create", "environment.update", "cloudWorkspace.create":
+		// The upstream SaaS sandbox never runs here. Say where cloud machines
+		// live instead of failing with an opaque "not implemented".
+		return nil, newTRPCError("PRECONDITION_FAILED", "本地自托管模式不提供上游云沙盒（Environments）。请改用「SSH & 云端机器」接入 Linux 云服务器，或通过 SSH 安装 host-service 作为远程主机。", 412)
 	case "integration.list":
 		return []any{}, nil
 	default:
