@@ -54,6 +54,7 @@ func main() {
 	out := bufio.NewWriterSize(os.Stdout, 64*1024)
 	bridge := islo.NewBridge(api, islo.NewMappingStore(sessions), cfg, out, logger)
 	bridge.Desktop = true
+	bridge.ShareFactory = api
 	err = bridge.Serve(ctx, os.Stdin)
 	out.Flush()
 	if err != nil && !errors.Is(err, io.EOF) {

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // fakeIslo is an in-memory stand-in for the Islo control plane behind
@@ -39,6 +40,10 @@ type fakeIslo struct {
 	// working after a successful stop.
 	stopErr     error
 	stopIgnored bool
+
+	shareErr     error
+	shareCount   int
+	deletedShare []string
 
 	// seenKeys / keyItem emulate server idempotency: a repeated
 	// idempotency_key returns the original user item and adds nothing.
@@ -148,6 +153,29 @@ func (f *fakeIslo) Call(ctx context.Context, method, path string, body []byte) (
 		return 200, []byte(`{}`), nil
 	}
 	return notFound()
+}
+
+// CreateShare implements WorkspaceShareFactory without network access. The
+// URL is synthetic; the bridge's MCP server itself is tested separately.
+func (f *fakeIslo) CreateShare(_ context.Context, sandbox string, port, ttlSeconds int) (*WorkspaceShare, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.shareErr != nil {
+		return nil, f.shareErr
+	}
+	f.shareCount++
+	id := fmt.Sprintf("share-%d", f.shareCount)
+	return &WorkspaceShare{
+		ID: id, URL: "https://share.example.test/" + id,
+		ExpiresAt: time.Now().Add(time.Duration(ttlSeconds) * time.Second).Unix(),
+	}, nil
+}
+
+func (f *fakeIslo) DeleteShare(_ context.Context, sandbox, shareID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deletedShare = append(f.deletedShare, sandbox+"/"+shareID)
+	return nil
 }
 
 // settle ends the working turn with the configured reply.

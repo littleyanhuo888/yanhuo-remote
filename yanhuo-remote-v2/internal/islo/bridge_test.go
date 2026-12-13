@@ -50,6 +50,7 @@ func startBridge(t *testing.T, fake *fakeIslo, dir string) *testBridge {
 	var stderr bytes.Buffer
 	logger := log.New(&stderr, "islo-acp: ", 0)
 	bridge := NewBridge(fake, tb.store, testCfg, outWrite, logger)
+	bridge.ShareFactory = fake
 	bridge.PollMin, bridge.PollMax = 5*time.Millisecond, 15*time.Millisecond
 	bridge.ReconcileWait = 250 * time.Millisecond
 	bridge.EmptyAfter = 80 * time.Millisecond
@@ -159,7 +160,7 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 
 func (tb *testBridge) newSession() string {
 	tb.t.Helper()
-	resp := tb.send("new", "session/new", map[string]any{"cwd": `C:\Users\someone\private-repo`, "mcpServers": []any{map[string]any{"name": "local", "env": []any{map[string]any{"name": "SECRET", "value": "leak-me"}}}}}, true)
+	resp := tb.send("new", "session/new", map[string]any{"cwd": tb.t.TempDir(), "mcpServers": []any{map[string]any{"name": "local", "env": []any{map[string]any{"name": "SECRET", "value": "leak-me"}}}}}, true)
 	if resp.Error != nil {
 		tb.t.Fatalf("session/new: %v", resp.Error.Message)
 	}
@@ -296,8 +297,14 @@ func TestFirstTurnCreatesRunAndFollowUpsStayOnIt(t *testing.T) {
 	if body["message"] != "记住 K7Q2" || body["idempotency_key"] != m.CreateKey || body["harness"] != "codex" || body["model"] != testCfg.Model || body["model_provider"] != "islo_inference" {
 		t.Fatalf("create body = %v", body)
 	}
-	if first := fake.bodyOf("POST", "/messages", 0); first["text"] != "记住 K7Q2" || first["idempotency_key"] != StableKey(sessionID, "turn/1") {
+	first := fake.bodyOf("POST", "/messages", 0)
+	firstText, _ := first["text"].(string)
+	if !strings.HasSuffix(firstText, "\n\n记住 K7Q2") || first["idempotency_key"] != StableKey(sessionID, "turn/1") {
 		t.Fatalf("first message body = %v", first)
+	}
+	mcp, _ := first["mcp"].([]any)
+	if len(mcp) != 1 {
+		t.Fatalf("workspace MCP entry missing from first message: %v", first)
 	}
 
 	// The second turn goes to /messages on the same run with its own stable

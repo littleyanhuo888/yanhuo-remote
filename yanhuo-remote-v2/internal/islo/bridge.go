@@ -166,17 +166,19 @@ func judge(c *conversation, userItemID string) verdict {
 
 // Bridge is the ACP agent: it speaks JSON-RPC on stdio and turns each ACP
 // session into one remote Islo conversation driven through the official CLI.
-// Islo's code execution is remote, so the ACP cwd and MCP servers are
-// ignored: nothing of the host workspace is sent.
+// Islo's model execution itself is cloud-side. For a project cwd the bridge
+// gives that cloud session one scoped MCP endpoint back into the selected
+// directory, so file and shell access still happen in the user's workspace.
 type Bridge struct {
-	Desktop    bool
-	models     []desktopModel
-	modelsOnce sync.Once
-	api        Caller
-	store      *MappingStore
-	out        *jsonWriter
-	log        *log.Logger
-	cfg        Config
+	Desktop      bool
+	ShareFactory WorkspaceShareFactory
+	models       []desktopModel
+	modelsOnce   sync.Once
+	api          Caller
+	store        *MappingStore
+	out          *jsonWriter
+	log          *log.Logger
+	cfg          Config
 
 	// TurnTimeout bounds one wait-for-reply. ReconcileWait bounds how long a
 	// restart waits for a turn that was still running when hostd stopped.
@@ -210,9 +212,10 @@ func NewBridge(api Caller, store *MappingStore, cfg Config, out io.Writer, logge
 
 // bridgeSession is one session known to this process.
 type bridgeSession struct {
-	turnMu   sync.Mutex
-	cancelMu sync.Mutex
-	cancel   chan struct{} // closed by requestCancel while a turn waits
+	turnMu    sync.Mutex
+	cancelMu  sync.Mutex
+	cancel    chan struct{} // closed by requestCancel while a turn waits
+	workspace *workspaceMCPServer
 }
 
 func (b *Bridge) session(id string) *bridgeSession {
@@ -330,7 +333,7 @@ func errorCode(err error) int {
 		return codeInvalidParams
 	case errors.Is(err, ErrUnsupported):
 		return -32601
-	case errors.As(err, &apiErr), errors.Is(err, ErrBusy), errors.Is(err, ErrTurnTimedOut), errors.Is(err, ErrEmptyReply), errors.Is(err, ErrMappingNotFound), errors.Is(err, ErrFactoryDenied):
+	case errors.As(err, &apiErr), errors.Is(err, ErrBusy), errors.Is(err, ErrTurnTimedOut), errors.Is(err, ErrEmptyReply), errors.Is(err, ErrMappingNotFound), errors.Is(err, ErrFactoryDenied), errors.Is(err, ErrWorkspaceBinding):
 		return codeIslo
 	}
 	return codeInternal
@@ -411,6 +414,11 @@ func (b *Bridge) handleSessionNew(ctx context.Context, id json.RawMessage, param
 		b.reply(id, nil, param("%v", err))
 		return
 	}
+	workspaceRoot, err := workspaceRootForCwd(in.Cwd)
+	if err != nil {
+		b.reply(id, nil, err)
+		return
+	}
 	// One authenticated read before the session exists, so an expired login
 	// or a Factory this account cannot use is reported here instead of
 	// after the user has typed a first message.
@@ -426,6 +434,7 @@ func (b *Bridge) handleSessionNew(ctx context.Context, id json.RawMessage, param
 		ModelProvider: b.cfg.ModelProvider,
 		Effort:        b.cfg.Effort,
 		NextSeq:       1,
+		WorkspaceRoot: workspaceRoot,
 	}
 	m.CreateKey = StableKey(m.SessionID, "create")
 	if err := b.store.Save(m); err != nil {
@@ -480,6 +489,10 @@ func (b *Bridge) handleSessionLoad(ctx context.Context, id json.RawMessage, para
 	}
 	m, err := b.store.Load(in.SessionID)
 	if err != nil {
+		b.reply(id, nil, err)
+		return
+	}
+	if err := b.checkWorkspaceCwd(m, in.Cwd); err != nil {
 		b.reply(id, nil, err)
 		return
 	}
@@ -779,11 +792,23 @@ func (b *Bridge) send(ctx context.Context, m *Mapping, text, key string) (string
 		}
 		b.log.Printf("run %s created for session %s", ShortID(m.RunID), ShortID(m.SessionID))
 	}
+	mcpURL, err := b.ensureWorkspaceMCP(ctx, m)
+	if err != nil {
+		return "", err
+	}
+	wireText := text
+	if mcpURL != "" {
+		wireText = workspaceBindingNotice(m.WorkspaceRoot) + "\n\n" + text
+	}
 	// Every turn, the first included, is a /messages call: creating the
 	// conversation does not start one. A send that fails leaves the turn
 	// inflight, because the request may still have been accepted; the next
 	// prompt reconciles before it sends.
-	body, _ := json.Marshal(map[string]any{"text": text, "idempotency_key": key})
+	message := map[string]any{"text": wireText, "idempotency_key": key}
+	if mcpURL != "" {
+		message["mcp"] = []map[string]any{{"key": "yanhuo-workspace", "url": mcpURL}}
+	}
+	body, _ := json.Marshal(message)
 	_, resp, err := b.api.Call(ctx, "POST", b.runPath(m)+"/messages", body)
 	if err != nil {
 		return "", fmt.Errorf("发送消息到 Islo 失败: %w", err)

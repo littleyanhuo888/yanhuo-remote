@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -78,6 +79,10 @@ type CLICaller struct {
 const queryWorkaround = "?"
 
 func (c *CLICaller) Call(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+	return c.callPlane(ctx, "control", method, path, body)
+}
+
+func (c *CLICaller) callPlane(ctx context.Context, plane, method, path string, body []byte) (int, []byte, error) {
 	timeout := c.Timeout
 	if timeout <= 0 {
 		timeout = 30 * time.Second
@@ -85,7 +90,11 @@ func (c *CLICaller) Call(ctx context.Context, method, path string, body []byte) 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	args := []string{"api", path + queryWorkaround, "-X", method, "-o", "json", "-i"}
+	args := []string{"api"}
+	if plane != "" && plane != "control" {
+		args = append(args, "--plane", plane)
+	}
+	args = append(args, path+queryWorkaround, "-X", method, "-o", "json", "-i")
 	if body != nil {
 		args = append(args, "--input", "-")
 	}
@@ -103,6 +112,79 @@ func (c *CLICaller) Call(ctx context.Context, method, path string, body []byte) 
 		return 0, nil, &APIError{Kind: ErrKindCLI, Message: parseErr.Error()}
 	}
 	return status, respBody, nil
+}
+
+var sandboxNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// CreateShare exposes one loopback port of the sandbox through Islo's share
+// service. The MCP endpoint is intentionally public: Islo's private-share
+// flow is browser-only, while the cloud agent is an API client.
+func (c *CLICaller) CreateShare(ctx context.Context, sandbox string, port, ttlSeconds int) (*WorkspaceShare, error) {
+	if !sandboxNameRe.MatchString(sandbox) {
+		return nil, &APIError{Kind: ErrKindRejected, Message: "Islo sandbox 名称无效,无法创建 workspace share"}
+	}
+	if port <= 0 || port > 65535 {
+		return nil, &APIError{Kind: ErrKindRejected, Message: "workspace MCP 端口无效"}
+	}
+	if ttlSeconds <= 0 {
+		ttlSeconds = 2 * 60 * 60
+	}
+	body, _ := json.Marshal(map[string]any{
+		"port": port, "ttl_seconds": ttlSeconds, "visibility": "public",
+	})
+	status, resp, err := c.callPlane(ctx, "compute", "POST", "/sandboxes/"+url.PathEscape(sandbox)+"/shares", body)
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status >= 300 {
+		return nil, &APIError{Kind: ErrKindAPI, Status: status, Message: "创建 Islo workspace share 失败"}
+	}
+	var raw struct {
+		ShareID   string `json:"share_id"`
+		ID        string `json:"id"`
+		URL       string `json:"url"`
+		ExpiresAt string `json:"expires_at"`
+	}
+	if err := json.Unmarshal(resp, &raw); err != nil {
+		return nil, &APIError{Kind: ErrKindAPI, Status: status, Message: "Islo workspace share 响应无法解析"}
+	}
+	id := raw.ShareID
+	if id == "" {
+		id = raw.ID
+	}
+	if id == "" || !strings.HasPrefix(raw.URL, "https://") {
+		return nil, &APIError{Kind: ErrKindAPI, Status: status, Message: "Islo workspace share 响应缺少 id 或 https url"}
+	}
+	share := &WorkspaceShare{ID: id, URL: strings.TrimRight(raw.URL, "/")}
+	if raw.ExpiresAt != "" {
+		if at, err := time.Parse(time.RFC3339Nano, raw.ExpiresAt); err == nil {
+			share.ExpiresAt = at.Unix()
+		}
+	}
+	if share.ExpiresAt == 0 {
+		share.ExpiresAt = time.Now().Add(time.Duration(ttlSeconds) * time.Second).Unix()
+	}
+	return share, nil
+}
+
+// DeleteShare best-effort removes a share previously created for a workspace
+// endpoint. A missing share is already gone, so it is not an error.
+func (c *CLICaller) DeleteShare(ctx context.Context, sandbox, shareID string) error {
+	if !sandboxNameRe.MatchString(sandbox) || shareID == "" {
+		return nil
+	}
+	status, _, err := c.callPlane(ctx, "compute", "DELETE", "/sandboxes/"+url.PathEscape(sandbox)+"/shares/"+url.PathEscape(shareID), nil)
+	if err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Kind == ErrKindNotFound {
+			return nil
+		}
+		return err
+	}
+	if status == 404 || (status >= 200 && status < 300) {
+		return nil
+	}
+	return &APIError{Kind: ErrKindAPI, Status: status, Message: "删除旧 Islo workspace share 失败"}
 }
 
 func runCLI(ctx context.Context, cli string, args []string, stdin []byte, dir string) ([]byte, error) {

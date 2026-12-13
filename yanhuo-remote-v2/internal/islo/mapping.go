@@ -38,6 +38,20 @@ type Mapping struct {
 	// InflightUserItem is the conversation item id of the inflight turn's
 	// own message: everything that answers it follows that item.
 	InflightUserItem string `json:"inflightUserItem,omitempty"`
+
+	// WorkspaceRoot is the canonical directory the user opened. Empty means
+	// the chat has no project directory (for example a home-directory scratch
+	// chat) and must remain a cloud-only conversation.
+	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
+	// MCP* restores the loopback MCP endpoint and its public Islo share after
+	// a bridge restart. The URL carries a random path token; the mapping file
+	// itself is private to the user (0600).
+	MCPSandbox        string `json:"mcpSandbox,omitempty"`
+	MCPPort           int    `json:"mcpPort,omitempty"`
+	MCPToken          string `json:"mcpToken,omitempty"`
+	MCPShareID        string `json:"mcpShareId,omitempty"`
+	MCPShareURL       string `json:"mcpShareUrl,omitempty"`
+	MCPShareExpiresAt int64  `json:"mcpShareExpiresAt,omitempty"`
 }
 
 var ErrMappingNotFound = errors.New("islo_session_lost: 本机没有这个 Islo 会话与远端对话的对应记录")
