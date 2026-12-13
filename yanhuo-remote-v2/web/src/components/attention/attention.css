@@ -1,0 +1,201 @@
+/* ═══════════════════════════════════════════════════════════════════
+ * 全局注意力体系 —— 类名前缀 att-(点)/ pab-(待决审批横幅)
+ * 视觉基线:design/mobile-h5-demo.html「注意力点」节 + 补丁 04 编辑 1/4/5:
+ *   working    = 盲文 spinner(mono,working 色,10 帧 80ms;reduced-motion 静态帧)
+ *   permission = amber 呼吸点 scale 1→1.6(1.5s 循环)+ 4px 微光晕
+ *   failed     = 红呼吸点 + 红微光晕
+ *   idle       = 绿实心点(8px)
+ * 本文件自洽:不依赖全局 .ping / turn.css / views.css 的任何既有实现;
+ * 动画仅 transform/opacity,无新亮色;reduced-motion 在文件内显式降级。
+ * ═══════════════════════════════════════════════════════════════════ */
+
+/* ── 注意力点容器:内容尺寸自适应,上下文可用 className 覆盖宽度(如顶栏 32px 槽位) ── */
+.att-dot {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* working:盲文 spinner(paradev AsciiSpinner 10 帧;帧字符由组件 JS 驱动) */
+.att-braille {
+  font-family: var(--mono);
+  font-size: 16px;
+  line-height: 1;
+  color: var(--working);
+}
+
+/* permission/failed:7px 呼吸点,::before 承载呼吸动画与微光晕(补丁 04 编辑 1 统一形态) */
+.att-ping {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+}
+
+.att-ping::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 0 4px rgba(234, 179, 8, 0.15);
+  animation: att-breathe 1.5s ease-in-out infinite;
+}
+
+.att-dot-permission {
+  color: var(--amber);
+}
+
+.att-dot-failed {
+  color: var(--failed);
+}
+
+.att-dot-failed .att-ping::before {
+  box-shadow: 0 0 0 4px rgba(240, 69, 69, 0.12);
+}
+
+@keyframes att-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.6);
+  }
+}
+
+/* idle:8px 绿实心点 */
+.att-solid {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--idle);
+  flex: 0 0 auto;
+}
+
+/* ── 待决审批横幅:暗色轨道 + amber 提示,全宽可点击(≥44px 命中),点击滚动定位 ──
+ * 结构:呼吸点 + 「N 个审批待决」+ 「点击定位」hint;底部 2px amber 不定进度条
+ * (补丁 04 编辑 4/5 #hdr-approval-bar 的交互化形态)。 */
+.pab-banner {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 14px 11px;
+  background: var(--card);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+  transition: background-color 120ms ease-out;
+  touch-action: manipulation;
+  animation: pab-in 160ms ease-out;
+}
+
+.pab-banner:active {
+  background: var(--secondary);
+}
+
+@keyframes pab-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 横幅呼吸点:与 att-ping 同一规格(amber + 微光晕 + 1.5s 呼吸) */
+.pab-dot {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+}
+
+.pab-dot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--amber);
+  box-shadow: 0 0 0 4px rgba(234, 179, 8, 0.15);
+  animation: att-breathe 1.5s ease-in-out infinite;
+}
+
+.pab-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pab-hint {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--amber);
+  white-space: nowrap;
+  transition: opacity 120ms ease-out;
+}
+
+.pab-banner:active .pab-hint {
+  opacity: 0.7;
+}
+
+/* 底部 2px 不定进度轨道:暗色 amber 16% 底 + 34% 宽 amber 滑块 300ms 循环(补丁 04 规格) */
+.pab-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(234, 179, 8, 0.16);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pab-track::before {
+  content: '';
+  display: block;
+  height: 100%;
+  width: 34%;
+  background: var(--amber);
+  animation: pab-indet 300ms ease-in-out infinite;
+}
+
+@keyframes pab-indet {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* ── reduced-motion 显式降级(文件内自洽,不依赖全局 kill 开关):
+ * 呼吸点/横幅入场静止化,不定进度条退化为静态暗轨道 + 40% 静态 amber 段。 ── */
+@media (prefers-reduced-motion: reduce) {
+  .att-ping::before,
+  .pab-dot::before {
+    animation: none;
+  }
+
+  .pab-banner {
+    animation: none;
+  }
+
+  .pab-track::before {
+    animation: none;
+    transform: none;
+    opacity: 0.4;
+  }
+}

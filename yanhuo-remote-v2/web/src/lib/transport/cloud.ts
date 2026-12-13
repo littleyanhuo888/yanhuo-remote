@@ -1,0 +1,584 @@
+import { createCommandId } from '../api';
+import type {
+  CloudCursor,
+  CloudEnvelope,
+  CloudHost,
+  CloudPageResult,
+  CloudSession,
+  CloudSessionRecord,
+  CloudUserEvent,
+  CloudWorkspace,
+  RemoteTransport,
+} from './types';
+
+const CLOUD_SESSION_KEY = 'yanhuo-remote-v2.cloudSession.v1';
+const CLOUD_ENABLED_KEY = 'yanhuo-remote-v2.cloudEnabled.v1';
+const OAUTH_TICKET_PARAM = 'oauth_ticket';
+const OAUTH_ERROR_PARAM = 'oauth_error';
+
+export class CloudAuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CloudAuthError';
+  }
+}
+
+function safeStorageGet(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Private mode: the session stays in memory for this page only.
+  }
+}
+
+function safeStorageRemove(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadCloudSession(): CloudSession | null {
+  const raw = safeStorageGet(CLOUD_SESSION_KEY);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<CloudSession>;
+    if (
+      typeof parsed.token !== 'string' ||
+      typeof parsed.jwt !== 'string' ||
+      typeof parsed.expiresAt !== 'string' ||
+      !parsed.user ||
+      typeof parsed.user.id !== 'string'
+    ) {
+      return null;
+    }
+    if (!(Date.parse(parsed.expiresAt) > Date.now())) {
+      safeStorageRemove(CLOUD_SESSION_KEY);
+      return null;
+    }
+    return parsed as CloudSession;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCloudSession(session: CloudSession): void {
+  safeStorageSet(CLOUD_SESSION_KEY, JSON.stringify(session));
+  safeStorageSet(CLOUD_ENABLED_KEY, '1');
+}
+
+export function clearCloudSession(): void {
+  safeStorageRemove(CLOUD_SESSION_KEY);
+}
+
+export function cloudLoginRequested(): boolean {
+  return safeStorageGet(CLOUD_ENABLED_KEY) === '1';
+}
+
+export function requestCloudLogin(): void {
+  safeStorageSet(CLOUD_ENABLED_KEY, '1');
+  startCloudLogin();
+}
+
+export function startCloudLogin(): void {
+  const target = `${window.location.pathname}${window.location.search}`.replace(/[?#].*$/, '');
+  window.location.assign(`/auth/yanhuo/start?redirect=${encodeURIComponent(target || '/')}`);
+}
+
+function stripOAuthParams(url: URL): string {
+  url.searchParams.delete(OAUTH_TICKET_PARAM);
+  url.searchParams.delete(OAUTH_ERROR_PARAM);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+export function readOAuthErrorFromLocation(): string | null {
+  try {
+    const url = new URL(window.location.href);
+    const error = url.searchParams.get(OAUTH_ERROR_PARAM);
+    if (!error) {
+      return null;
+    }
+    window.history.replaceState(window.history.state, '', stripOAuthParams(url));
+    return oauthErrorMessage(error);
+  } catch {
+    return null;
+  }
+}
+
+function oauthErrorMessage(code: string): string {
+  switch (code) {
+    case 'access_denied':
+      return '烟火账号登录已取消。';
+    case 'exchange_failed':
+      return '烟火账号验证失败，请重新登录。';
+    case 'invalid_state':
+      return '登录请求已过期，请重新发起。';
+    default:
+      return '烟火账号登录失败，请稍后重试。';
+  }
+}
+
+export interface OAuthCallbackOutcome {
+  handled: boolean;
+  session?: CloudSession;
+  error?: string;
+}
+
+/** Consumes ?oauth_ticket= before React renders and strips it from the address bar first. */
+export async function consumeCloudOAuthCallback(): Promise<OAuthCallbackOutcome> {
+  let ticket = '';
+  let errorCode = '';
+  try {
+    const url = new URL(window.location.href);
+    ticket = url.searchParams.get(OAUTH_TICKET_PARAM) ?? '';
+    errorCode = url.searchParams.get(OAUTH_ERROR_PARAM) ?? '';
+    if (!ticket && !errorCode) {
+      return { handled: false };
+    }
+    window.history.replaceState(window.history.state, '', stripOAuthParams(url));
+  } catch {
+    return { handled: false };
+  }
+  if (errorCode) {
+    return { handled: true, error: oauthErrorMessage(errorCode) };
+  }
+  try {
+    const response = await fetch('/api/auth/mobile/yanhuo/exchange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket }),
+      credentials: 'same-origin',
+    });
+    const payload = (await response.json().catch(() => null)) as Partial<CloudSession> | null;
+    if (!response.ok || !payload || typeof payload.token !== 'string' || typeof payload.jwt !== 'string' || !payload.user) {
+      return { handled: true, error: response.status === 401 ? '登录票据已失效，请重新登录。' : '烟火账号登录失败，请稍后重试。' };
+    }
+    const session: CloudSession = {
+      token: payload.token,
+      jwt: payload.jwt,
+      expiresAt: typeof payload.expiresAt === 'string' ? payload.expiresAt : new Date(Date.now() + 30 * 24 * 3600_000).toISOString(),
+      user: payload.user,
+    };
+    saveCloudSession(session);
+    return { handled: true, session };
+  } catch {
+    return { handled: true, error: '无法连接云端控制面，请检查网络后重试。' };
+  }
+}
+
+function jwtExpiresAtMs(jwt: string): number {
+  const parts = jwt.split('.');
+  if (parts.length !== 3) {
+    return 0;
+  }
+  try {
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: unknown };
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+// The control JWT is minted with a one-hour lifetime while the opaque session
+// token lives much longer. Refresh the JWT through /api/auth/token (which
+// accepts the opaque session token) whenever it is expired or about to expire.
+let refreshInflight: Promise<CloudSession | null> | null = null;
+
+export async function ensureFreshCloudJWT(): Promise<CloudSession | null> {
+  const session = loadCloudSession();
+  if (!session) {
+    return null;
+  }
+  if (jwtExpiresAtMs(session.jwt) - Date.now() > 60_000) {
+    return session;
+  }
+  refreshInflight ??= (async () => {
+    try {
+      const response = await fetch('/api/auth/token', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${session.token}` },
+        credentials: 'same-origin',
+      });
+      if (!response.ok) {
+        if (response.status === 401) {
+          clearCloudSession();
+        }
+        return null;
+      }
+      const payload = (await response.json().catch(() => null)) as { token?: unknown } | null;
+      if (!payload || typeof payload.token !== 'string') {
+        return null;
+      }
+      const refreshed: CloudSession = { ...session, jwt: payload.token };
+      saveCloudSession(refreshed);
+      return refreshed;
+    } catch {
+      return null;
+    } finally {
+      refreshInflight = null;
+    }
+  })();
+  return refreshInflight;
+}
+
+async function cloudFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const session = await ensureFreshCloudJWT();
+  const headers = new Headers(init.headers);
+  if (session) {
+    // The RS256 control JWT is accepted by both endpoint families: session-aware
+    // REST APIs fall back to JWT verification, while relay/realtime routes only
+    // verify JWTs. The opaque session token would fail on /hosts/ proxies.
+    headers.set('Authorization', `Bearer ${session.jwt}`);
+  }
+  if (init.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const response = await fetch(path, {
+    ...init,
+    headers,
+    credentials: 'same-origin',
+  });
+  if (response.status === 401) {
+    clearCloudSession();
+    throw new CloudAuthError('登录已过期，请重新登录。');
+  }
+  return response;
+}
+
+async function readError(response: Response): Promise<string> {
+  const text = await response.text().catch(() => '');
+  if (!text) {
+    return `HTTP ${response.status}`;
+  }
+  try {
+    const parsed = JSON.parse(text) as { error?: unknown; message?: unknown };
+    if (typeof parsed.error === 'string') {
+      return parsed.error;
+    }
+    if (typeof parsed.message === 'string') {
+      return parsed.message;
+    }
+  } catch {
+    // fall through to the truncated raw body
+  }
+  return text.slice(0, 200);
+}
+
+function trpcData<T>(payload: unknown): T {
+  const entry = Array.isArray(payload) ? payload[0] : payload;
+  const record = entry as { result?: { data?: unknown }; error?: { json?: { message?: string }; message?: string } } | undefined;
+  if (record?.error) {
+    throw new Error(record.error.json?.message ?? record.error.message ?? '主机 RPC 调用失败。');
+  }
+  const data = record?.result?.data;
+  // host-service routers use the superjson transformer: payloads travel as
+  // { json: value, meta? }. Plain JSON values carry no meta, so unwrapping the
+  // envelope is enough — Date/Map values are not part of the mobile contract.
+  if (data && typeof data === 'object' && 'json' in data) {
+    return (data as { json: T }).json;
+  }
+  return data as T;
+}
+
+async function hostTrpc<T>(hostId: string, prefix: string, procedure: string, input: unknown): Promise<T> {
+  const path = `/hosts/${encodeURIComponent(hostId)}${prefix}/trpc/${procedure}?batch=1`;
+  const response = await cloudFetch(path, {
+    method: 'POST',
+    body: JSON.stringify({ '0': { json: input } }),
+  });
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  return trpcData<T>(await response.json());
+}
+
+export class ControlCloudTransport implements RemoteTransport {
+  readonly kind = 'control-cloud' as const;
+
+  async listHosts(): Promise<CloudHost[]> {
+    const response = await cloudFetch('/api/mobile/hosts', { cache: 'no-store' });
+    if (!response.ok) {
+      throw new Error(await readError(response));
+    }
+    const payload = (await response.json()) as { hosts?: CloudHost[] };
+    return Array.isArray(payload.hosts) ? payload.hosts : [];
+  }
+
+  async listSessions(hostId: string, limit = 100): Promise<CloudSessionRecord[]> {
+    const sessions = await hostTrpc<CloudSessionRecord[]>(hostId, '/chat-v3', 'listSessions', { limit });
+    return Array.isArray(sessions) ? sessions : [];
+  }
+
+  async getSession(hostId: string, sessionId: string): Promise<{ session: CloudSessionRecord | null; live: boolean; lastError?: string }> {
+    return hostTrpc(hostId, '/chat-v3', 'getSession', { sessionId });
+  }
+
+  async getItems(hostId: string, sessionId: string): Promise<CloudPageResult> {
+    return hostTrpc<CloudPageResult>(hostId, '/chat-v3', 'getItems', {
+      sessionId,
+      limit: 500,
+      nestedSubagents: true,
+    });
+  }
+
+  async listWorkspaces(hostId: string): Promise<CloudWorkspace[]> {
+    const rows = await hostTrpc<CloudWorkspace[]>(hostId, '', 'workspace.list', {});
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async createSession(hostId: string, workspaceId: string, harness = 'claude-code'): Promise<{ sessionId: string }> {
+    return hostTrpc(hostId, '/chat-v3', 'createSession', {
+      commandId: createCommandId(),
+      workspaceId,
+      harness,
+    });
+  }
+
+  async prompt(hostId: string, sessionId: string, text: string): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'prompt', {
+      commandId: createCommandId(),
+      sessionId,
+      clientId: createCommandId(),
+      content: [{ type: 'text', text }],
+    });
+  }
+
+  async cancelTurn(hostId: string, sessionId: string, turnId: string): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'cancelTurn', {
+      commandId: createCommandId(),
+      sessionId,
+      turnId,
+    });
+  }
+
+  async respondToApproval(hostId: string, sessionId: string, approvalId: string, optionId: string, _optionKind?: string): Promise<void> {
+    // The chat-v3 decision schema carries the picked option verbatim; mapping
+    // option kinds onto accept/decline would drop the optionId the host uses
+    // to tell which button was pressed.
+    await hostTrpc(hostId, '/chat-v3', 'respondToApproval', {
+      commandId: createCommandId(),
+      sessionId,
+      approvalId,
+      decision: { type: 'option', optionId },
+    });
+  }
+
+  async setMode(hostId: string, sessionId: string, modeId: string): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'setMode', {
+      commandId: createCommandId(),
+      sessionId,
+      modeId,
+    });
+  }
+
+  async setConfigOption(hostId: string, sessionId: string, configId: string, value: string): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'setConfigOption', {
+      commandId: createCommandId(),
+      sessionId,
+      configId,
+      value,
+      confirm: true,
+    });
+  }
+
+  async closeSession(hostId: string, sessionId: string): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'closeSession', {
+      commandId: createCommandId(),
+      sessionId,
+    });
+  }
+
+  async renameHost(hostId: string, name: string): Promise<void> {
+    const response = await cloudFetch(`/api/mobile/hosts/${encodeURIComponent(hostId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    });
+    if (!response.ok) {
+      throw new Error(await readError(response));
+    }
+  }
+
+  async deleteHost(hostId: string): Promise<void> {
+    const response = await cloudFetch(`/api/mobile/hosts/${encodeURIComponent(hostId)}`, { method: 'DELETE' });
+    if (!response.ok) {
+      throw new Error(await readError(response));
+    }
+  }
+
+  openStream(
+    hostId: string,
+    sessionId: string,
+    since: CloudCursor | null,
+    onEnvelope: (envelope: CloudEnvelope) => void,
+    onError?: (error: string) => void,
+  ): () => void {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    // Browser WebSocket handshakes cannot carry Authorization headers, and the
+    // session cookie holds the opaque session token while realtime/relay
+    // endpoints verify the RS256 control JWT. The JWT only lives for one hour,
+    // so it is refreshed and baked into the URL again on every reconnect.
+    const buildUrl = async (): Promise<string> => {
+      const params = new URLSearchParams({ deltas: 'text,tool_input', nestedSubagents: '1' });
+      if (since) {
+        // The host parses the resume cursor in its epoch:seq wire format
+        // (chat-protocol parseCursor), not JSON.
+        params.set('since', `${since.epoch}:${since.seq}`);
+      }
+      const session = await ensureFreshCloudJWT();
+      if (session) {
+        params.set('token', session.jwt);
+      }
+      return `${protocol}//${window.location.host}/hosts/${encodeURIComponent(hostId)}/chat-v3/sessions/${encodeURIComponent(sessionId)}/stream?${params.toString()}`;
+    };
+    let closed = false;
+    let socket: WebSocket | null = null;
+    let retry = 0;
+    let timer: number | null = null;
+
+    const connect = (): void => {
+      if (closed) {
+        return;
+      }
+      void buildUrl().then((url) => {
+        if (closed) {
+          return;
+        }
+        socket = new WebSocket(url);
+      socket.addEventListener('open', () => {
+        retry = 0;
+      });
+      socket.addEventListener('message', (event) => {
+        if (typeof event.data !== 'string') {
+          return;
+        }
+        try {
+          const envelope = JSON.parse(event.data) as CloudEnvelope;
+          if (envelope && typeof envelope.sessionId === 'string') {
+            onEnvelope(envelope);
+          }
+        } catch {
+          // Ignore malformed frames; the stream reconnects on close.
+        }
+      });
+      socket.addEventListener('error', () => {
+        onError?.('实时连接中断，正在重连…');
+      });
+      socket.addEventListener('close', () => {
+        if (closed) {
+          return;
+        }
+        const delay = Math.min(1000 * 2 ** retry, 15_000);
+        retry += 1;
+        timer = window.setTimeout(connect, delay);
+      });
+      });
+    };
+    connect();
+    return () => {
+      closed = true;
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
+      socket?.close();
+    };
+  }
+
+  subscribeUserEvents(onEvent: (event: CloudUserEvent) => void): () => void {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const buildUrl = async (): Promise<string> => {
+      const session = await ensureFreshCloudJWT();
+      const suffix = session ? `?token=${encodeURIComponent(session.jwt)}` : '';
+      return `${protocol}//${window.location.host}/v2/user/events${suffix}`;
+    };
+    let closed = false;
+    let socket: WebSocket | null = null;
+    let retry = 0;
+    let reconnectTimer: number | null = null;
+    let pingTimer: number | null = null;
+
+    const connect = (): void => {
+      if (closed) {
+        return;
+      }
+      void buildUrl().then((url) => {
+        if (closed) {
+          return;
+        }
+        socket = new WebSocket(url);
+      socket.addEventListener('open', () => {
+        retry = 0;
+        if (pingTimer !== null) {
+          window.clearInterval(pingTimer);
+        }
+        pingTimer = window.setInterval(() => {
+          if (socket?.readyState === WebSocket.OPEN) {
+            socket.send('ping');
+          }
+        }, 25_000);
+      });
+      socket.addEventListener('message', (event) => {
+        if (typeof event.data !== 'string' || event.data === 'pong') {
+          return;
+        }
+        try {
+          const parsed = JSON.parse(event.data) as CloudUserEvent;
+          if (parsed && typeof parsed.type === 'string') {
+            onEvent(parsed);
+          }
+        } catch {
+          // ignore
+        }
+      });
+      socket.addEventListener('close', () => {
+        if (pingTimer !== null) {
+          window.clearInterval(pingTimer);
+          pingTimer = null;
+        }
+        if (closed) {
+          return;
+        }
+        const delay = Math.min(1000 * 2 ** retry, 20_000);
+        retry += 1;
+        reconnectTimer = window.setTimeout(connect, delay);
+      });
+      });
+    };
+    connect();
+    return () => {
+      closed = true;
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+      }
+      if (pingTimer !== null) {
+        window.clearInterval(pingTimer);
+      }
+      socket?.close();
+    };
+  }
+}
+
+export const cloudTransport = new ControlCloudTransport();
+
+export async function detectCloudDeployment(): Promise<boolean> {
+  try {
+    const response = await fetch('/healthz', { cache: 'no-store' });
+    if (!response.ok) {
+      return false;
+    }
+    const payload = (await response.json()) as { service?: unknown; mode?: unknown };
+    return payload.service === 'yanhuo-control' && payload.mode === 'cloud';
+  } catch {
+    return false;
+  }
+}

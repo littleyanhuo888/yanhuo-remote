@@ -9,6 +9,7 @@
 /* ── 滚动容器 ── */
 .chat-stream {
   flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -17,27 +18,99 @@
 }
 
 .chat-inner {
+  position: relative; /* data-stream-key 行的 offsetTop 以这里为基准,供 prepend 视口锚定 */
   flex: 0 0 auto;
-  padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
+  width: 100%;
+  min-width: 0;
+  padding:
+    12px
+    calc(12px + var(--safe-area-right))
+    calc(24px + var(--safe-area-bottom))
+    calc(12px + var(--safe-area-left));
   display: flex;
   flex-direction: column;
   gap: 12px;
   contain: layout paint;
 }
 
-/* ── 「载入更早消息」胶囊(流顶部,居中,--elev 底) ── */
+/* 每条流式条目的稳定挂载槽:key/锚点测试都打在槽上,内部卡片类型可自由替换。
+ * 注意:msg-image-* / msg-actions 的视觉细节归 ImageLightbox.css,.toolgrp 内部归
+ * ToolGroupCard.css;本文件只控制它们在聊天流中的占位与间距,不做覆盖。 */
+.chat-item {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+/* ── 「载入更早消息」胶囊(流顶部,居中,--elev 底;loading 带旋转点与骨架) ── */
 .chat-earlier {
   flex: 0 0 auto;
   align-self: center;
+  min-height: 32px;
   border-radius: 999px;
   background: var(--elev);
   padding: 7px 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 12px;
   font-weight: 500;
   color: var(--muted);
 }
 .chat-earlier:active { opacity: 0.7; }
-.chat-earlier:disabled { color: var(--faint); opacity: 0.7; }
+.chat-earlier:disabled { color: var(--faint); opacity: 0.85; }
+.chat-earlier-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.chat-earlier-spin {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid var(--faint);
+  border-top-color: var(--fg);
+  animation: chat-earlier-spin 0.9s linear infinite;
+}
+@keyframes chat-earlier-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* 向上分页骨架:三行深浅交替的消息占位,明确表达「顶部正在补历史」。 */
+.chat-earlier-skeleton {
+  flex: 0 0 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chat-earlier-skel {
+  height: 34px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  animation: chat-breathe 1.4s ease-in-out infinite;
+}
+.chat-earlier-skel-a { width: 68%; align-self: flex-start; }
+.chat-earlier-skel-b { width: 52%; align-self: flex-end; animation-delay: 140ms; }
+.chat-earlier-skel-c { width: 76%; align-self: flex-start; animation-delay: 280ms; }
+
+/* 长列表滑窗胶囊:与服务端「载入更早」并列但语义独立——一个展开本地已接收窗口,
+ * 一个向 hostd 请求更早 journal;视觉用 secondary 底区分。 */
+.chat-window-pill {
+  flex: 0 0 auto;
+  align-self: center;
+  min-height: 32px;
+  border-radius: 999px;
+  background: var(--secondary);
+  border: 1px solid var(--hairline);
+  padding: 7px 16px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--blue);
+}
+.chat-window-pill:active { opacity: 0.7; }
 
 /* ── Working… 呼吸行(turn 活跃且尾部无流式光标时) ── */
 .chat-working {
@@ -49,6 +122,7 @@
 .chat-working-text { animation: chat-breathe 1.6s ease-in-out infinite; }
 
 /* ── 粘底「回到最新」悬浮钮:sticky 于滚动视口底缘,36px 圆形 ──
+ * .hit::after 向四周外扩 6px,实际触摸命中区为 48×48px;视觉仍保持补丁 01 的 36px 圆钮。
  * 负 margin 抵消自身高度,不产生额外滚动空间;显隐走 opacity/visibility。 */
 .chat-jump {
   position: sticky;
@@ -79,6 +153,29 @@
 }
 .chat-jump:active { background: var(--elev); }
 
+/* 未读新条数角标:99+ 截断,红色仅作注意力信号;按钮隐藏时随 visibility 一并不可聚焦/不可读。 */
+.chat-jump-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--destructive);
+  border: 1px solid var(--bg);
+  color: var(--fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 @keyframes chat-jump-in {
   from { opacity: 0; transform: translateY(4px) scale(0.92); }
   to { opacity: 1; transform: none; }
@@ -90,8 +187,13 @@
   50% { opacity: 0.35; }
 }
 
-/* ── 审批条目:renderApproval 槽位 / 无渲染器时的占位卡 ── */
-.chat-approval-slot { width: 100%; }
+/* ── 审批条目:renderApproval 槽位 / 无渲染器时的占位卡 ──
+ * ApprovalCard 的入场、收拢、闪烁细节归 approval.css;这里只承载流内槽位、
+ * 队列徽章与无渲染器兜底。深链高亮在兜底卡上给静态 amber 边,正式卡由 ap-flash 自绘。 */
+.chat-approval-slot {
+  width: 100%;
+  min-width: 0;
+}
 .chat-ap-fallback {
   width: 100%;
   background: var(--card);
@@ -99,9 +201,50 @@
   border-left: 3px solid var(--amber);
   border-radius: 12px;
   padding: 12px;
+  transition: border-color 160ms ease-out;
 }
-.chat-ap-title { font-size: 14px; font-weight: 500; line-height: 1.35; color: var(--fg); }
+.chat-approval-highlight .chat-ap-fallback {
+  border-color: var(--amber);
+}
+.chat-ap-fallback-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.chat-ap-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--fg);
+}
+.chat-ap-count {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .chat-ap-wait { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.chat-ap-cancel {
+  margin-top: 8px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-ap-cancel:active { color: var(--fg); background: var(--elev); }
+
+/* 连续工具分组卡只约束流内占位;.toolgrp 行高、状态点、0fr↔1fr 组动画均在 ToolGroupCard.css。 */
+.chat-item-tool_group {
+  width: 100%;
+}
 
 /* ── 消息气泡 ── */
 .msg-row { display: flex; flex-direction: column; }
@@ -481,13 +624,31 @@ a.chat-md-link {
   user-select: text;
 }
 
-/* ── reduced-motion:光标/旋转/呼吸全部静态化(兜住 tokens.css 的 0.01ms 通杀) ── */
+/* ── reduced-motion:光标/旋转/呼吸/入场全部静态化(兜住 tokens.css 的 0.01ms 通杀) ── */
 @media (prefers-reduced-motion: reduce) {
   .msg-md.msg-streaming::after,
   .th-body.th-streaming::after,
   .tool-st-run,
   .chat-working-text,
-  .th-dots {
+  .th-dots,
+  .chat-earlier-spin,
+  .chat-earlier-skel,
+  .chat-jump.chat-show {
     animation: none;
   }
+
+  .chat-jump,
+  .chat-ap-fallback {
+    transition: none;
+  }
+}
+.notice-subagent-link{margin-left:auto;border:0;background:transparent;color:var(--blue);font-size:12px;font-weight:650;white-space:nowrap}
+
+/* P2-3:工具卡标题强制左对齐(按钮默认居中会抵消 flex 布局)。 */
+.tool-head {
+  text-align: left;
+  justify-content: flex-start;
+}
+.tool-title {
+  text-align: left;
 }

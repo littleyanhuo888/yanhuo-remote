@@ -4,14 +4,27 @@
  *   §Workspace 行(.ws-row 家族)与 §列表与导航增强(05-lists-nav:
  *   搜索条 / 空态 / 组头 / 按压反馈),偏差处均因移动端硬性规则
  *   (输入 16px、可点目标 ≥44px)向上调整。
- * 类名前缀:hosts- / sess-;颜色一律引用 styles/tokens.css 的 var(--*)。
+ * 类名前缀:hosts- / sess-;长按菜单/下拉刷新/骨架为两视图共用无前缀家族
+ *   (ctx- / ptr- / skel-);颜色一律引用 styles/tokens.css 的 var(--*)。
+ *
+ * Wave 3 结构契约:两视图根都是 flex 列容器(overflow hidden),
+ * 真正的滚动容器是内部 .hosts-scroll / .sess-scroll —— 下拉刷新手势
+ * 只挂在真滚动容器上,内容位移由 .hosts-pull / .sess-pull 承载。
  * ═══════════════════════════════════════════════════════════════════════ */
 
-/* ── 视图头行(标题 + 右侧 44px 动作钮,按钮镜像 demo .hbtn) ── */
+/* ── 视图骨架:固定头 + 内部滚动区(+ 会话视图固定底栏) ── */
+.hosts-root {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  background: var(--bg);
+}
+
 .hosts-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -49,6 +62,135 @@
   }
 }
 
+/* ── 真滚动容器(全局 .view-scroll 提供内边距,这里提供滚动行为) ── */
+.hosts-scroll,
+.sess-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 下拉位移承载层:transform 由 usePullToRefresh contentStyle 驱动;
+ * position:relative 同时充当刷新指示器的定位上下文。 */
+.hosts-pull,
+.sess-pull {
+  position: relative;
+}
+
+/* ── 下拉刷新指示器:静止时藏在内容顶缘上方(负位裁切 + opacity 0),
+ * 下拉时随内容位移从顶缘滑出;旋转进度由视图层按 progress 内联驱动。 ── */
+.ptr-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+  transform: translateY(-100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.ptr-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  width: 15px;
+  height: 15px;
+}
+
+.ptr-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.ptr-icon-spin {
+  animation: views-rotate 0.8s linear infinite;
+}
+
+.ptr-label {
+  font-size: 11px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+/* ── 加载骨架屏(首屏无数据时替代 spinner 横幅;reduced-motion 由全局开关静止化) ── */
+.skel-list {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+}
+
+.skel-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px;
+}
+
+.skel-row + .skel-row {
+  border-top: 1px solid var(--hairline);
+}
+
+.skel-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.skel-lines {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.skel-line {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+}
+
+.skel-line-title {
+  width: 46%;
+}
+
+.skel-line-sub {
+  width: 72%;
+  height: 10px;
+}
+
+.skel-dot,
+.skel-line {
+  background: linear-gradient(90deg, var(--elev) 25%, var(--secondary) 50%, var(--elev) 75%);
+  background-size: 200% 100%;
+  animation: skel-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes skel-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.skel-hint {
+  align-self: center;
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
 /* ── 主机行(WorkspaceRowFrame 风格,镜像 demo .ws-row 家族) ── */
 .hosts-list {
   display: flex;
@@ -83,16 +225,16 @@
   transform: scale(0.985);
 }
 
-.hosts-dot {
-  flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--idle);
+/* 状态点槽位:固宽保持行对齐;离线灰化走灰阶滤镜(注意力枚举无 offline 态,
+ * 实现无关 —— 无论点内部用色如何,灰阶后都呈中性灰)。 */
+.hosts-att {
+  width: 14px;
+  justify-content: center;
 }
 
-.hosts-dot-off {
-  background: var(--faint);
+.hosts-att-off {
+  filter: grayscale(1);
+  opacity: 0.55;
 }
 
 .hosts-main {
@@ -129,17 +271,47 @@
   color: var(--muted);
 }
 
-/* ── 状态横幅变体(叠加在全局 .banner 之上) ── */
+/* ── 状态横幅变体(叠加在全局 .banner 之上):错误 = 红左缘 + 重试钮 ── */
 .hosts-err,
 .sess-err {
   border-left: 3px solid var(--failed);
 }
 
-.hosts-spinner,
-.sess-spinner {
-  display: inline-flex;
-  color: var(--muted);
-  animation: views-rotate 0.9s linear infinite;
+.hosts-err-text,
+.sess-err-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hosts-retry,
+.sess-retry {
+  flex: 0 0 auto;
+  min-height: 32px;
+  position: relative;
+  border-radius: 999px;
+  background: var(--secondary);
+  padding: 4px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+/* 命中区补偿:视觉 32px,纵向 ±6px 扩到 44px */
+.hosts-retry::after,
+.sess-retry::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+
+.hosts-retry:active,
+.sess-retry:active {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.hosts-error-hint {
+  padding: 0 24px;
+  text-align: center;
 }
 
 /* ── 空态(补丁 05 .list-empty 家族;白底按钮提升至 44px 触控标准) ── */
@@ -193,7 +365,7 @@
   opacity: 0.8;
 }
 
-/* ── 会话视图骨架:固定头 + 搜索条 + 内部滚动区 + 固定底栏 ── */
+/* ── 会话视图骨架:固定头 + 搜索条 + 筛选条 + 内部滚动区 + 固定底栏 ── */
 .sess-root {
   flex: 1 1 auto;
   min-height: 0;
@@ -296,13 +468,54 @@
   background: rgba(255, 255, 255, 0.2);
 }
 
-/* ── 滚动区(全局 .view-scroll 提供内边距,这里提供滚动行为) ── */
-.sess-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
+/* ── 筛选条(全部/进行中/已归档):32px 视觉 chip + 纵向 ±6px 透明扩热区到 44px ── */
+.sess-filters {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sess-filters::-webkit-scrollbar {
+  display: none;
+}
+
+.sess-filter-chip {
+  position: relative;
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--elev);
+  color: var(--muted);
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.sess-filter-chip::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+
+.sess-filter-chip:active {
+  background: var(--secondary);
+  color: var(--fg);
+}
+
+.sess-filter-chip-on,
+.sess-filter-chip-on:active {
+  background: var(--fg);
+  color: var(--bg);
+  font-weight: 500;
 }
 
 /* 日期分组头:按分派要求沿用全局 .view-head 样式,仅对齐列表缩进 */
@@ -325,7 +538,7 @@
   text-align: left;
   padding: 12px;
   border-radius: 12px;
-  transition: transform 80ms ease-out;
+  transition: transform 80ms ease-out, opacity 120ms ease-out;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -348,6 +561,19 @@
 .sess-row-interrupted {
   box-shadow: inset 3px 0 0 var(--amber);
 }
+
+/* 已归档会话:整行降不透明度,与进行中列表视觉分层 */
+.sess-row-archived {
+  opacity: 0.55;
+}
+
+/* 行首注意力点槽位(AttentionDot 统一实现,本文件不再自造 ping) */
+.sess-att {
+  width: 14px;
+  justify-content: center;
+}
+
+/* 中断横幅内的注意力点:行内固宽槽位即可,无需额外样式,保留类钩子 */
 
 .sess-badge {
   flex: 0 0 auto;
@@ -389,40 +615,18 @@
   -webkit-box-orient: vertical;
 }
 
+.sess-pin-mark {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  color: var(--faint);
+}
+
 .sess-time {
   flex: 0 0 auto;
   font-size: 12px;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
-}
-
-/* ── 中断横幅红点(镜像 demo .ping.failed) ── */
-.sess-ping {
-  position: relative;
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  color: var(--failed);
-}
-
-.sess-ping::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 999px;
-  background: currentColor;
-  box-shadow: 0 0 0 4px rgba(240, 69, 69, 0.12);
-  animation: sess-ping-anim 1.5s ease-in-out infinite;
-}
-
-@keyframes sess-ping-anim {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.6);
-  }
 }
 
 /* ── 搜索无结果空态(镜像 demo .search-empty;按钮提升至 44px) ── */
@@ -485,9 +689,10 @@
   opacity: 0.4;
 }
 
-/* ── 长按上下文菜单(镜像补丁 05 .ctx-* 家族;行高 44px,删除项红字) ── */
-/* 遮罩:半透明(令牌色 + opacity),点击 / Esc / 滚动关闭菜单 */
-.sess-ctx-scrim {
+/* ── 长按上下文菜单(HostsView/SessionsView 共用;镜像补丁 05 .ctx-* 家族) ── */
+/* 遮罩:半透明(令牌色 + opacity),点击 / Esc / 滚动关闭菜单;
+ * 是两视图根(flex 列容器、非滚动)的直接子元素,绝不随内容滚动。 */
+.ctx-scrim {
   position: absolute;
   inset: 0;
   z-index: 70;
@@ -496,7 +701,7 @@
 }
 
 /* popover:卡片底、圆角 12、白10边、120ms 缩放淡入;位置由视图层 JS 定位 */
-.sess-ctx-pop {
+.ctx-pop {
   position: absolute;
   width: 248px;
   background: var(--card);
@@ -505,10 +710,10 @@
   z-index: 71;
   overflow: hidden;
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
-  animation: sess-ctx-in 120ms ease-out;
+  animation: ctx-in 120ms ease-out;
 }
 
-@keyframes sess-ctx-in {
+@keyframes ctx-in {
   from {
     opacity: 0;
     transform: scale(0.96);
@@ -520,7 +725,17 @@
   }
 }
 
-.sess-ctx-item {
+/* 后端写失败的内联错误行:菜单保持打开可重试,原文中文错误 */
+.ctx-error {
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--failed);
+  border-bottom: 1px solid var(--hairline);
+  word-break: break-all;
+}
+
+.ctx-item {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -532,40 +747,74 @@
   color: var(--fg);
 }
 
-.sess-ctx-item:active {
+.ctx-item:active {
   background: var(--secondary);
 }
 
-.sess-ctx-item + .sess-ctx-item {
+.ctx-item + .ctx-item {
   border-top: 1px solid var(--hairline);
 }
 
-.sess-ctx-ic {
+.ctx-item:disabled {
+  opacity: 0.45;
+}
+
+.ctx-item:disabled:active {
+  background: transparent;
+}
+
+.ctx-ic {
   flex: 0 0 auto;
   display: flex;
   color: var(--muted);
 }
 
-.sess-ctx-label {
+.ctx-label {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-/* 危险项(删除):红字,含图标 */
-.sess-ctx-item-danger,
-.sess-ctx-item-danger .sess-ctx-ic {
+/* 危险项(删除/解绑):红字,含图标 */
+.ctx-item-danger,
+.ctx-item-danger .ctx-ic {
   color: var(--failed);
 }
 
+/* 二次确认态:红底强调,文案变为「再次点击确认…」 */
+.ctx-item-confirm {
+  background: rgba(240, 69, 69, 0.12);
+}
+
+.ctx-item-confirm:active {
+  background: rgba(240, 69, 69, 0.2);
+}
+
+/* busy 进行中:行内小 spinner 替换动作图标 */
+.ctx-spin {
+  display: inline-flex;
+  animation: views-rotate 0.9s linear infinite;
+}
+
+/* 菜单尾注(主机名等上下文提示) */
+.ctx-caption {
+  padding: 8px 14px;
+  font-size: 11px;
+  color: var(--faint);
+  border-top: 1px solid var(--hairline);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* 重命名:内联输入 + 确认;44px 触控标准 + 16px 输入(硬性规则优先于 demo 36px) */
-.sess-ctx-rename {
+.ctx-rename {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
 }
 
-.sess-ctx-input {
+.ctx-input {
   flex: 1 1 auto;
   min-width: 0;
   height: 44px;
@@ -578,11 +827,15 @@
   outline: none;
 }
 
-.sess-ctx-input:focus {
+.ctx-input:focus {
   border-color: rgba(255, 255, 255, 0.3);
 }
 
-.sess-ctx-ok {
+.ctx-input:disabled {
+  opacity: 0.5;
+}
+
+.ctx-ok {
   flex: 0 0 auto;
   height: 44px;
   border-radius: 6px;
@@ -593,8 +846,28 @@
   font-weight: 500;
 }
 
-.sess-ctx-ok:active {
+.ctx-ok:active {
   opacity: 0.8;
+}
+
+.ctx-ok:disabled {
+  opacity: 0.5;
+}
+
+/* 离线/演示降级的本地提示(无后端回调时,绝不做假持久化) */
+.ctx-notice {
+  padding: 14px;
+}
+
+.ctx-notice-text {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.ctx-notice-ok {
+  margin-top: 10px;
+  width: 100%;
 }
 
 /* ── 删除行 240ms 高度收起(补丁 05 规格;起始高度由 JS 锁定后压到 0) ──
@@ -631,4 +904,81 @@
 
 .hosts-pair svg {
   flex: 0 0 auto;
+}
+
+.sess-subagent-btn {
+  border: 1px solid var(--border);
+  background: var(--elev);
+  color: var(--fg);
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 12px;
+  margin-right: 6px;
+}
+
+.sess-child-toggle {
+  display: block;
+  width: calc(100% - 24px);
+  margin: -4px auto 7px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+.sess-child-indent {
+  margin-left: 22px;
+  border-left: 2px solid var(--border);
+  padding-left: 6px;
+}
+
+.chat-parent-link {
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 650;
+  padding: 2px 0;
+  text-align: left;
+}
+
+/* P2-1:主机名是用户数据,不得被 .view-head 的全大写化影响
+ * (「测试主机-Windows」不应显示成「测试主机-WINDOWS」)。 */
+.sess-head .view-head {
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+/* P2-1:子代理徽章 — 紫色小圆点 + 角色名,紧凑不再截断。 */
+.sess-badge-subagent {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 110px;
+  color: var(--violet);
+}
+
+.sess-badge-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--violet);
+}
+
+/* ── reduced-motion 补充降级(全局 kill 开关之外的语义化收尾) ──
+ * 骨架屏静止后仍保持可见占位;刷新指示器旋转停在当前角度。 */
+@media (prefers-reduced-motion: reduce) {
+  .skel-dot,
+  .skel-line {
+    animation: none;
+    background: var(--elev);
+  }
+
+  .sess-filter-chip {
+    transition: none;
+  }
 }

@@ -1,14 +1,17 @@
 {
-  "name": "烟火远程控制台",
+  "name": "烟火远程 · Coding Agent 控制台",
   "short_name": "烟火远程",
-  "description": "查看在线主机并调用远程 RPC 的 M0 原型。",
+  "description": "手机与平板上的远程 Coding Agent 控制台：连接主机、跟进会话、处理审批并掌握任务进展。",
+  "lang": "zh-CN",
+  "dir": "ltr",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "background_color": "#0f0f0f",
   "theme_color": "#171717",
+  "categories": ["developer", "productivity", "utilities"],
   "icons": [
     {
       "src": "/icons/icon.svg",
@@ -51,14 +54,14 @@
     {
       "name": "主机",
       "short_name": "主机",
-      "description": "查看在线主机列表",
+      "description": "查看在线主机并选择工作区",
       "url": "/?view=hosts",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "会话",
       "short_name": "会话",
-      "description": "进入会话列表",
+      "description": "查看并继续远程 Coding Agent 会话",
       "url": "/?view=sessions",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }

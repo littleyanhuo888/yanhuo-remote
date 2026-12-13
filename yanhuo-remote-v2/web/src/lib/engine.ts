@@ -19,7 +19,8 @@ export interface ChatSourceCallbacks {
 }
 
 export interface ChatEventSource {
-  readonly kind: 'journal' | 'mock';
+  /** realtime:M1.5 事件流推送源(SSE/WSS),断线自动降级 journal 轮询(realtime.ts)。 */
+  readonly kind: 'journal' | 'mock' | 'realtime';
   start(): void;
   stop(): void;
 }
@@ -79,14 +80,17 @@ export class JournalPoller implements ChatEventSource {
     }
   };
 
-  constructor(opts: { settings: ConnectionSettings; hostId: string; sessionId: string; callbacks: ChatSourceCallbacks }) {
+  constructor(opts: { settings: ConnectionSettings; hostId: string; sessionId: string; callbacks: ChatSourceCallbacks; initialSinceSeq?: number }) {
     this.settings = opts.settings;
     this.hostId = opts.hostId;
     this.sessionId = opts.sessionId;
     this.callbacks = opts.callbacks;
     // A new poller pairs with a freshly reset aggregator, so replay from zero;
     // this instance's in-memory cursor is what reconnects continue from.
-    this.sinceSeq = 0;
+    // RealtimeEventSource 的轮询兜底是个例外:它把已送达游标经 initialSinceSeq
+    // 传入,避免降级时全量重放;显式缺省/非正数行为与旧版完全一致(从 0 重放)。
+    const initial = opts.initialSinceSeq;
+    this.sinceSeq = typeof initial === 'number' && Number.isFinite(initial) && initial > 0 ? Math.floor(initial) : 0;
   }
 
   start(): void {
@@ -197,6 +201,8 @@ export class MockEventSource implements ChatEventSource {
   private stopped = true;
   private seq = 0;
   private timers: number[] = [];
+  /** P2-3:当前 pending 审批对应的工具行 id —— 审批后续剧本必须更新同一行。 */
+  private pendingApprovalToolCallId: string | null = null;
 
   constructor(opts: { sessionId: string; callbacks: ChatSourceCallbacks }) {
     this.sessionId = opts.sessionId;
@@ -227,7 +233,10 @@ export class MockEventSource implements ChatEventSource {
       return;
     }
     if (/删|危险|测试/.test(text)) {
-      this.runScript(approvalScript(text));
+      // P2-3:审批剧本的工具 id 由事件源持有,审批后续剧本更新同一行。
+      const toolCallId = `tool-${Date.now()}`;
+      this.pendingApprovalToolCallId = toolCallId;
+      this.runScript(approvalScript(text, toolCallId));
     } else if (/报错|失败/.test(text)) {
       this.runScript(failureScript(text));
     } else {
@@ -235,12 +244,14 @@ export class MockEventSource implements ChatEventSource {
     }
   }
 
-  /** 审批响应:继续审批分支剧本。 */
+  /** 审批响应:继续审批分支剧本(沿用待审工具行的 id)。 */
   resolveApproval(requestId: string, optionId: string): void {
     if (this.stopped) {
       return;
     }
-    this.runScript(approvalContinueScript(requestId, optionId));
+    const toolCallId = this.pendingApprovalToolCallId ?? `tool-${Date.now()}`;
+    this.pendingApprovalToolCallId = null;
+    this.runScript(approvalContinueScript(requestId, optionId, toolCallId));
   }
 
   /** 审批撤回(模拟 $/cancel_request):立即单条发射。 */

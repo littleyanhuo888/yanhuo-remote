@@ -1,0 +1,162 @@
+/* ═══════════════════════════════════════════════════════════════════════
+ * markdown 渲染引擎 v2 视觉 — 只管 markdown 元素,不改全局 chat.css。
+ * 颜色全部引用 styles/tokens.css 的 var(--*);dark-only;无外部字体/图片。
+ * 覆盖 chat.css 既有规则处一律用更高特异度(双类选择器),不依赖加载顺序。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── H3/H4(H1=16/H2=15 已在 chat.css,此处向下降排) ── */
+.chat-md-h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 8px 0 2px;
+}
+.chat-md-h4 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 6px 0 2px;
+  color: var(--muted);
+}
+
+/* ── 水平线 ── */
+hr.chat-md-hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 12px 0;
+}
+
+/* ── 引用块:左侧 3px 竖条,内部可嵌套(深度由渲染器限制) ── */
+.chat-md-quote {
+  display: block;
+  margin: 6px 0;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+.chat-md-quote .chat-md-quote {
+  margin: 4px 0;
+}
+
+/* ── GFM 表格:外层横向滚动容器,卡片式边框 ── */
+.chat-md-tablewrap {
+  margin: 8px 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.chat-md-table {
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: normal;
+  min-width: 100%;
+}
+.chat-md-table th,
+.chat-md-table td {
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--hairline);
+}
+.chat-md-table th {
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--elev);
+  border-bottom: 1px solid var(--border);
+}
+.chat-md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* ── 代码块顶条:44px 高,右侧 44px 预留给复制钮(chat.css 绝对定位原位) ──
+ * 复制钮视觉正好落在顶条右端,命中区 44×44 不变。 */
+.chat-md-codebar {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 48px 0 12px;
+  background: var(--bg-deep);
+  border-radius: 8px 8px 0 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.chat-md-lang {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+
+/* pre 覆写(特异度 0-2-0 胜 chat.css 的 .chat-md-code pre 0-1-1):
+ * 复制钮已上移顶条,pre 不再预留右侧 56px;顶条圆角与 pre 下圆角拼成一张卡。 */
+.chat-md-code .chat-md-pre {
+  border-radius: 0 0 8px 8px;
+  padding: 10px 12px;
+  user-select: text;
+}
+
+/* 「+N 行已折叠」胶囊:镜像工具卡 tool-more 的 amber mono 语言(单向展开) */
+.chat-md-more {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  min-height: 40px;
+  padding: 8px 0;
+  border-radius: 999px;
+  background: var(--secondary);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--amber);
+  text-align: center;
+}
+.chat-md-more:active {
+  opacity: 0.7;
+}
+
+/* ── 词法着色 token 色(全部令牌):经典 dark 语义映射 ── */
+.chat-md-tk-kw {
+  color: var(--violet);
+}
+.chat-md-tk-str {
+  color: var(--idle);
+}
+.chat-md-tk-num {
+  color: var(--amber);
+}
+.chat-md-tk-com {
+  color: var(--faint);
+}
+.chat-md-tk-key {
+  color: var(--blue);
+}
+.chat-md-tk-fn {
+  color: var(--blue);
+}
+.chat-md-tk-var {
+  color: var(--working);
+}
+.chat-md-tk-flg {
+  color: var(--blue);
+}
+.chat-md-tk-dec {
+  color: var(--violet);
+}
+
+/* diff 行首语义着色:与工具卡 diff 色系一致(hunk 用令牌蓝) */
+.chat-md-tk-add {
+  color: var(--idle);
+}
+.chat-md-tk-del {
+  color: var(--destructive);
+}
+.chat-md-tk-hunk {
+  color: var(--blue);
+}
+.chat-md-tk-meta {
+  color: var(--faint);
+}

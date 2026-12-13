@@ -1,0 +1,36 @@
+# Node 依赖
+node_modules/
+
+# Capacitor 同步生成的 Web 资产与桥接配置（由 npx cap sync android 再生成）
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/src/main/res/xml/config.xml
+
+# Android/Gradle 构建产物
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/.externalNativeBuild/
+android/.cxx/
+android/.idea/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.iml
+*.hprof
+
+# 本机 SDK/签名配置，绝不入库
+android/local.properties
+local.properties
+*.keystore
+*.jks
+*.p12
+*.pfx
+
+# 日志与临时文件
+*.log
+.tmp/

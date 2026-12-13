@@ -1,14 +1,44 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { CloudApp } from './views/CloudApp';
+import { consumeCloudOAuthCallback, detectCloudDeployment, loadCloudSession } from './lib/transport/cloud';
 import './styles/tokens.css';
 import './app.css';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+async function resolveSurface(): Promise<'cloud' | 'relay'> {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('relay') === '1') {
+      return 'relay';
+    }
+  } catch {
+    // ignore
+  }
+  if (await detectCloudDeployment()) {
+    return 'cloud';
+  }
+  return loadCloudSession() ? 'cloud' : 'relay';
+}
+
+async function bootstrap(): Promise<void> {
+  const surface = await resolveSurface();
+  let initialError: string | undefined;
+  if (surface === 'cloud') {
+    const callback = await consumeCloudOAuthCallback();
+    initialError = callback.error;
+  }
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ErrorBoundary>
+        {surface === 'cloud' ? <CloudApp initialError={initialError} /> : <App />}
+      </ErrorBoundary>
+    </StrictMode>,
+  );
+}
+
+void bootstrap();
 
 // ── PWA 更新提示:检测到新 SW 时页面底部出现提示条,点击刷新 ──
 // App.tsx / app.css 不动,提示条样式全部内联,颜色只用 var(--*) 令牌。

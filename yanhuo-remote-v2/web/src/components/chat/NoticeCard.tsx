@@ -3,6 +3,7 @@ import type { NoticeItem } from '../../lib/viewModels';
 
 export interface NoticeCardProps {
   item: NoticeItem;
+  onOpenSubagent?: (sessionId: string) => void;
 }
 
 function noticeIcon(level: NoticeItem['level']) {
@@ -67,11 +68,12 @@ function noticeIcon(level: NoticeItem['level']) {
  * 通知卡:三色 info→var(--idle) / warning→var(--amber) / error→var(--failed);
  * 左侧 3px 色条 + 对应图标(信息 / 警告 / 圆叉)+ 13px 文本。
  */
-function NoticeCardInner({ item }: NoticeCardProps) {
+function NoticeCardInner({ item, onOpenSubagent }: NoticeCardProps) {
   return (
     <div className={`notice-card notice-${item.level}`}>
       <span className="notice-ico">{noticeIcon(item.level)}</span>
       <span className="notice-text">{item.text}</span>
+      {item.subagentSessionId && onOpenSubagent ? <button type="button" className="notice-subagent-link" onClick={() => onOpenSubagent(item.subagentSessionId!)}>查看子代理实时流 →</button> : null}
     </div>
   );
 }

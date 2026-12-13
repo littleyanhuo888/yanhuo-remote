@@ -1,0 +1,178 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  clearCloudSession,
+  consumeCloudOAuthCallback,
+  detectCloudDeployment,
+  loadCloudSession,
+  saveCloudSession,
+} from './cloud';
+import type { CloudSession } from './types';
+
+function jsonResponse(body: unknown, init: { status?: number } = {}): Response {
+  const status = init.status ?? 200;
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: '',
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  } as Response;
+}
+
+function makeSession(overrides: Partial<CloudSession> = {}): CloudSession {
+  return {
+    token: 'session-token',
+    jwt: 'jwt-token',
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    user: { id: 'user-1', name: 'alice' },
+    ...overrides,
+  } as CloudSession;
+}
+
+describe('cloud transport auth helpers', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.history.replaceState({}, '', '/');
+    vi.unstubAllGlobals();
+  });
+
+  it('consumes ?oauth_ticket once, stores the session and strips the URL', async () => {
+    window.history.replaceState({}, '', '/?oauth_ticket=ticket-1');
+    const fetchMock = vi.fn(async (_input: unknown) =>
+      jsonResponse({
+        token: 'session-token',
+        jwt: 'jwt-token',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        user: { id: 'user-1', name: 'alice' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const outcome = await consumeCloudOAuthCallback();
+    expect(outcome.handled).toBe(true);
+    expect(outcome.session?.token).toBe('session-token');
+    expect(outcome.session?.user?.name).toBe('alice');
+    expect(window.location.search).toBe('');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/auth/mobile/yanhuo/exchange');
+
+    // 再次调用不得重复消费同一张票据。
+    const again = await consumeCloudOAuthCallback();
+    expect(again.handled).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces oauth_error query params as friendly errors', async () => {
+    window.history.replaceState({}, '', '/?oauth_error=invalid_state');
+    const outcome = await consumeCloudOAuthCallback();
+    expect(outcome.handled).toBe(true);
+    expect(outcome.error).toBe('登录请求已过期，请重新发起。');
+    expect(window.location.search).toBe('');
+  });
+
+  it('reports exchange failures instead of storing partial sessions', async () => {
+    window.history.replaceState({}, '', '/?oauth_ticket=ticket-1');
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown) => jsonResponse({ error: 'ticket expired' }, { status: 401 })));
+    const outcome = await consumeCloudOAuthCallback();
+    expect(outcome.handled).toBe(true);
+    expect(outcome.error).toBe('登录票据已失效，请重新登录。');
+    expect(outcome.session).toBeUndefined();
+    expect(loadCloudSession()).toBeNull();
+  });
+
+  it('expires stored sessions and ignores forged shapes', () => {
+    saveCloudSession(makeSession({ expiresAt: new Date(Date.now() - 1).toISOString() }));
+    expect(loadCloudSession()).toBeNull();
+    saveCloudSession({ token: 'abc', user: { id: 'u', name: 'u' } } as never);
+    expect(loadCloudSession()).toBeNull();
+    saveCloudSession(makeSession());
+    expect(loadCloudSession()?.token).toBe('session-token');
+    clearCloudSession();
+    expect(loadCloudSession()).toBeNull();
+  });
+
+  it('detects cloud deployments from /healthz', async () => {
+    const fetchMock = vi.fn(async (_input: unknown) => jsonResponse({ service: 'yanhuo-control', mode: 'cloud' }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await detectCloudDeployment()).toBe(true);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/healthz');
+  });
+
+  it('reports non-cloud deployments when the health endpoint differs or is absent', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown) => jsonResponse({ service: 'yanhuo-relay' })));
+    expect(await detectCloudDeployment()).toBe(false);
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown) => jsonResponse({}, { status: 404 })));
+    expect(await detectCloudDeployment()).toBe(false);
+  });
+});
+
+function fakeJwt(expSeconds: number): string {
+  const payload = btoa(JSON.stringify({ exp: expSeconds }));
+  const encoded = payload.split('+').join('-').split('/').join('_').replace(/=+$/, '');
+  return ['eyJhbGciOiJSUzI1NiJ9', encoded, 'sig'].join('.');
+}
+
+describe('ControlCloudTransport tRPC wire format', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+    saveCloudSession({
+      token: 'session-token',
+      jwt: fakeJwt(Math.floor(Date.now() / 1000) + 3600),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      user: { id: 'user-1', name: 'alice' },
+    } as never);
+  });
+
+  it('encodes inputs as superjson envelopes and unwraps superjson responses', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse([{ result: { data: { json: [{ sessionId: 's1', scopeId: 'w1', harness: 'claude-code', status: 'running', updatedAt: 1, live: true }] } } }]),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { cloudTransport } = await import('./cloud');
+    const sessions = await cloudTransport.listSessions('org:machine');
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]?.sessionId).toBe('s1');
+    const [url, init] = (fetchMock.mock.calls as unknown as Array<[unknown, RequestInit?]>)[0] as [unknown, RequestInit];
+    expect(String(url)).toContain('/hosts/org%3Amachine/chat-v3/trpc/listSessions');
+    expect(String(url)).toContain('batch=1');
+    const body = JSON.parse(String(init.body)) as Record<string, { json?: unknown }>;
+    expect(body['0']?.json).toEqual({ limit: 100 });
+    expect(new Headers(init.headers).get('authorization')).toMatch(/^Bearer eyJ/);
+  });
+
+  it('surfaces superjson error envelopes as Error messages', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse([{ error: { json: { message: 'session not found', code: -32004 } } }]),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { cloudTransport } = await import('./cloud');
+    await expect(cloudTransport.getSession('org:machine', 's1')).rejects.toThrow('session not found');
+  });
+
+  it('refreshes an expired JWT through /api/auth/token before calling the host', async () => {
+    const expiredJwt = fakeJwt(Math.floor(Date.now() / 1000) - 10);
+    saveCloudSession({
+      token: 'session-token',
+      jwt: expiredJwt,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      user: { id: 'user-1', name: 'alice' },
+    } as never);
+    const freshJwt = fakeJwt(Math.floor(Date.now() / 1000) + 3600);
+    const fetchMock = vi.fn(async (input: unknown) => {
+      if (String(input).includes('/api/auth/token')) {
+        return jsonResponse({ token: freshJwt });
+      }
+      return jsonResponse({ hosts: [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { cloudTransport } = await import('./cloud');
+    await cloudTransport.listHosts();
+    const calls = fetchMock.mock.calls as Array<[unknown, RequestInit?]>;
+    const tokenCall = calls.find((c) => String(c[0]).includes('/api/auth/token'));
+    expect(tokenCall).toBeDefined();
+    expect(new Headers(tokenCall?.[1]?.headers).get('authorization')).toBe('Bearer session-token');
+    const hostsCall = calls.find((c) => String(c[0]).includes('/api/mobile/hosts'));
+    expect(new Headers(hostsCall?.[1]?.headers).get('authorization')).toBe(`Bearer ${freshJwt}`);
+  });
+});

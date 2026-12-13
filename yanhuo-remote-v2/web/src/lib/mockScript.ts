@@ -135,9 +135,11 @@ export function promptScript(text: string): ScriptedStep[] {
   ];
 }
 
-/** 审批分支:用户 prompt → 工具 pending → permission_request(等待响应)。 */
-export function approvalScript(text: string): ScriptedStep[] {
-  const toolCallId = `tool-${Date.now()}`;
+/** 审批分支:用户 prompt → 工具 pending → permission_request(等待响应)。
+ * P2-3:toolCallId 必须由调用方(MockEventSource)生成并持有 —— 审批通过后的
+ * approvalContinueScript 要用同一个 id 更新同一行工具卡;各写各的随机 id
+ * 会让原工具行永远 pending 转圈、并凭空多出一行「工具调用」。 */
+export function approvalScript(text: string, toolCallId: string): ScriptedStep[] {
   return [
     { delayMs: 150, eventType: 'user_prompt', payload: { kind: 'user_prompt', text } },
     { delayMs: 280, eventType: 'agent_thought_chunk', payload: { kind: 'agent_thought_chunk', messageId: 'th-2', text: '这个操作有风险,需要用户确认。' } },
@@ -166,10 +168,10 @@ export function approvalScript(text: string): ScriptedStep[] {
   ];
 }
 
-/** 审批通过后:工具完成 → 流式回答 → usage → turn 完成。 */
-export function approvalContinueScript(requestId: string, optionId: string): ScriptedStep[] {
+/** 审批通过后:工具完成 → 流式回答 → usage → turn 完成。
+ * P2-3:toolCallId 沿用 approvalScript 的同一 id(由 MockEventSource 持有)。 */
+export function approvalContinueScript(requestId: string, optionId: string, toolCallId: string): ScriptedStep[] {
   const messageId = `m-ap-${Date.now()}`;
-  const toolCallId = `tool-${Date.now()}`;
   const allowed = optionId.startsWith('allow');
   return [
     { delayMs: 220, eventType: 'permission_resolved', payload: { kind: 'permission_resolved', raw: { requestId, optionId } } },

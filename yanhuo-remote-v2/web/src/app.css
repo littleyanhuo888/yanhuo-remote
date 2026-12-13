@@ -293,6 +293,7 @@
 }
 
 .app-field {
+  display: block;
   margin-bottom: 12px;
 }
 
@@ -399,4 +400,164 @@
   color: #fbbf24;
   font-size: 12px;
   line-height: 1.55;
+}
+
+/* P2-1:子代理会话头部含「返回主代理会话」三行时,固定 54px 会垂直溢出,
+ * 改为最小高度 + 自动伸展。 */
+.chat-head {
+  min-height: 54px;
+  height: auto;
+  padding: 6px 8px;
+}
+
+/* P2-2:配对码一键复制按钮行与命令换行展示。 */
+.pair-copy-row {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+.pair-copy-btn {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  font-size: 13px;
+  min-height: 40px;
+}
+.pair-cmd {
+  display: inline-block;
+  max-width: 100%;
+  word-break: break-all;
+  white-space: pre-wrap;
+  font-size: 11.5px;
+}
+
+/* P0-2:ErrorBoundary 降级面板样式。 */
+.err-boundary {
+  margin: 24px 16px;
+  padding: 20px 16px;
+  border: 1px solid color-mix(in srgb, var(--destructive) 35%, transparent);
+  border-radius: 14px;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.err-boundary-title {
+  font-weight: 650;
+  font-size: 14px;
+}
+.err-boundary-detail {
+  font-size: 12px;
+  color: var(--muted);
+  font-family: var(--mono);
+  word-break: break-all;
+}
+.err-boundary-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.err-boundary-btn {
+  width: auto;
+  flex: 1 1 auto;
+  min-height: 40px;
+  font-size: 13px;
+}
+.msg-plain-fallback {
+  display: block;
+  font-size: 13px;
+  color: var(--fg);
+  opacity: 0.9;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * SA-26:平板/折叠屏双栏布局(split)
+ * 启用条件(App 侧计算):视口 ≥900px 宽且 ≥600px 高,且当前 view 为
+ * sessions/chat 并带有 host;.app-frame[data-layout='split'] 的外壳放宽
+ * 契约(--app-max-width/--sidebar-width/--content-max-width)见 tokens.css。
+ * 设计约束:尊重 dark tokens、safe-area 与 reduced-motion;窄屏完全不渲染该结构。
+ * ═══════════════════════════════════════════════════════════════════════ */
+.app-split-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+}
+
+.app-split-sidebar {
+  flex: 0 0 var(--sidebar-width);
+  width: var(--sidebar-width);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: var(--split-pane-gap, 1px) solid var(--hairline);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+/* 侧栏内的会话列表占满宽度;它仍是同一个 SessionsView,只是渲染出口不同。 */
+.app-split-sidebar > * {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-split-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+/* 聊天区在超宽内容带内居中限宽,长文本行不至于拉得过长(tokens.css --content-max-width)。 */
+.app-split-content .chat-root {
+  width: 100%;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+}
+
+.app-split-empty {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--muted);
+}
+
+.app-split-empty-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.app-split-empty-sub {
+  font-size: 12.5px;
+  color: var(--faint);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-split-content {
+    animation: app-view-in 180ms ease-out;
+  }
+}
+
+/* SA-26:头部四按钮(返回/Git/通知/设置)在超窄屏的防挤没控制。
+ * 命中区保持 ≥44px 不动,只收紧内边距与负边距,标题始终以 ellipsis 收尾。 */
+@media (max-width: 380px) {
+  .chat-head {
+    padding: 6px 2px;
+  }
+  .chat-head-btn {
+    margin: 0 -4px;
+  }
+  .chat-head-main {
+    padding: 0 2px;
+  }
 }
