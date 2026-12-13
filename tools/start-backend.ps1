@@ -1,7 +1,7 @@
 # Starts the local YanhuoRemote backend: Postgres (5433), API (3001), web (3000), relay (4734).
 # A service that already listens is skipped, so the script is safe to run again.
 $tools = $PSScriptRoot
-$repo = Join-Path (Split-Path -Parent $tools) 'paradev-fork'
+$repo = Join-Path (Split-Path -Parent $tools) 'paradev-build'
 $statusLog = Join-Path $tools 'start-backend.log'
 $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
 $env:Path = "$localAppData\Programs\Git\usr\bin;C:\npm-global;D:\;$env:Path"
