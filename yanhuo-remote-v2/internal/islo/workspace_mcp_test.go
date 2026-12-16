@@ -87,6 +87,21 @@ func TestWorkspaceMCPReadWriteListAndContainment(t *testing.T) {
 	if read["content"] != "MCP_WRITE_OK" {
 		t.Fatalf("read result = %v", read)
 	}
+	callBody, _ := json.Marshal(map[string]any{
+		"name": "workspace_read", "arguments": map[string]any{"path": "nested/probe.txt"},
+	})
+	callResp, err := http.Post(fmt.Sprintf("http://127.0.0.1:%d/call/%s", server.port, token), "application/json", bytes.NewReader(callBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var callResult map[string]any
+	if err := json.NewDecoder(callResp.Body).Decode(&callResult); err != nil {
+		t.Fatal(err)
+	}
+	callResp.Body.Close()
+	if callResp.StatusCode != http.StatusOK || callResult["content"] != "MCP_WRITE_OK" {
+		t.Fatalf("plain call status/result = %d %v", callResp.StatusCode, callResult)
+	}
 	listed := mcpToolCall(t, url, "workspace_list", map[string]any{"path": "nested"})
 	entries, _ := listed["entries"].([]any)
 	if len(entries) != 1 {
@@ -169,6 +184,96 @@ func TestBridgeWorkspaceBindingFailsClosedAndRecovers(t *testing.T) {
 	text, _ := body["text"].(string)
 	if !strings.Contains(text, m.WorkspaceRoot) || strings.Contains(text, "leak-me") {
 		t.Fatalf("binding text wrong: %q", text)
+	}
+}
+
+func TestWorkspaceShareRequiresExplicitApproval(t *testing.T) {
+	fake := newFakeIslo()
+	tb := startBridge(t, fake, t.TempDir())
+	defer tb.close()
+	sessionID := tb.newSession()
+	tb.setPermissionOption("deny-workspace")
+
+	resp := tb.prompt("deny-share", sessionID, "不要读取项目")
+	if resp.Error == nil || !strings.Contains(resp.Error.Message, "islo_workspace_share_denied") {
+		t.Fatalf("denied share did not fail the prompt: %+v", resp)
+	}
+	if fake.shareCount != 0 || fake.callCount("POST", "/messages") != 0 {
+		t.Fatalf("denial still exposed the workspace or sent the prompt: shares=%d calls=%v", fake.shareCount, fake.calls)
+	}
+}
+
+func TestWorkspaceShareApprovalDisclosesScopeExpiryAndRevocation(t *testing.T) {
+	fake := newFakeIslo()
+	tb := startBridge(t, fake, t.TempDir())
+	defer tb.close()
+	sessionID := tb.newSession()
+	fake.reply = "ok"
+
+	resp := tb.prompt("approve-share", sessionID, "继续")
+	if resp.Error != nil {
+		t.Fatalf("approved share prompt: %v", resp.Error.Message)
+	}
+	var request map[string]any
+	select {
+	case request = <-tb.permissionRequests:
+	default:
+		t.Fatal("no workspace permission request was sent")
+	}
+	m, err := tb.store.Load(sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	description, _ := request["description"].(string)
+	for _, want := range []string{m.WorkspaceRoot, "list and read files", "write files", "run shell commands", "expires after about one hour", "revoke"} {
+		if !strings.Contains(description, want) {
+			t.Fatalf("permission description missing %q: %q", want, description)
+		}
+	}
+	options, _ := request["options"].([]any)
+	if len(options) != 2 {
+		t.Fatalf("permission options = %v", request["options"])
+	}
+	if fake.shareCount != 1 {
+		t.Fatalf("approved prompt shares = %d", fake.shareCount)
+	}
+
+	fake.reply = "ok again"
+	if resp := tb.prompt("reuse-share", sessionID, "继续"); resp.Error != nil {
+		t.Fatalf("second prompt: %v", resp.Error.Message)
+	}
+	if len(tb.permissionRequests) != 0 || fake.shareCount != 1 {
+		t.Fatalf("valid share was not reused without a second approval: requests=%d shares=%d", len(tb.permissionRequests), fake.shareCount)
+	}
+}
+
+func TestWorkspaceShareIsRevokedWhenBridgeCloses(t *testing.T) {
+	fake := newFakeIslo()
+	tb := startBridge(t, fake, t.TempDir())
+	defer tb.close()
+	sessionID := tb.newSession()
+	fake.reply = "ok"
+	if resp := tb.prompt("share-close", sessionID, "继续"); resp.Error != nil {
+		t.Fatalf("prompt: %v", resp.Error.Message)
+	}
+	m, err := tb.store.Load(sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.MCPShareID == "" {
+		t.Fatal("prompt did not create a share")
+	}
+
+	tb.close()
+	if len(fake.deletedShare) != 1 || !strings.HasSuffix(fake.deletedShare[0], "/"+m.MCPShareID) {
+		t.Fatalf("share was not revoked on close: %v", fake.deletedShare)
+	}
+	after, err := tb.store.Load(sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.MCPShareID != "" || after.MCPShareURL != "" || after.MCPShareExpiresAt != 0 {
+		t.Fatalf("revoked share remains in mapping: %+v", after)
 	}
 }
 

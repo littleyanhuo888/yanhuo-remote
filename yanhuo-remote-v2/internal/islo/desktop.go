@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -179,8 +180,9 @@ func DesktopInfo(ctx context.Context, api Caller, cfg Config, dir, kind string) 
 	if credit.Currency == "" {
 		credit.Currency = "USD"
 	}
-	store := NewMappingStore(dir)
-	files, err := os.ReadDir(dir)
+	mappingDir := filepath.Join(dir, "sessions")
+	store := NewMappingStore(mappingDir)
+	files, err := os.ReadDir(mappingDir)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -221,5 +223,5 @@ func DesktopInfo(ctx context.Context, api Caller, cfg Config, dir, kind string) 
 	for _, k := range keys {
 		rows = append(rows, map[string]any{"model": k, "sessions": groups[k]})
 	}
-	return map[string]any{"model": choice(cfg.Harness, cfg.Model, cfg.ModelProvider).Label, "balanceCents": credit.Balance, "currency": credit.Currency, "sessions": sessions, "messages": messages, "tokens": tokens, "groups": rows}, nil
+	return map[string]any{"model": choice(cfg.Harness, cfg.Model, cfg.ModelProvider).Label, "factory": cfg.Factory, "harness": cfg.Harness, "modelProvider": cfg.ModelProvider, "balanceCents": credit.Balance, "currency": credit.Currency, "sessions": sessions, "messages": messages, "tokens": tokens, "groups": rows}, nil
 }

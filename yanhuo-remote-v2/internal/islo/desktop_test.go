@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"testing"
 )
 
@@ -67,7 +68,7 @@ func TestDesktopModelSwitchAndPin(t *testing.T) {
 
 func TestDesktopUsageFiltersFactoryAndPreservesUnknown(t *testing.T) {
 	dir := t.TempDir()
-	store := NewMappingStore(dir)
+	store := NewMappingStore(filepath.Join(dir, "sessions"))
 	for _, factory := range []string{testCfg.Factory, "other"} {
 		m := &Mapping{SessionID: NewSessionID(), Factory: factory, Harness: testCfg.Harness, Model: testCfg.Model, RunID: "run", NextSeq: 3}
 		if err := store.Save(m); err != nil {

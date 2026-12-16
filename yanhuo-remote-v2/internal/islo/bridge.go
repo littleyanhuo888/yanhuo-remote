@@ -194,6 +194,10 @@ type Bridge struct {
 	mu       sync.Mutex
 	sessions map[string]*bridgeSession
 	handlers sync.WaitGroup
+
+	clientMu      sync.Mutex
+	clientSeq     int
+	clientPending map[string]chan clientWireResponse
 }
 
 func NewBridge(api Caller, store *MappingStore, cfg Config, out io.Writer, logger *log.Logger) *Bridge {
@@ -207,6 +211,7 @@ func NewBridge(api Caller, store *MappingStore, cfg Config, out io.Writer, logge
 		PollMin:       time.Second,
 		PollMax:       3 * time.Second,
 		sessions:      map[string]*bridgeSession{},
+		clientPending: map[string]chan clientWireResponse{},
 	}
 }
 
@@ -273,12 +278,17 @@ func (b *Bridge) Serve(ctx context.Context, r io.Reader) error {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
 			Params json.RawMessage `json:"params"`
+			Result json.RawMessage `json:"result"`
+			Error  *rpcError       `json:"error"`
 		}
 		if err := json.Unmarshal(line, &f); err != nil {
 			b.log.Printf("dropped an unparseable frame (%d bytes)", len(line))
 			continue
 		}
 		if f.Method == "" {
+			if len(f.ID) > 0 {
+				b.resolveClientResponse(string(f.ID), f.Result, f.Error)
+			}
 			continue
 		}
 		if len(f.ID) == 0 || string(f.ID) == "null" {
@@ -296,6 +306,7 @@ func (b *Bridge) Serve(ctx context.Context, r io.Reader) error {
 	scanErr := scanner.Err()
 	cancel()
 	b.handlers.Wait()
+	b.closeWorkspaces()
 	return scanErr
 }
 
@@ -333,7 +344,7 @@ func errorCode(err error) int {
 		return codeInvalidParams
 	case errors.Is(err, ErrUnsupported):
 		return -32601
-	case errors.As(err, &apiErr), errors.Is(err, ErrBusy), errors.Is(err, ErrTurnTimedOut), errors.Is(err, ErrEmptyReply), errors.Is(err, ErrMappingNotFound), errors.Is(err, ErrFactoryDenied), errors.Is(err, ErrWorkspaceBinding):
+	case errors.As(err, &apiErr), errors.Is(err, ErrBusy), errors.Is(err, ErrTurnTimedOut), errors.Is(err, ErrEmptyReply), errors.Is(err, ErrMappingNotFound), errors.Is(err, ErrFactoryDenied), errors.Is(err, ErrWorkspaceBinding), errors.Is(err, ErrWorkspaceShareDenied):
 		return codeIslo
 	}
 	return codeInternal
@@ -341,6 +352,81 @@ func errorCode(err error) int {
 
 func (b *Bridge) notify(method string, params any) {
 	_ = b.out.write(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+}
+
+type clientWireResponse struct {
+	result json.RawMessage
+	err    *rpcError
+}
+
+func (b *Bridge) resolveClientResponse(key string, result json.RawMessage, rpcErr *rpcError) {
+	b.clientMu.Lock()
+	ch := b.clientPending[key]
+	delete(b.clientPending, key)
+	b.clientMu.Unlock()
+	if ch != nil {
+		ch <- clientWireResponse{result: result, err: rpcErr}
+	}
+}
+
+// requestClient calls the ACP client and waits for its response. It is used
+// only for decisions that must come from the user, never for model traffic.
+func (b *Bridge) requestClient(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	b.clientMu.Lock()
+	b.clientSeq++
+	id := fmt.Sprintf("islo-client-%d", b.clientSeq)
+	encodedID, _ := json.Marshal(id)
+	key := string(encodedID)
+	ch := make(chan clientWireResponse, 1)
+	b.clientPending[key] = ch
+	b.clientMu.Unlock()
+	defer func() {
+		b.clientMu.Lock()
+		delete(b.clientPending, key)
+		b.clientMu.Unlock()
+	}()
+
+	if err := b.out.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
+		return nil, err
+	}
+	select {
+	case response := <-ch:
+		if response.err != nil {
+			return nil, errors.New(response.err.Message)
+		}
+		return response.result, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (b *Bridge) closeWorkspaces() {
+	b.mu.Lock()
+	sessions := make(map[string]*bridgeSession, len(b.sessions))
+	for id, session := range b.sessions {
+		sessions[id] = session
+	}
+	b.mu.Unlock()
+	for sessionID, session := range sessions {
+		if session.workspace != nil {
+			closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			session.workspace.close(closeCtx)
+			cancel()
+		}
+		m, err := b.store.Load(sessionID)
+		if err != nil || m.MCPShareID == "" {
+			continue
+		}
+		deleteCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if b.ShareFactory != nil {
+			_ = b.ShareFactory.DeleteShare(deleteCtx, m.MCPSandbox, m.MCPShareID)
+		}
+		cancel()
+		m.MCPShareID, m.MCPShareURL, m.MCPShareExpiresAt = "", "", 0
+		if err := b.store.Save(m); err != nil {
+			b.log.Printf("session %s share cleanup could not be saved: %v", ShortID(sessionID), err)
+		}
+	}
 }
 
 func (b *Bridge) dispatch(ctx context.Context, id json.RawMessage, method string, params json.RawMessage) {
@@ -624,12 +710,22 @@ func (b *Bridge) handlePrompt(ctx context.Context, id json.RawMessage, params js
 	if res.note != "" {
 		b.chunk(m.SessionID, res.note)
 	}
-	b.reply(id, map[string]any{
+	response := map[string]any{
 		"stopReason": res.stopReason,
 		"_meta": map[string]any{"islo": map[string]any{
 			"runId": m.RunID, "turnSeq": seq, "cloudStopConfirmed": res.cloudStopConfirmed,
 		}},
-	}, nil)
+	}
+	if res.usage != nil && res.usage.any() {
+		response["usage"] = map[string]any{
+			"inputTokens":       res.usage.input,
+			"cachedReadTokens":  res.usage.cached,
+			"cachedWriteTokens": res.usage.write,
+			"outputTokens":      res.usage.output,
+			"granularity":       "turn",
+		}
+	}
+	b.reply(id, response, nil)
 }
 
 func (b *Bridge) chunk(sessionID, text string) {
@@ -654,6 +750,7 @@ type turnResult struct {
 	// cloudStopConfirmed is false when the bridge gave up waiting without
 	// the API confirming the remote turn was stopped.
 	cloudStopConfirmed bool
+	usage              *cloudUsageDelta
 }
 
 // reconcile waits for a turn left running by an earlier process to go idle.
@@ -676,11 +773,13 @@ func (b *Bridge) reconcile(ctx context.Context, m *Mapping) error {
 			return ErrBusy
 		}
 	}
+	b.captureUsage(ctx, m, m.UsageSeq)
 	return b.clearInflight(m)
 }
 
 // runTurn sends one message and waits for the reply of exactly that message.
 func (b *Bridge) runTurn(ctx context.Context, m *Mapping, text, key string, cancel <-chan struct{}) (*turnResult, error) {
+	usageSinceSeq := b.usageBaseline(ctx, m)
 	userItemID, err := b.send(ctx, m, text, key)
 	if err != nil {
 		return nil, err
@@ -703,7 +802,7 @@ func (b *Bridge) runTurn(ctx context.Context, m *Mapping, text, key string, canc
 			return nil, err
 		}
 		if v.settled {
-			return b.settledResult(m, v)
+			return b.settledResult(ctx, m, v, usageSinceSeq)
 		}
 		// The echo can show up before the manager picks the turn up, so an
 		// idle conversation is only declared reply-less after a sustained
@@ -727,7 +826,7 @@ func (b *Bridge) runTurn(ctx context.Context, m *Mapping, text, key string, canc
 			return nil, ctx.Err()
 		}
 		if cancelled(cancel) {
-			return b.cancelledResult(ctx, m)
+			return b.cancelledResult(ctx, m, usageSinceSeq)
 		}
 		if !time.Now().Before(deadline) {
 			return nil, ErrTurnTimedOut
@@ -843,7 +942,9 @@ func (b *Bridge) readConversation(ctx context.Context, m *Mapping) (*conversatio
 				return nil, &APIError{Kind: ErrKindAPI, Message: "Islo 对话内容无法解析"}
 			}
 			if b.Desktop {
-				m.Tokens = reportedTokens(&conv)
+				if tokens := reportedTokens(&conv); tokens != nil {
+					m.Tokens = tokens
+				}
 			}
 			return &conv, nil
 		}
@@ -893,22 +994,27 @@ func (b *Bridge) awaitIdle(ctx context.Context, m *Mapping, limit time.Duration)
 	}
 }
 
-func (b *Bridge) settledResult(m *Mapping, v verdict) (*turnResult, error) {
+func (b *Bridge) settledResult(ctx context.Context, m *Mapping, v verdict, usageSinceSeq int64) (*turnResult, error) {
+	usage := b.captureUsage(ctx, m, usageSinceSeq)
 	if err := b.clearInflight(m); err != nil {
 		return nil, err
+	}
+	withUsage := func(result *turnResult) *turnResult {
+		result.usage = usage
+		return result
 	}
 	switch {
 	case v.failed:
 		return nil, &APIError{Kind: ErrKindAPI, Status: 200, Message: "Islo 本轮回复失败: " + v.errMsg}
 	case v.cancelled:
 		// Cancelled from another client, or a stop that arrived late.
-		return &turnResult{stopReason: "cancelled", note: "Islo 已取消本轮回复。"}, nil
+		return withUsage(&turnResult{stopReason: "cancelled", note: "Islo 已取消本轮回复。"}), nil
 	case v.needsInput:
-		return &turnResult{stopReason: "end_turn", text: v.text, note: "Islo 在等待你在 Islo 应用中回答它的提问;本客户端暂不支持代答。"}, nil
+		return withUsage(&turnResult{stopReason: "end_turn", text: v.text, note: "Islo 在等待你在 Islo 应用中回答它的提问;本客户端暂不支持代答。"}), nil
 	case v.text == "":
-		return &turnResult{stopReason: "end_turn", note: "Islo 完成了本轮,但没有返回文本。"}, nil
+		return withUsage(&turnResult{stopReason: "end_turn", note: "Islo 完成了本轮,但没有返回文本。"}), nil
 	}
-	return &turnResult{stopReason: "end_turn", text: v.text}, nil
+	return withUsage(&turnResult{stopReason: "end_turn", text: v.text}), nil
 }
 
 // cancelledResult runs after session/cancel. It asks the API to stop the
@@ -917,7 +1023,7 @@ func (b *Bridge) settledResult(m *Mapping, v verdict) (*turnResult, error) {
 // message: an idle conversation without it proves nothing — it may be a
 // stale snapshot, or the turn may simply have finished on its own — so the
 // inflight record stays and the next message reconciles first.
-func (b *Bridge) cancelledResult(ctx context.Context, m *Mapping) (*turnResult, error) {
+func (b *Bridge) cancelledResult(ctx context.Context, m *Mapping, usageSinceSeq int64) (*turnResult, error) {
 	unconfirmed := &turnResult{
 		stopReason:         "cancelled",
 		cloudStopConfirmed: false,
@@ -940,17 +1046,18 @@ func (b *Bridge) cancelledResult(ctx context.Context, m *Mapping) (*turnResult, 
 		if v.failed {
 			return nil, &APIError{Kind: ErrKindAPI, Status: 200, Message: "Islo 本轮回复失败: " + v.errMsg}
 		}
-		res, err := b.settledResult(m, v)
+		res, err := b.settledResult(ctx, m, v, usageSinceSeq)
 		if res != nil {
 			res.note = "停止生效前本轮回复已经完成。"
 		}
 		return res, err
 	}
+	usage := b.captureUsage(ctx, m, usageSinceSeq)
 	if err := b.clearInflight(m); err != nil {
 		return nil, err
 	}
 	b.log.Printf("run %s: remote stop confirmed for this turn", ShortID(m.RunID))
-	return &turnResult{stopReason: "cancelled", cloudStopConfirmed: true}, nil
+	return &turnResult{stopReason: "cancelled", cloudStopConfirmed: true, usage: usage}, nil
 }
 
 // awaitTurnEnd polls until the inflight turn has a manager message in a

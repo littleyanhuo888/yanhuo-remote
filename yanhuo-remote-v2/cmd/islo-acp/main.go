@@ -42,7 +42,7 @@ func main() {
 	api := &islo.CLICaller{CLI: cli, Dir: *dir}
 	sessions := filepath.Join(*dir, "sessions")
 	if *info != "" {
-		data, err := islo.DesktopInfo(ctx, api, cfg, sessions, *info)
+		data, err := islo.DesktopInfo(ctx, api, cfg, *dir, *info)
 		if err != nil {
 			logger.Fatal(err)
 		}

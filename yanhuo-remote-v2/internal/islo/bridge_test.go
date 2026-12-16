@@ -22,15 +22,20 @@ var testCfg = Config{Factory: "fac", Harness: "codex", Model: "openai/gpt-6.2-as
 
 // testBridge drives one Bridge over real pipes, the way hostd does.
 type testBridge struct {
-	t           *testing.T
-	store       *MappingStore
-	bridge      *Bridge
-	stdin       io.WriteCloser
-	responsesMu sync.Mutex
-	responses   map[string]chan json.RawMessage
-	notes       chan map[string]any
-	stderr      *bytes.Buffer
-	done        chan struct{}
+	t                  *testing.T
+	store              *MappingStore
+	bridge             *Bridge
+	stdin              io.WriteCloser
+	writeMu            sync.Mutex
+	responsesMu        sync.Mutex
+	responses          map[string]chan json.RawMessage
+	notes              chan map[string]any
+	permissionRequests chan map[string]any
+	permissionMu       sync.Mutex
+	permissionOption   string
+	stderr             *bytes.Buffer
+	done               chan struct{}
+	closeOnce          sync.Once
 }
 
 var authFailure = &APIError{Kind: ErrKindAuth, Message: "Islo 未登录或登录已过期,请在主机上运行 islo login"}
@@ -46,7 +51,7 @@ func startBridge(t *testing.T, fake *fakeIslo, dir string) *testBridge {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tb := &testBridge{t: t, store: NewMappingStore(dir), stdin: inWrite, responses: map[string]chan json.RawMessage{}, notes: make(chan map[string]any, 256), done: make(chan struct{})}
+	tb := &testBridge{t: t, store: NewMappingStore(dir), stdin: inWrite, responses: map[string]chan json.RawMessage{}, notes: make(chan map[string]any, 256), permissionRequests: make(chan map[string]any, 16), permissionOption: "authorize-workspace", done: make(chan struct{})}
 	var stderr bytes.Buffer
 	logger := log.New(&stderr, "islo-acp: ", 0)
 	bridge := NewBridge(fake, tb.store, testCfg, outWrite, logger)
@@ -85,6 +90,11 @@ func startBridge(t *testing.T, fake *fakeIslo, dir string) *testBridge {
 					}
 					continue
 				}
+				if frame.Method == "session/request_permission" {
+					tb.permissionRequests <- frame.Params
+					go tb.answerPermission(frame.ID)
+					continue
+				}
 				tb.notes <- frame.Params
 			}
 			if err != nil {
@@ -93,6 +103,31 @@ func startBridge(t *testing.T, fake *fakeIslo, dir string) *testBridge {
 		}
 	}()
 	return tb
+}
+
+func (tb *testBridge) writeFrame(frame []byte) {
+	tb.writeMu.Lock()
+	defer tb.writeMu.Unlock()
+	if _, err := tb.stdin.Write(append(frame, byte('\n'))); err != nil {
+		tb.t.Fatalf("write bridge frame: %v", err)
+	}
+}
+
+func (tb *testBridge) answerPermission(id json.RawMessage) {
+	tb.permissionMu.Lock()
+	option := tb.permissionOption
+	tb.permissionMu.Unlock()
+	if option == "" {
+		option = "authorize-workspace"
+	}
+	frame := []byte(`{"jsonrpc":"2.0","id":` + string(id) + `,"result":{"outcome":{"outcome":"selected","optionId":"` + option + `"}}}`)
+	tb.writeFrame(frame)
+}
+
+func (tb *testBridge) setPermissionOption(option string) {
+	tb.permissionMu.Lock()
+	tb.permissionOption = option
+	tb.permissionMu.Unlock()
 }
 
 type wireResponse struct {
@@ -229,12 +264,14 @@ func (tb *testBridge) drainNotes() []map[string]any {
 }
 
 func (tb *testBridge) close() {
-	_ = tb.stdin.Close()
-	select {
-	case <-tb.done:
-	case <-time.After(5 * time.Second):
-		tb.t.Error("bridge did not exit after stdin closed")
-	}
+	tb.closeOnce.Do(func() {
+		_ = tb.stdin.Close()
+		select {
+		case <-tb.done:
+		case <-time.After(5 * time.Second):
+			tb.t.Error("bridge did not exit after stdin closed")
+		}
+	})
 }
 
 func TestInitializeAndSessionNewDoNotTouchTheRemoteConversation(t *testing.T) {
@@ -898,7 +935,7 @@ func TestCancelIsOnlyConfirmedByThisTurnsCancelledReply(t *testing.T) {
 		b := NewBridge(staleIdle{}, NewMappingStore(""), Config{}, io.Discard, nil)
 		b.PollMin = time.Millisecond
 		b.ReconcileWait = 15 * time.Millisecond
-		result, err := b.cancelledResult(context.Background(), m)
+		result, err := b.cancelledResult(context.Background(), m, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -911,7 +948,7 @@ func TestCancelIsOnlyConfirmedByThisTurnsCancelledReply(t *testing.T) {
 		m := &Mapping{SessionID: NewSessionID(), RunID: NewSessionID(), Factory: "factory", InflightSeq: 3, NextSeq: 4, InflightUserItem: "U3"}
 		b := NewBridge(fixedConversation(`{"items":[{"kind":"user_message","id":"U3"},{"kind":"manager_message","id":"A3","status":"succeeded","display_text":`+strconv.Quote(done)+`},{"kind":"user_message","id":"U4"},{"kind":"manager_message","id":"A4","status":"cancelled"}],"composer":{"state":"idle"},"manager_running":false}`), NewMappingStore(""), Config{}, io.Discard, nil)
 		b.PollMin = time.Millisecond
-		result, err := b.cancelledResult(context.Background(), m)
+		result, err := b.cancelledResult(context.Background(), m, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -923,7 +960,7 @@ func TestCancelIsOnlyConfirmedByThisTurnsCancelledReply(t *testing.T) {
 		m := &Mapping{SessionID: NewSessionID(), RunID: NewSessionID(), Factory: "factory", InflightSeq: 3, NextSeq: 4, InflightUserItem: "U3"}
 		b := NewBridge(fixedConversation(`{"items":[{"kind":"user_message","id":"U2"},{"kind":"manager_message","id":"A2","status":"cancelled","display_text":null},{"kind":"user_message","id":"U3"},{"kind":"manager_message","id":"A3","status":"cancelled","display_text":null}],"composer":{"state":"idle"},"manager_running":false}`), NewMappingStore(""), Config{}, io.Discard, nil)
 		b.PollMin = time.Millisecond
-		result, err := b.cancelledResult(context.Background(), m)
+		result, err := b.cancelledResult(context.Background(), m, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

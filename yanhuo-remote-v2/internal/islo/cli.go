@@ -94,7 +94,11 @@ func (c *CLICaller) callPlane(ctx context.Context, plane, method, path string, b
 	if plane != "" && plane != "control" {
 		args = append(args, "--plane", plane)
 	}
-	args = append(args, path+queryWorkaround, "-X", method, "-o", "json", "-i")
+	requestPath := path
+	if !strings.Contains(requestPath, "?") {
+		requestPath += queryWorkaround
+	}
+	args = append(args, requestPath, "-X", method, "-o", "json", "-i")
 	if body != nil {
 		args = append(args, "--input", "-")
 	}
@@ -327,6 +331,7 @@ var secretPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(bearer\s+)[^\s"',;\\]+`),
 	regexp.MustCompile(`(?i)(authorization["']?\s*[:=]\s*["']?)[^\s"',;}]+`),
 	regexp.MustCompile(`(?i)((?:[\w-]*(?:token|secret|password|passwd|api[_-]?key|api-key))["']?\s*[:=]\s*["']?)[^\s"',;}\\]+`),
+	regexp.MustCompile(`(/(?:mcp|call)/)[0-9a-f]{32,}`),
 	regexp.MustCompile(`\byh_(?:owner|device|local)_[A-Za-z0-9_-]+`),
 	regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`),
 }

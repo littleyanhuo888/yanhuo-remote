@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-// WorkspaceShare is the public Islo URL that forwards to one loopback port
+// WorkspaceShare is the public Islo URL that forwards to one workspace port
 // inside the user's sandbox. ExpiresAt is a Unix timestamp.
 type WorkspaceShare struct {
 	ID        string
@@ -143,14 +143,15 @@ func startWorkspaceMCP(root, token string, preferredPort int) (*workspaceMCPServ
 	return mcp, nil
 }
 
+// Islo share forwards to the sandbox interface address, not to loopback.
 func listenWorkspacePort(preferred int) (net.Listener, error) {
 	if preferred > 0 && preferred <= 65535 {
-		listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(preferred)))
+		listener, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(preferred)))
 		if err == nil {
 			return listener, nil
 		}
 	}
-	return net.Listen("tcp", "127.0.0.1:0")
+	return net.Listen("tcp", ":0")
 }
 
 func (m *workspaceMCPServer) close(ctx context.Context) {
@@ -163,6 +164,10 @@ func (m *workspaceMCPServer) close(ctx context.Context) {
 }
 
 func (m *workspaceMCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/call/"+m.token {
+		m.serveToolCall(w, r)
+		return
+	}
 	if r.URL.Path != "/mcp/"+m.token && r.URL.Path != "/mcp/"+m.token+"/" {
 		http.NotFound(w, r)
 		return
@@ -215,6 +220,38 @@ func (m *workspaceMCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeMCPResult(w, req.ID, result)
+}
+
+// serveToolCall is the same workspace boundary as MCP tools/call in a plain
+// JSON form. Some Islo harnesses accept MCP metadata but do not register the
+// server as native tools; their shell can still reach this explicit endpoint.
+func (m *workspaceMCPServer) serveToolCall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2*1024*1024))
+	if err != nil {
+		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	var in struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil || in.Name == "" {
+		http.Error(w, "invalid tool call", http.StatusBadRequest)
+		return
+	}
+	result, callErr := m.callTool(in.Name, in.Arguments)
+	w.Header().Set("Content-Type", "application/json")
+	if callErr != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": callErr.Error()})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(result)
 }
 
 type mcpRPCError struct {

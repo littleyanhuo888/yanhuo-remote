@@ -38,6 +38,9 @@ type Mapping struct {
 	// InflightUserItem is the conversation item id of the inflight turn's
 	// own message: everything that answers it follows that item.
 	InflightUserItem string `json:"inflightUserItem,omitempty"`
+	// UsageSeq is the highest cloud transcript sequence already attributed
+	// to a completed ACP turn. Token events after it belong to the next turn.
+	UsageSeq int64 `json:"usageSeq,omitempty"`
 
 	// WorkspaceRoot is the canonical directory the user opened. Empty means
 	// the chat has no project directory (for example a home-directory scratch
