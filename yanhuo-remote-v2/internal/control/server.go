@@ -32,6 +32,8 @@ type Server struct {
 	chatRelayHostID string
 	chatRelaySecret []byte
 	botTurns        *botTurnRunner
+	agentTickets    *agentSessionTicketStore
+	agentHub        *agentSessionHub
 	community       communityLogin
 
 	mode         Mode
@@ -57,7 +59,7 @@ func NewServerWithRelayURL(auth *AuthStore, key *rsa.PrivateKey, kid, issuer, re
 	if relayURL == "" {
 		relayURL = issuer
 	}
-	s := &Server{auth: auth, key: key, keyID: kid, issuer: issuer, mux: http.NewServeMux(), relay: newRelayState(), realtime: newRealtimeState(), relayURL: relayURL, botTurns: newBotTurnRunner(), mode: ModeLocal}
+	s := &Server{auth: auth, key: key, keyID: kid, issuer: issuer, mux: http.NewServeMux(), relay: newRelayState(), realtime: newRealtimeState(), relayURL: relayURL, botTurns: newBotTurnRunner(), agentTickets: newAgentSessionTicketStore(), agentHub: newAgentSessionHub(), mode: ModeLocal}
 	s.notify = newUserNotifyStore(auth)
 	s.release = newMobileReleaseState()
 	s.routes()
@@ -114,6 +116,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/v2/nudge", s.handleRealtimeNudge)
 	s.mux.HandleFunc("/v2/user/events", s.handleRealtimeUserEvents)
 	s.mux.HandleFunc("/v2/users/publish", s.handleRealtimeUsersPublish)
+	s.mux.HandleFunc("/v2/agent-runtime/sessions/{sessionId}/head", s.handleAgentSessionHead)
+	s.mux.HandleFunc("/v2/agent-runtime/sessions/{sessionId}/events", s.handleAgentSessionEvents)
+	s.mux.HandleFunc("/v2/agent-runtime/sessions/{sessionId}/stream", s.handleAgentSessionStream)
 	s.mux.HandleFunc("/presence", s.handleRelayPresence)
 	s.mux.HandleFunc("/hosts/", s.handleRelayHosts)
 	s.mux.HandleFunc("/api/mobile/hosts", s.handleMobileHosts)
@@ -228,6 +233,9 @@ func jwtAudienceIncludes(raw json.RawMessage, issuer string) bool {
 }
 
 func (s *Server) verifyControlJWT(token string) (*controlJWTClaims, error) {
+	if s.key == nil {
+		return nil, fmt.Errorf("control signing key is unavailable")
+	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return nil, fmt.Errorf("jwt must have three segments")
@@ -371,6 +379,12 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) mintJWT(ctx context.Context, sess *Session, user *User) (string, error) {
+	if s.key == nil {
+		return "", fmt.Errorf("control signing key is unavailable")
+	}
+	if strings.TrimSpace(s.issuer) == "" {
+		return "", fmt.Errorf("control issuer is empty")
+	}
 	now := time.Now()
 	header := map[string]any{"alg": "RS256", "kid": s.keyID, "typ": "JWT"}
 	payload := map[string]any{

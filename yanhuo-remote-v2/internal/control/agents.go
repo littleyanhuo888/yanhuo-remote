@@ -520,10 +520,14 @@ func (s *Server) sessionForUser(ctx context.Context, userID, sessionID string) (
 }
 
 func (s *Server) promptAgentSession(ctx context.Context, userID, sessionID, promptID, text string) (map[string]any, error) {
-	return s.promptAgentSessionInThread(ctx, userID, sessionID, promptID, text, nil)
+	return s.promptAgentSessionWithTarget(ctx, userID, sessionID, promptID, text, nil)
 }
 
-func (s *Server) promptAgentSessionInThread(ctx context.Context, userID, sessionID, promptID, text string, threadRootID *string, triggerMessageIDs ...string) (map[string]any, error) {
+func (s *Server) promptAgentSessionWithTarget(ctx context.Context, userID, sessionID, promptID, text string, workspaceTarget *botExecutionTarget) (map[string]any, error) {
+	return s.promptAgentSessionInThread(ctx, userID, sessionID, promptID, text, workspaceTarget, nil)
+}
+
+func (s *Server) promptAgentSessionInThread(ctx context.Context, userID, sessionID, promptID, text string, workspaceTarget *botExecutionTarget, threadRootID *string, triggerMessageIDs ...string) (map[string]any, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, newTRPCError("BAD_REQUEST", "text is required", 400)
@@ -556,10 +560,14 @@ func (s *Server) promptAgentSessionInThread(ctx context.Context, userID, session
 	if len(triggerMessageIDs) > 0 {
 		triggerMessageID = triggerMessageIDs[0]
 	}
-	_, err = s.auth.db.ExecContext(ctx, `INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,channel_id,message_id,trigger_message_id,status,input_text,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, turnID, session.OrganizationID, session.AgentID, sessionID, promptID, userID, session.ChannelID, nullableStringValue(messageID), nullableStringValue(triggerMessageID), "queued", text, now, now)
+	executionSeed := s.seedBotTurnExecution(ctx, session.AgentID, sessionID, workspaceTarget)
+	_, err = s.auth.db.ExecContext(ctx, `INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,channel_id,message_id,trigger_message_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_ssh_host_id,execution_project_id,execution_workspace_id,execution_workdir,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, turnID, session.OrganizationID, session.AgentID, sessionID, promptID, userID, session.ChannelID, nullableStringValue(messageID), nullableStringValue(triggerMessageID), "queued", text, now, now,
+		nullableStringValue(executionSeed.Kind), nullableStringValue(executionSeed.Mode), nullableStringValue(executionSeed.MachineID), nullableStringValue(executionSeed.SSHHostID), nullableStringValue(executionSeed.ProjectID), nullableStringValue(executionSeed.WorkspaceID), nullableStringValue(executionSeed.Workdir), nullableStringValue(executionSeed.ExecutorMetadata))
 	if err != nil {
 		return nil, err
 	}
+	_ = s.ensureAgentSessionJournal(ctx, sessionID)
+	s.recordBotPromptEvent(ctx, sessionID, turnID, promptID, text, now)
 	go s.runBotTurn(turnID)
 	if messageID != "" {
 		s.publishChannelMessage(ctx, *session.ChannelID, msg)
@@ -585,21 +593,252 @@ func botReasoningEffort(agentID string) string {
 	return effort
 }
 
+func botExecutionMachineID(env botEnvironment) string {
+	if env.Target.MachineID != "" {
+		return env.Target.MachineID
+	}
+	if env.Mode == "local" {
+		return "local"
+	}
+	if env.Target.SSHHostID != "" {
+		return "ssh:" + env.Target.SSHHostID
+	}
+	return ""
+}
+
+const hostWorkspaceTurnMetadataType = "yanhuo.host-workspace-turn/v1"
+
+type botTurnRuntimeSnapshot struct {
+	ProviderID      string `json:"providerId,omitempty"`
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	EnableTools     bool   `json:"enableTools"`
+	AllowUnsafeExec bool   `json:"allowUnsafeExec"`
+}
+
+type hostWorkspaceTurnMetadata struct {
+	Type             string                  `json:"type"`
+	Target           botExecutionTarget      `json:"target"`
+	Runtime          *botTurnRuntimeSnapshot `json:"runtime,omitempty"`
+	ChatSessionID    string                  `json:"chatSessionId,omitempty"`
+	HarnessSessionID string                  `json:"harnessSessionId,omitempty"`
+	HostTurnID       string                  `json:"hostTurnId,omitempty"`
+	HostPromptItemID string                  `json:"hostPromptItemId,omitempty"`
+}
+
+func newHostWorkspaceTurnMetadata(target botExecutionTarget) *hostWorkspaceTurnMetadata {
+	return &hostWorkspaceTurnMetadata{Type: hostWorkspaceTurnMetadataType, Target: target}
+}
+
+func encodeHostWorkspaceTurnMetadata(metadata *hostWorkspaceTurnMetadata) string {
+	if metadata == nil {
+		return ""
+	}
+	metadata.Type = hostWorkspaceTurnMetadataType
+	data, err := json.Marshal(metadata)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func decodeHostWorkspaceTurnMetadata(raw string) (*hostWorkspaceTurnMetadata, bool) {
+	if strings.TrimSpace(raw) == "" || !strings.HasPrefix(strings.TrimSpace(raw), "{") {
+		return nil, false
+	}
+	var metadata hostWorkspaceTurnMetadata
+	if json.Unmarshal([]byte(raw), &metadata) != nil || metadata.Type != hostWorkspaceTurnMetadataType {
+		return nil, false
+	}
+	return &metadata, true
+}
+
+type botTurnExecutionSeed struct {
+	Kind             string
+	Mode             string
+	MachineID        string
+	SSHHostID        string
+	ProjectID        string
+	WorkspaceID      string
+	Workdir          string
+	ExecutorMetadata string
+}
+
+type botTurnExecutionRow struct {
+	Kind             string
+	Mode             string
+	MachineID        string
+	SSHHostID        string
+	ProjectID        string
+	WorkspaceID      string
+	Workdir          string
+	ExecutorMetadata string
+}
+
+func botRuntimeConfigForTurnExecution(agentID string, execution botTurnExecutionRow) botRuntimeConfig {
+	cfg := loadBotRuntimeConfig(agentID)
+	if execution.Kind == "" {
+		return cfg
+	}
+	machineID := ""
+	if execution.Kind == botExecutionTargetHostWorkspace {
+		machineID = execution.MachineID
+	}
+	target := &botExecutionTarget{
+		Kind:        execution.Kind,
+		MachineID:   machineID,
+		SSHHostID:   execution.SSHHostID,
+		ProjectID:   execution.ProjectID,
+		WorkspaceID: execution.WorkspaceID,
+	}
+	if metadata, ok := decodeHostWorkspaceTurnMetadata(execution.ExecutorMetadata); ok {
+		if metadata.Runtime != nil {
+			cfg.ProviderID = metadata.Runtime.ProviderID
+			cfg.Model = metadata.Runtime.Model
+			cfg.ReasoningEffort = metadata.Runtime.ReasoningEffort
+			cfg.EnableTools = metadata.Runtime.EnableTools
+			cfg.AllowUnsafeExec = metadata.Runtime.AllowUnsafeExec
+		}
+		metadataTarget := metadata.Target
+		metadataTarget.Kind = execution.Kind
+		metadataTarget.MachineID = execution.MachineID
+		metadataTarget.SSHHostID = execution.SSHHostID
+		metadataTarget.ProjectID = execution.ProjectID
+		metadataTarget.WorkspaceID = execution.WorkspaceID
+		target = &metadataTarget
+	}
+	cfg.Target = target
+	cfg.RuntimeMode = execution.Mode
+	cfg.Workdir = execution.Workdir
+	return cfg
+}
+
+func (s *Server) seedBotTurnExecution(ctx context.Context, agentID, sessionID string, workspaceTarget *botExecutionTarget) botTurnExecutionSeed {
+	cfg := loadBotRuntimeConfig(agentID)
+	if strings.TrimSpace(cfg.RuntimeMode) == botExecutionModeFollowWorkspace {
+		if workspaceTarget == nil {
+			cfg.Target = &botExecutionTarget{Kind: botExecutionModeFollowWorkspace}
+		} else {
+			target := normalizedBotExecutionTarget(cfg)
+			target.Kind = botExecutionTargetHostWorkspace
+			target.MachineID = strings.TrimSpace(workspaceTarget.MachineID)
+			target.SSHHostID = strings.TrimSpace(workspaceTarget.SSHHostID)
+			target.ProjectID = strings.TrimSpace(workspaceTarget.ProjectID)
+			target.WorkspaceID = strings.TrimSpace(workspaceTarget.WorkspaceID)
+			if target.Harness == "" {
+				target.Harness = defaultHostWorkspaceHarness
+			}
+			cfg.Target = &target
+		}
+	}
+	target := normalizedBotExecutionTarget(cfg)
+	mode := strings.TrimSpace(cfg.RuntimeMode)
+	workdir := strings.TrimSpace(cfg.Workdir)
+	if env, err := resolveBotEnvironment(cfg); err == nil {
+		target = env.Target
+		mode = env.Mode
+		workdir = env.Workdir
+	} else {
+		if target.Kind == botExecutionTargetHostWorkspace || mode == botExecutionModeHost {
+			target.Kind = botExecutionTargetHostWorkspace
+			mode = botExecutionModeHost
+		} else if mode == botExecutionModeFollowWorkspace {
+			target.Kind = botExecutionModeFollowWorkspace
+		} else if mode == "ssh" || target.Kind == "remote" {
+			mode = "ssh"
+			target.Kind = "remote"
+		} else if mode == "" || mode == "local" {
+			mode = "local"
+			if target.Kind == "" {
+				target.Kind = "local"
+			}
+		}
+	}
+	seed := botTurnExecutionSeed{
+		Kind:        target.Kind,
+		Mode:        mode,
+		SSHHostID:   target.SSHHostID,
+		ProjectID:   target.ProjectID,
+		WorkspaceID: target.WorkspaceID,
+		Workdir:     workdir,
+	}
+	seed.MachineID = botExecutionMachineID(botEnvironment{Mode: mode, Target: target})
+	metadata := newHostWorkspaceTurnMetadata(target)
+	metadata.Runtime = &botTurnRuntimeSnapshot{
+		ProviderID:      cfg.ProviderID,
+		Model:           cfg.Model,
+		ReasoningEffort: cfg.ReasoningEffort,
+		EnableTools:     cfg.EnableTools,
+		AllowUnsafeExec: cfg.AllowUnsafeExec,
+	}
+	if target.Kind == botExecutionTargetHostWorkspace {
+		var previousRaw string
+		if err := s.auth.db.QueryRowContext(ctx, `SELECT COALESCE(executor_metadata,'') FROM agent_turns WHERE session_id=? AND execution_kind=? AND COALESCE(executor_metadata,'')<>'' ORDER BY created_at DESC,id DESC LIMIT 1`, sessionID, botExecutionTargetHostWorkspace).Scan(&previousRaw); err == nil {
+			if previous, ok := decodeHostWorkspaceTurnMetadata(previousRaw); ok && hostMetadataMatchesTarget(previous, target) {
+				metadata.ChatSessionID = previous.ChatSessionID
+				metadata.HarnessSessionID = previous.HarnessSessionID
+			}
+		}
+	}
+	seed.ExecutorMetadata = encodeHostWorkspaceTurnMetadata(metadata)
+	return seed
+}
+
+func (s *Server) recordBotTurnExecution(ctx context.Context, turnID string, generation *botGenerationResult) {
+	if generation == nil || generation.Probe == nil {
+		return
+	}
+	env := generation.Environment
+	probe := generation.Probe
+	_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET execution_kind=?,execution_mode=?,execution_machine_id=?,execution_ssh_host_id=?,execution_project_id=?,execution_workspace_id=?,execution_workdir=?,execution_actual_workdir=?,execution_channel=?,executor_kind=?,executor_metadata=?,model_id=? WHERE id=?`,
+		nullableStringValue(env.Target.Kind),
+		nullableStringValue(env.Mode),
+		nullableStringValue(botExecutionMachineID(env)),
+		nullableStringValue(env.Target.SSHHostID),
+		nullableStringValue(env.Target.ProjectID),
+		nullableStringValue(env.Target.WorkspaceID),
+		nullableStringValue(env.Workdir),
+		nullableStringValue(probe.ActualWorkdir),
+		nullableStringValue(probe.Channel),
+		nullableStringValue(generation.ExecutorKind),
+		nullableStringValue(generation.ExecutorMetadata),
+		nullableStringValue(generation.ModelID),
+		turnID,
+	)
+}
+
 func (s *Server) runBotTurn(turnID string) {
 	ctx := context.Background()
-	var sessionID, agentID, orgID, input, messageID, channelID string
-	err := s.auth.db.QueryRowContext(ctx, `SELECT session_id,agent_id,organization_id,input_text,COALESCE(message_id,''),COALESCE(channel_id,'') FROM agent_turns WHERE id=?`, turnID).Scan(&sessionID, &agentID, &orgID, &input, &messageID, &channelID)
+	var sessionID, agentID, orgID, input, messageID, channelID, actingUserID string
+	var execution botTurnExecutionRow
+	err := s.auth.db.QueryRowContext(ctx, `SELECT session_id,agent_id,organization_id,input_text,COALESCE(message_id,''),COALESCE(channel_id,''),COALESCE(acting_user_id,''),COALESCE(execution_kind,''),COALESCE(execution_mode,''),COALESCE(execution_machine_id,''),COALESCE(execution_ssh_host_id,''),COALESCE(execution_project_id,''),COALESCE(execution_workspace_id,''),COALESCE(execution_workdir,''),COALESCE(executor_metadata,'') FROM agent_turns WHERE id=?`, turnID).Scan(&sessionID, &agentID, &orgID, &input, &messageID, &channelID, &actingUserID, &execution.Kind, &execution.Mode, &execution.MachineID, &execution.SSHHostID, &execution.ProjectID, &execution.WorkspaceID, &execution.Workdir, &execution.ExecutorMetadata)
 	if err != nil {
 		return
 	}
 	unlock := s.botTurns.lock(sessionID)
 	defer unlock()
 	now := nowMillis()
-	_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status='running',updated_at=? WHERE id=?`, now, turnID)
+	startedResult, err := s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status='running',updated_at=? WHERE id=? AND status='queued'`, now, turnID)
+	if err != nil {
+		return
+	}
+	if started, rowsErr := startedResult.RowsAffected(); rowsErr != nil || started == 0 {
+		return
+	}
+	promptID := turnID
+	_ = s.auth.db.QueryRowContext(ctx, `SELECT COALESCE(prompt_id,'') FROM agent_turns WHERE id=?`, turnID).Scan(&promptID)
+	if promptID == "" {
+		promptID = turnID
+	}
+	s.recordBotTurnStarted(ctx, sessionID, turnID, promptID, input, now)
 	s.publishAgentsChanged(ctx, orgID, agentID)
 	runCtx, cancel := context.WithCancel(ctx)
 	s.botTurns.register(sessionID, cancel)
 	defer s.botTurns.unregister(sessionID)
+	var currentStatus string
+	if statusErr := s.auth.db.QueryRowContext(ctx, `SELECT status FROM agent_turns WHERE id=?`, turnID).Scan(&currentStatus); statusErr == nil && currentStatus == "interrupted" {
+		cancel()
+	}
 	started := time.Now()
 	effort := botReasoningEffort(agentID)
 	var threadRootValue sql.NullString
@@ -610,7 +849,14 @@ func (s *Server) runBotTurn(turnID string) {
 	if threadRootValue.Valid && threadRootValue.String != "" {
 		threadRootID = &threadRootValue.String
 	}
-	answer, thinking, runErr := s.generateBotReplyWithTools(runCtx, agentID, channelID, input, threadRootID, messageID, func(partialAnswer, partialThinking string) {
+	sessionKind := ""
+	_ = s.auth.db.QueryRowContext(ctx, `SELECT kind FROM agent_sessions WHERE id=?`, sessionID).Scan(&sessionKind)
+	streamedAnswerBytes := 0
+	progress := func(partialAnswer, partialThinking string) {
+		if len(partialAnswer) > streamedAnswerBytes && strings.HasPrefix(partialAnswer, partialAnswer[:streamedAnswerBytes]) {
+			s.broadcastBotTextDelta(sessionID, turnID, partialAnswer[streamedAnswerBytes:])
+			streamedAnswerBytes = len(partialAnswer)
+		}
 		if messageID == "" {
 			return
 		}
@@ -624,14 +870,47 @@ func (s *Server) runBotTurn(turnID string) {
 				s.publishChannelMessage(context.Background(), channelID, items[0])
 			}
 		}
-	})
+	}
+	var generation *botGenerationResult
+	var runErr error
+	if execution.Kind == botExecutionModeFollowWorkspace {
+		runErr = errors.New("follow-workspace bot execution requires the current workspace execution context; use a fixed target for channel or scheduled messages")
+	} else if execution.Kind == botExecutionTargetHostWorkspace {
+		runtimeConfig := botRuntimeConfigForTurnExecution(agentID, execution)
+		environment, envErr := resolveBotEnvironment(runtimeConfig)
+		if envErr != nil {
+			runErr = envErr
+		} else {
+			generation, runErr = s.executeHostWorkspaceTurn(runCtx, hostWorkspaceTurnRequest{
+				OrganizationID:      orgID,
+				ActingUserID:        actingUserID,
+				SessionID:           sessionID,
+				TurnID:              turnID,
+				Input:               input,
+				Environment:         environment,
+				ExecutorMetadata:    execution.ExecutorMetadata,
+				Progress:            progress,
+				InteractiveApproval: sessionKind == "dm",
+			})
+		}
+	} else {
+		runtimeConfig := botRuntimeConfigForTurnExecution(agentID, execution)
+		generation, runErr = s.generateBotReplyWithToolsConfig(runCtx, agentID, runtimeConfig, channelID, input, threadRootID, messageID, progress)
+	}
+	answer := ""
+	thinking := ""
+	if generation != nil {
+		answer = generation.Answer
+		thinking = generation.Thinking
+		s.recordBotTurnExecution(ctx, turnID, generation)
+	}
 	status := "completed"
 	if runErr != nil {
 		if errors.Is(runErr, context.Canceled) {
 			status = "interrupted"
 		} else {
 			status = "failed"
-			answer = "抱歉，本地 Bot 调用模型失败。"
+			answer = "抱歉，Bot 执行失败：" + runErr.Error()
 		}
 	}
 	seconds := int64(time.Since(started) / time.Second)
@@ -640,7 +919,8 @@ func (s *Server) runBotTurn(turnID string) {
 		body = formatBotThinking(effort, thinking, status == "running", seconds) + "\n" + answer
 	}
 	finished := nowMillis()
-	_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status=?,response_text=?,error=?,updated_at=?,finished_at=? WHERE id=?`, status, answer, errorString(runErr), finished, finished, turnID)
+	s.recordBotTurnFinished(ctx, sessionID, turnID, status, answer, thinking, now, finished, runErr)
+	_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status=?,response_text=?,error=?,updated_at=?,finished_at=? WHERE id=? AND (status='running' OR ?='interrupted')`, status, answer, errorString(runErr), finished, finished, turnID, status)
 	_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_sessions SET last_activity_at=? WHERE id=?`, finished, sessionID)
 	if messageID != "" {
 		_, _ = s.auth.db.ExecContext(ctx, `UPDATE channel_messages SET body=? WHERE id=?`, body, messageID)
@@ -894,7 +1174,7 @@ func (s *Server) triggerBotsForChannelMessage(userID, channelID string, mentione
 			continue
 		}
 		triggerMessageID, _ := message["id"].(string)
-		_, _ = s.promptAgentSessionInThread(ctx, userID, sessionID, uuid.NewString(), body, threadRootID, triggerMessageID)
+		_, _ = s.promptAgentSessionInThread(ctx, userID, sessionID, uuid.NewString(), body, nil, threadRootID, triggerMessageID)
 	}
 }
 
@@ -1004,4 +1284,96 @@ func runSupervisedShellCommand(ctx context.Context, command, dir string) (string
 		return output, waitErr
 	}
 	return output, nil
+}
+
+func (s *Server) cancelRecoveredHostWorkspaceTurn(ctx context.Context, turnID, organizationID, actingUserID, machineID, executorMetadata string) {
+	if organizationID == "" || actingUserID == "" {
+		return
+	}
+	metadata, ok := decodeHostWorkspaceTurnMetadata(executorMetadata)
+	if !ok || metadata.ChatSessionID == "" {
+		return
+	}
+	if machineID == "" {
+		machineID = metadata.Target.MachineID
+	}
+	if machineID == "" {
+		return
+	}
+	client := s.newHostAgentClient(organizationID, machineID, actingUserID)
+	if metadata.HostTurnID != "" {
+		cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_ = client.cancelTurn(cancelCtx, metadata.ChatSessionID, metadata.HostTurnID)
+		return
+	}
+	clientID := "yanhuo-bot-" + turnID
+	cancelHostTurnAfterContext(ctx, client, metadata.ChatSessionID, metadata.HostPromptItemID, clientID, false, newHostTurnCollection(""))
+}
+
+func (s *Server) RecoverBotTurns(ctx context.Context) error {
+	now := nowMillis()
+	type interruptedTurn struct {
+		id               string
+		sessionID        string
+		organizationID   string
+		actingUserID     string
+		executionKind    string
+		executionMachine string
+		executorMetadata string
+		startedAt        int64
+	}
+	interrupted := []interruptedTurn{}
+	rows, err := s.auth.db.QueryContext(ctx, `SELECT id,session_id,organization_id,COALESCE(acting_user_id,''),COALESCE(execution_kind,''),COALESCE(execution_machine_id,''),COALESCE(executor_metadata,''),updated_at FROM agent_turns WHERE status='running'`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var turn interruptedTurn
+		if err := rows.Scan(&turn.id, &turn.sessionID, &turn.organizationID, &turn.actingUserID, &turn.executionKind, &turn.executionMachine, &turn.executorMetadata, &turn.startedAt); err != nil {
+			rows.Close()
+			return err
+		}
+		interrupted = append(interrupted, turn)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, turn := range interrupted {
+		if turn.executionKind == botExecutionTargetHostWorkspace {
+			s.cancelRecoveredHostWorkspaceTurn(ctx, turn.id, turn.organizationID, turn.actingUserID, turn.executionMachine, turn.executorMetadata)
+		}
+		err := errors.New("control plane restarted while the turn was running")
+		s.recordBotTurnFinished(ctx, turn.sessionID, turn.id, "interrupted", "", "", turn.startedAt, now, err)
+		if _, execErr := s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status='interrupted',error=?,updated_at=?,finished_at=? WHERE id=? AND status='running'`, err.Error(), now, now, turn.id); execErr != nil {
+			return execErr
+		}
+	}
+
+	queued := []string{}
+	queuedRows, err := s.auth.db.QueryContext(ctx, `SELECT id FROM agent_turns WHERE status='queued' ORDER BY created_at,id`)
+	if err != nil {
+		return err
+	}
+	for queuedRows.Next() {
+		var id string
+		if err := queuedRows.Scan(&id); err != nil {
+			queuedRows.Close()
+			return err
+		}
+		queued = append(queued, id)
+	}
+	if err := queuedRows.Close(); err != nil {
+		return err
+	}
+	if err := queuedRows.Err(); err != nil {
+		return err
+	}
+	for _, id := range queued {
+		go s.runBotTurn(id)
+	}
+	return nil
 }

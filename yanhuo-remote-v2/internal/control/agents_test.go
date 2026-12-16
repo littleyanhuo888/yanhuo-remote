@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -263,6 +264,96 @@ func TestBotToolLoopRunsCommandThroughSupervisorAndSendsResultBack(t *testing.T)
 	}
 	if requestCount < 2 {
 		t.Fatalf("requestCount=%d", requestCount)
+	}
+}
+
+func TestQueuedBotTurnUsesFrozenExecutionTarget(t *testing.T) {
+	firstRequestSeen := make(chan struct{})
+	releaseFirstRequest := make(chan struct{})
+	var requestCount atomic.Int32
+	modelServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestNumber := requestCount.Add(1)
+		w.Header().Set("content-type", "text/event-stream")
+		if requestNumber == 1 {
+			close(firstRequestSeen)
+			<-releaseFirstRequest
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"first turn done\"}}]}\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		if requestNumber == 2 {
+			toolArgs, _ := json.Marshal(map[string]string{"path": "marker.txt"})
+			encodedToolArgs, _ := json.Marshal(string(toolArgs))
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_read\",\"function\":{\"name\":\"read_file\",\"arguments\":%s}}]}}]}\n\n", encodedToolArgs)
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			return
+		}
+		if !strings.Contains(string(body), "frozen-marker") || strings.Contains(string(body), "mutated-marker") {
+			t.Errorf("queued turn read the mutated runtime target: %s", body)
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"frozen target verified\"}}]}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer modelServer.Close()
+	writeTestProviders(t, modelServer.URL)
+	home := os.Getenv("USERPROFILE")
+	frozenWorkdir := t.TempDir()
+	mutatedWorkdir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(frozenWorkdir, "marker.txt"), []byte("frozen-marker\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mutatedWorkdir, "marker.txt"), []byte("mutated-marker\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	store, err := OpenAuthStore(ctx, filepath.Join(t.TempDir(), "control.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	server := NewServerWithRelayURL(store, nil, "test", "http://control.test", "")
+	user, _ := store.DefaultUser(ctx)
+	orgID, _ := store.FirstOrganization(ctx, user.ID)
+	agents, _ := store.ListAgents(ctx, user.ID, orgID)
+	agentID := agents[0]["id"].(string)
+	writeConfig := func(workdir string, enableTools bool) {
+		t.Helper()
+		botConfig := map[string]any{"bots": map[string]any{agentID: map[string]any{"workdir": workdir, "enableTools": enableTools, "runtimeMode": "local"}}}
+		data, _ := json.Marshal(botConfig)
+		if err := os.WriteFile(filepath.Join(home, ".yanhuo", "bot-configs.json"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeConfig(frozenWorkdir, true)
+	opened, _ := store.ensureDirectMessage(ctx, user.ID, agentID)
+	sessionID := opened["sessionId"].(string)
+	first, err := server.promptAgentSession(ctx, user.ID, sessionID, "prompt-frozen-first", "hold the session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-firstRequestSeen:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first turn did not reach the model server")
+	}
+	second, err := server.promptAgentSession(ctx, user.ID, sessionID, "prompt-frozen-second", "read the frozen workspace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(mutatedWorkdir, false)
+	close(releaseFirstRequest)
+	waitTurnStatus(t, server, first["turnId"].(string), "completed")
+	waitTurnStatus(t, server, second["turnId"].(string), "completed")
+	var executionWorkdir string
+	if err := store.db.QueryRow(`SELECT COALESCE(execution_workdir,'') FROM agent_turns WHERE id=?`, second["turnId"]).Scan(&executionWorkdir); err != nil {
+		t.Fatal(err)
+	}
+	if executionWorkdir != frozenWorkdir {
+		t.Fatalf("execution_workdir=%q, want frozen %q", executionWorkdir, frozenWorkdir)
+	}
+	if got := requestCount.Load(); got != 3 {
+		t.Fatalf("requestCount=%d", got)
 	}
 }
 

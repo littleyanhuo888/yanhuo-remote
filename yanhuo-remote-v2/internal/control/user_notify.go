@@ -182,18 +182,18 @@ func (s *Server) handleUserNotifyConfig(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, 200, notify.RedactedConfigFor(cfg))
 	case http.MethodPut:
 		var body struct {
-			Enabled           *bool         `json:"enabled"`
-			Provider          string        `json:"provider"`
-			WebhookURL        string        `json:"webhookUrl"`
-			SigningSecret     string        `json:"signingSecret"`
-			BotToken          string        `json:"botToken"`
-			ChatID            string        `json:"chatId"`
-			WebPushEndpoint   string        `json:"webPushEndpoint"`
-			WebPushAuth       string        `json:"webPushAuth"`
-			WebPushP256DH     string        `json:"webPushP256dh"`
+			Enabled           *bool          `json:"enabled"`
+			Provider          string         `json:"provider"`
+			WebhookURL        string         `json:"webhookUrl"`
+			SigningSecret     string         `json:"signingSecret"`
+			BotToken          string         `json:"botToken"`
+			ChatID            string         `json:"chatId"`
+			WebPushEndpoint   string         `json:"webPushEndpoint"`
+			WebPushAuth       string         `json:"webPushAuth"`
+			WebPushP256DH     string         `json:"webPushP256dh"`
 			Events            *notify.Events `json:"events"`
-			MinTurnDurationMs int64         `json:"minTurnDurationMs"`
-			IncludePreview    bool          `json:"includePreview"`
+			MinTurnDurationMs int64          `json:"minTurnDurationMs"`
+			IncludePreview    bool           `json:"includePreview"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
 			writeJSON(w, 400, map[string]any{"error": "invalid json"})

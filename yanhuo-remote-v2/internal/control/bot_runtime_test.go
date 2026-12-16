@@ -54,7 +54,10 @@ func TestResolveBotEnvironmentCarriesDaemonAndHostKeySettings(t *testing.T) {
 		"id": "h1", "label": "cloud", "host": "cloud.invalid", "port": 22, "username": "ubuntu",
 		"authType": "key", "remoteWorkdir": "/srv/app", "botSecret": "0123456789abcdef0123", "cloudBotPort": 4980,
 	}}})
-	env := resolveBotEnvironment(botRuntimeConfig{RuntimeMode: "ssh", SSHHostID: "h1", AllowUnsafeExec: true})
+	env, err := resolveBotEnvironment(botRuntimeConfig{RuntimeMode: "ssh", SSHHostID: "h1", AllowUnsafeExec: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if env.Mode != "ssh" || env.Workdir != "/srv/app" || !env.AllowUnsafeExec || env.botDaemonURL() != "http://127.0.0.1:4980" {
 		t.Fatalf("env=%+v url=%q", env, env.botDaemonURL())
 	}
@@ -62,10 +65,11 @@ func TestResolveBotEnvironmentCarriesDaemonAndHostKeySettings(t *testing.T) {
 	if !env.SSHHost.acceptsNewHostKeys() {
 		t.Fatal("unset allowInsecureHostKey must default to accept-new")
 	}
-	// A deleted or missing host falls back to the local machine rather than
-	// pointing tools at an unknown server.
-	if local := resolveBotEnvironment(botRuntimeConfig{RuntimeMode: "ssh", SSHHostID: "gone"}); local.Mode != "local" {
-		t.Fatalf("missing host resolved to %+v", local)
+	if _, err := resolveBotEnvironment(botRuntimeConfig{RuntimeMode: "ssh", SSHHostID: "gone"}); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("missing host must fail instead of falling back to local: %v", err)
+	}
+	if _, err := resolveBotEnvironment(botRuntimeConfig{RuntimeMode: "ssh"}); err == nil || !strings.Contains(err.Error(), "sshHostId") {
+		t.Fatalf("missing explicit host binding must fail: %v", err)
 	}
 }
 
@@ -110,6 +114,10 @@ func startMockBotDaemon(t *testing.T, secret string) (int, *[]map[string]any) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if r.URL.Path == "/v1/status" && r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"ok":true,"service":"yanhuo-bot-daemon","hostname":"cloud-test","platform":"linux","uptimeSeconds":12}`))
+			return
+		}
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		*recorded = append(*recorded, body)
@@ -121,6 +129,8 @@ func startMockBotDaemon(t *testing.T, secret string) (int, *[]map[string]any) {
 			_, _ = w.Write([]byte(`{"ok":true,"exitCode":0,"stdout":"[DIR] src\n","stderr":""}`))
 		case strings.Contains(command, "uname"):
 			_, _ = w.Write([]byte(`{"ok":false,"exitCode":3,"stdout":"partial\n","stderr":"boom"}`))
+		case strings.Contains(command, "YH_CWD"):
+			_, _ = w.Write([]byte(`{"ok":true,"exitCode":0,"stdout":"YH_CWD=/srv/app\nYH_USER=ubuntu\nYH_WRITABLE=1\n","stderr":""}`))
 		default:
 			_, _ = w.Write([]byte(`{"ok":true,"exitCode":0,"stdout":"Wrote 11 chars\n","stderr":""}`))
 		}
@@ -229,5 +239,96 @@ func TestBotDaemonReachableChecksServiceIdentity(t *testing.T) {
 	noSecret := botEnvironment{Mode: "ssh", SSHHost: &botSSHHost{CloudBotPort: port}}
 	if botDaemonReachable(context.Background(), noSecret) {
 		t.Fatal("no secret means no daemon channel")
+	}
+}
+
+func TestBuildRemoteToolCommandStrictlyContainsWorkspace(t *testing.T) {
+	env := botEnvironment{Mode: "ssh", Workdir: "/srv/app", SSHHost: &botSSHHost{Host: "cloud.test"}}
+	remote, _, err := buildRemoteToolCommand("read_file", map[string]any{"path": "../secret.txt"}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"realpath -m -- '../secret.txt'", `yh_base=$(realpath -m -- "$yh_base")`, `case "$yh_target"`, `"$yh_base"/*`, "path escapes configured bot workdir"} {
+		if !strings.Contains(remote, want) {
+			t.Errorf("remote command missing %q:\n%s", want, remote)
+		}
+	}
+	if strings.Contains(remote, "|| true") {
+		t.Fatalf("remote command must not ignore cd failures:\n%s", remote)
+	}
+
+	run, _, err := buildRemoteToolCommand("run_command", map[string]any{"command": "pwd", "cwd": "sub/dir"}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(run, "realpath -m -- 'sub/dir'") || !strings.Contains(run, `cd "$yh_cwd" && pwd`) {
+		t.Fatalf("run_command guard incorrect:\n%s", run)
+	}
+}
+
+func TestProbeBotExecutionLocalRejectsMissingWorkdir(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	env := botEnvironment{Mode: "local", Workdir: missing, Target: botExecutionTarget{Kind: "local"}}
+	if _, err := probeBotExecution(context.Background(), env); err == nil || !strings.Contains(err.Error(), "not accessible") {
+		t.Fatalf("missing local workdir must fail validation: %v", err)
+	}
+}
+
+func TestProbeBotExecutionLocalReportsActualDirectory(t *testing.T) {
+	workdir := t.TempDir()
+	env := botEnvironment{Mode: "local", Workdir: workdir, Target: botExecutionTarget{Kind: "local"}}
+	probe, err := probeBotExecution(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probe.Channel != "local" || probe.ActualWorkdir == "" || probe.Target.Kind != "local" {
+		t.Fatalf("probe=%+v", probe)
+	}
+}
+
+func TestProbeBotExecutionRemoteUsesAuthenticatedDaemon(t *testing.T) {
+	const secret = "0123456789abcdef0123"
+	port, _ := startMockBotDaemon(t, secret)
+	env := botEnvironment{
+		Mode:    "ssh",
+		Workdir: "/srv/app",
+		Target:  botExecutionTarget{Kind: "remote", SSHHostID: "h1"},
+		SSHHost: &botSSHHost{Host: "cloud.invalid", AuthType: "password", BotSecret: secret, CloudBotPort: 4980, CloudBotLocalPort: port},
+	}
+	probe, err := probeBotExecution(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probe.Channel != "bot-daemon" || probe.ActualWorkdir != "/srv/app" || probe.User != "ubuntu" || !probe.Writable {
+		t.Fatalf("probe=%+v", probe)
+	}
+	if env.botDaemonURL() != "http://127.0.0.1:"+strconv.Itoa(port) {
+		t.Fatalf("daemon url did not use per-host local port: %s", env.botDaemonURL())
+	}
+}
+
+func TestRunRemoteBotCommandDoesNotFallBackWhenDaemonAuthFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/healthz":
+			_, _ = w.Write([]byte(`{"ok":true,"service":"yanhuo-bot-daemon"}`))
+		case "/v1/status":
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			t.Errorf("execution must not be attempted after auth failure: %s", r.URL.Path)
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(server.Close)
+	portString := server.URL[strings.LastIndex(server.URL, ":")+1:]
+	port, _ := strconv.Atoi(portString)
+	env := botEnvironment{
+		Mode:    "ssh",
+		Workdir: "/srv/app",
+		SSHHost: &botSSHHost{Host: "cloud.invalid", AuthType: "key", BotSecret: "wrong-secret", CloudBotPort: port},
+	}
+	_, ok, channel, err := runRemoteBotCommandDetailed(context.Background(), env, "echo must-not-run")
+	if err == nil || ok || channel != "bot-daemon" || !strings.Contains(err.Error(), "rejected") {
+		t.Fatalf("ok=%v channel=%q err=%v", ok, channel, err)
 	}
 }

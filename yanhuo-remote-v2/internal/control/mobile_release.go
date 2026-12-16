@@ -19,14 +19,14 @@ var serviceWorkerBuildHash = regexp.MustCompile(`BUILD_HASH\s*=\s*['"]([^'"]+)['
 // MobileAPKRelease is the native shell update manifest. It contains no user
 // data and no credentials, so it can be served before sign-in.
 type MobileAPKRelease struct {
-	VersionCode           int    `json:"versionCode"`
-	VersionName           string `json:"versionName"`
-	MinSupportedVersionCode int  `json:"minSupportedVersionCode"`
-	Mandatory             bool   `json:"mandatory"`
-	DownloadURL           string `json:"downloadUrl"`
-	SHA256                string `json:"sha256,omitempty"`
-	Changelog             string `json:"changelog,omitempty"`
-	PublishedAt           string `json:"publishedAt,omitempty"`
+	VersionCode             int    `json:"versionCode"`
+	VersionName             string `json:"versionName"`
+	MinSupportedVersionCode int    `json:"minSupportedVersionCode"`
+	Mandatory               bool   `json:"mandatory"`
+	DownloadURL             string `json:"downloadUrl"`
+	SHA256                  string `json:"sha256,omitempty"`
+	Changelog               string `json:"changelog,omitempty"`
+	PublishedAt             string `json:"publishedAt,omitempty"`
 }
 
 type mobileReleaseManifest struct {

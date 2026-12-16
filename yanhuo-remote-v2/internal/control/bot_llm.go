@@ -91,6 +91,133 @@ func wireOpenAIMessages(messages []llmConversationMessage) []map[string]any {
 	return out
 }
 
+func anthropicToolDefinitions(openAITools []map[string]any) []map[string]any {
+	out := make([]map[string]any, 0, len(openAITools))
+	for _, tool := range openAITools {
+		fn, _ := tool["function"].(map[string]any)
+		if fn == nil {
+			continue
+		}
+		out = append(out, map[string]any{
+			"name":         fn["name"],
+			"description":  fn["description"],
+			"input_schema": fn["parameters"],
+		})
+	}
+	return out
+}
+
+func wireAnthropicMessages(messages []llmConversationMessage) (string, []map[string]any) {
+	var system strings.Builder
+	out := []map[string]any{}
+	pendingToolResults := []map[string]any{}
+	flushToolResults := func() {
+		if len(pendingToolResults) == 0 {
+			return
+		}
+		out = append(out, map[string]any{"role": "user", "content": pendingToolResults})
+		pendingToolResults = nil
+	}
+	for _, message := range messages {
+		switch message.Role {
+		case "system":
+			flushToolResults()
+			if system.Len() > 0 {
+				system.WriteString("\n\n")
+			}
+			system.WriteString(message.Content)
+		case "user":
+			flushToolResults()
+			out = append(out, map[string]any{"role": "user", "content": message.Content})
+		case "assistant":
+			flushToolResults()
+			content := []map[string]any{}
+			if strings.TrimSpace(message.Content) != "" {
+				content = append(content, map[string]any{"type": "text", "text": message.Content})
+			}
+			for _, call := range message.ToolCalls {
+				input := map[string]any{}
+				if strings.TrimSpace(call.ArgumentsJSON) != "" {
+					_ = json.Unmarshal([]byte(call.ArgumentsJSON), &input)
+				}
+				content = append(content, map[string]any{"type": "tool_use", "id": call.ID, "name": call.Name, "input": input})
+			}
+			if len(content) == 0 {
+				content = append(content, map[string]any{"type": "text", "text": ""})
+			}
+			out = append(out, map[string]any{"role": "assistant", "content": content})
+		case "tool":
+			pendingToolResults = append(pendingToolResults, map[string]any{"type": "tool_result", "tool_use_id": message.ToolCallID, "content": message.Content})
+		}
+	}
+	flushToolResults()
+	return system.String(), out
+}
+
+func callAnthropicStep(ctx context.Context, selection *botModelSelection, messages []llmConversationMessage, tools []map[string]any, progress func(string, string)) (*llmStepResult, error) {
+	system, wireMessages := wireAnthropicMessages(messages)
+	payloadMap := map[string]any{"model": selection.Model, "max_tokens": 4096, "system": system, "messages": wireMessages}
+	if len(tools) > 0 {
+		payloadMap["tools"] = anthropicToolDefinitions(tools)
+	}
+	payload, _ := json.Marshal(payloadMap)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(selection.Provider.BaseURL, "/")+"/messages", bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("content-type", "application/json")
+	req.Header.Set("x-api-key", selection.Provider.APIKey)
+	req.Header.Set("anthropic-version", "2023-06-01")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return nil, fmt.Errorf("model provider returned %d: %s", resp.StatusCode, string(body))
+	}
+	var out struct {
+		Content []struct {
+			Type     string          `json:"type"`
+			Text     string          `json:"text"`
+			Thinking string          `json:"thinking"`
+			ID       string          `json:"id"`
+			Name     string          `json:"name"`
+			Input    json.RawMessage `json:"input"`
+		} `json:"content"`
+		Usage struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	result := &llmStepResult{InputTokens: out.Usage.InputTokens, OutputTokens: out.Usage.OutputTokens}
+	var answer, reasoning strings.Builder
+	for _, part := range out.Content {
+		switch part.Type {
+		case "text":
+			answer.WriteString(part.Text)
+		case "thinking":
+			reasoning.WriteString(part.Thinking)
+		case "tool_use":
+			arguments := string(part.Input)
+			if strings.TrimSpace(arguments) == "" {
+				arguments = "{}"
+			}
+			result.ToolCalls = append(result.ToolCalls, llmToolCall{ID: part.ID, Name: part.Name, ArgumentsJSON: arguments})
+		}
+	}
+	result.Text = strings.TrimSpace(answer.String())
+	result.Reasoning = strings.TrimSpace(reasoning.String())
+	if progress != nil {
+		progress(result.Text, result.Reasoning)
+	}
+	return result, nil
+}
+
 func streamOpenAIStep(ctx context.Context, selection *botModelSelection, messages []llmConversationMessage, tools []map[string]any, progress func(string, string)) (*llmStepResult, error) {
 	payloadMap := map[string]any{"model": selection.Model, "messages": wireOpenAIMessages(messages), "stream": true}
 	if selection.Effort != "" && selection.Effort != "off" {
@@ -213,20 +340,48 @@ func streamOpenAIStep(ctx context.Context, selection *botModelSelection, message
 	return result, nil
 }
 
-func (s *Server) generateBotReplyWithTools(ctx context.Context, agentID, channelID, input string, threadRootID *string, messageID string, progress func(string, string)) (string, string, error) {
+type botGenerationResult struct {
+	Answer           string
+	Thinking         string
+	Environment      botEnvironment
+	Probe            *botExecutionProbe
+	ExecutorKind     string
+	ExecutorMetadata string
+	ModelID          string
+	ProviderID       string
+}
+
+func (s *Server) generateBotReplyWithTools(ctx context.Context, agentID, channelID, input string, threadRootID *string, messageID string, progress func(string, string)) (*botGenerationResult, error) {
+	return s.generateBotReplyWithToolsConfig(ctx, agentID, loadBotRuntimeConfig(agentID), channelID, input, threadRootID, messageID, progress)
+}
+
+func (s *Server) generateBotReplyWithToolsConfig(ctx context.Context, agentID string, runtimeConfig botRuntimeConfig, channelID, input string, threadRootID *string, messageID string, progress func(string, string)) (*botGenerationResult, error) {
 	base, err := loadBotModelSelection()
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	runtimeConfig := loadBotRuntimeConfig(agentID)
 	selection, err := applyBotRuntimeSelection(base, runtimeConfig)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	environment := resolveBotEnvironment(runtimeConfig)
+	environment, err := resolveBotEnvironment(runtimeConfig)
+	if err != nil {
+		return nil, err
+	}
+	executionProbe, err := probeBotExecution(ctx, environment)
+	if err != nil {
+		return nil, err
+	}
+	generation := &botGenerationResult{
+		Environment:  environment,
+		Probe:        executionProbe,
+		ExecutorKind: "go-bot-tools",
+		ModelID:      selection.Model,
+		ProviderID:   selection.Provider.ID,
+	}
 	agent, err := s.auth.agentByID(ctx, agentID)
 	if err != nil {
-		return "", "", err
+		return generation, err
 	}
 	systemParts := []string{"You are " + agent.Name + ", an intelligent AI Bot assistant inside 烟火Remote."}
 	if agent.Description != nil && strings.TrimSpace(*agent.Description) != "" {
@@ -281,27 +436,27 @@ func (s *Server) generateBotReplyWithTools(ctx context.Context, agentID, channel
 	if len(messages) == 0 || messages[len(messages)-1].Role != "user" {
 		messages = append(messages, llmConversationMessage{Role: "user", Content: input})
 	}
-	if selection.Provider.Protocol == "anthropic" {
-		legacy := []map[string]any{}
-		for _, message := range messages {
-			if len(message.ToolCalls) == 0 && message.Role != "tool" {
-				legacy = append(legacy, map[string]any{"role": message.Role, "content": message.Content})
-			}
-		}
-		return callAnthropic(ctx, selection, legacy)
-	}
 	var accumulatedReasoning, finalAnswer strings.Builder
 	toolLines := []string{}
 	var tools []map[string]any
 	if runtimeConfig.EnableTools {
 		tools = botToolDefinitions()
 	}
+	stepModel := streamOpenAIStep
+	if selection.Provider.Protocol == "anthropic" {
+		stepModel = callAnthropicStep
+	}
 	throttled := throttleBotProgress(progress, 140*time.Millisecond)
+	fail := func(err error) (*botGenerationResult, error) {
+		generation.Answer = finalAnswer.String()
+		generation.Thinking = accumulatedReasoning.String()
+		return generation, err
+	}
 	for step := 0; step < maxBotToolSteps; step++ {
 		if err := ctx.Err(); err != nil {
-			return finalAnswer.String(), accumulatedReasoning.String(), err
+			return fail(err)
 		}
-		result, err := streamOpenAIStep(ctx, selection, messages, tools, throttled)
+		result, err := stepModel(ctx, selection, messages, tools, throttled)
 		if result != nil {
 			if result.Reasoning != "" {
 				if accumulatedReasoning.Len() > 0 {
@@ -315,7 +470,7 @@ func (s *Server) generateBotReplyWithTools(ctx context.Context, agentID, channel
 			}
 		}
 		if err != nil {
-			return finalAnswer.String(), accumulatedReasoning.String(), err
+			return fail(err)
 		}
 		if len(result.ToolCalls) == 0 {
 			break
@@ -323,7 +478,7 @@ func (s *Server) generateBotReplyWithTools(ctx context.Context, agentID, channel
 		messages = append(messages, llmConversationMessage{Role: "assistant", Content: result.Text, ToolCalls: result.ToolCalls})
 		for _, call := range result.ToolCalls {
 			if err := ctx.Err(); err != nil {
-				return finalAnswer.String(), accumulatedReasoning.String(), err
+				return fail(err)
 			}
 			summary, output, ok := executeBotTool(ctx, call.Name, call.ArgumentsJSON, environment)
 			mark := "✓"
@@ -349,5 +504,7 @@ func (s *Server) generateBotReplyWithTools(ctx context.Context, agentID, channel
 			answer = strings.Join(toolLines, "\n")
 		}
 	}
-	return answer, accumulatedReasoning.String(), nil
+	generation.Answer = answer
+	generation.Thinking = accumulatedReasoning.String()
+	return generation, nil
 }

@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 )
 
@@ -50,7 +51,10 @@ func (s *Server) agentTurnRows(ctx context.Context, agentID string, limit int, i
 	q := `SELECT t.id,t.session_id,t.status,t.input_text,t.response_text,t.error,t.created_at,t.finished_at,t.acting_user_id,
 		c.id,c.name,c.kind,
 		CASE WHEN c.kind='dm' THEN NULL ELSE COALESCE(trg.thread_root_id,trg.id,bot.thread_root_id,sess.thread_root_id) END,
-		CASE WHEN c.kind='dm' THEN 'direct_message' WHEN trg.id IS NOT NULL THEN 'mention' ELSE 'follow_up' END
+		CASE WHEN c.kind='dm' THEN 'direct_message' WHEN trg.id IS NOT NULL THEN 'mention' ELSE 'follow_up' END,
+		COALESCE(t.execution_kind,''),COALESCE(t.execution_mode,''),COALESCE(t.execution_machine_id,''),COALESCE(t.execution_ssh_host_id,''),
+		COALESCE(t.execution_project_id,''),COALESCE(t.execution_workspace_id,''),COALESCE(t.execution_workdir,''),COALESCE(t.execution_actual_workdir,''),
+		COALESCE(t.execution_channel,''),COALESCE(t.executor_kind,''),COALESCE(t.executor_metadata,''),COALESCE(t.model_id,'')
 		FROM agent_turns t
 		JOIN agent_sessions sess ON sess.id=t.session_id
 		LEFT JOIN channel_messages trg ON trg.id=t.trigger_message_id
@@ -79,21 +83,49 @@ func (s *Server) agentTurnRows(ctx context.Context, agentID string, limit int, i
 		var created int64
 		var finished sql.NullInt64
 		var reason string
-		if err := rows.Scan(&id, &session, &status, &input, &response, &errText, &created, &finished, &actingUser, &channelID, &channelName, &channelKind, &threadRootID, &reason); err != nil {
+		var executionKind, executionMode, executionMachineID, executionSSHHostID string
+		var executionProjectID, executionWorkspaceID, executionWorkdir, executionActualWorkdir string
+		var executionChannel, executorKind, executorMetadata, modelID string
+		if err := rows.Scan(&id, &session, &status, &input, &response, &errText, &created, &finished, &actingUser, &channelID, &channelName, &channelKind, &threadRootID, &reason,
+			&executionKind, &executionMode, &executionMachineID, &executionSSHHostID,
+			&executionProjectID, &executionWorkspaceID, &executionWorkdir, &executionActualWorkdir,
+			&executionChannel, &executorKind, &executorMetadata, &modelID); err != nil {
 			return nil, err
 		}
 		var settled any
 		if finished.Valid {
 			settled = isoTime(finished.Int64)
 		}
-		out = append(out, map[string]any{
+		item := map[string]any{
 			"id": id, "sessionId": session, "status": status, "reason": reason,
 			"input": input, "response": nullString(response), "error": nullString(errText),
 			"startedAt": isoTime(created), "settledAt": settled,
 			"actingUserId": sqlStringValue(actingUser), "channelId": sqlStringValue(channelID),
 			"channelName": sqlStringValue(channelName), "channelKind": sqlStringValue(channelKind),
 			"threadRootId": sqlStringValue(threadRootID),
-		})
+		}
+		execution := map[string]any{}
+		for key, value := range map[string]string{
+			"kind": executionKind, "mode": executionMode, "machineId": executionMachineID, "sshHostId": executionSSHHostID,
+			"projectId": executionProjectID, "workspaceId": executionWorkspaceID, "workdir": executionWorkdir,
+			"actualWorkdir": executionActualWorkdir, "channel": executionChannel, "executorKind": executorKind, "modelId": modelID,
+		} {
+			if value != "" {
+				execution[key] = value
+			}
+		}
+		if executorMetadata != "" {
+			var metadata any
+			if json.Unmarshal([]byte(executorMetadata), &metadata) == nil {
+				execution["executorMetadata"] = metadata
+			} else {
+				execution["executorMetadata"] = executorMetadata
+			}
+		}
+		if len(execution) > 0 {
+			item["execution"] = execution
+		}
+		out = append(out, item)
 	}
 	return out, rows.Err()
 }

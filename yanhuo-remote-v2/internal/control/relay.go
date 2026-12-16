@@ -19,13 +19,15 @@ import (
 )
 
 const (
-	relayCloseBadRequest    = 4400
-	relayCloseUnknownTicket = 4404
-	relayCloseStaleHost     = 4408
-	relayCloseReplaced      = 4409
-	relayCloseTunnelGone    = 4410
-	relayDialTimeout        = 35 * time.Second
-	relayBodyChunkBytes     = 256 * 1024
+	relayCloseBadRequest       = 4400
+	relayCloseUnknownTicket    = 4404
+	relayCloseStaleHost        = 4408
+	relayCloseReplaced         = 4409
+	relayCloseTunnelGone       = 4410
+	relayDialTimeout           = 35 * time.Second
+	relayBodyChunkBytes        = 256 * 1024
+	relayMessageReadLimitBytes = 4 * relayBodyChunkBytes
+	relayBufferedHTTPBodyBytes = 64 * 1024 * 1024
 )
 
 type relayHost struct {
@@ -144,7 +146,12 @@ func verifyChatRelayToken(token, hostID, role string, secret []byte) bool {
 }
 
 func acceptRelayWebSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {
-	return websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return nil, err
+	}
+	conn.SetReadLimit(relayMessageReadLimitBytes)
+	return conn, nil
 }
 
 func writeControlJSON(host *relayHost, value any) error {
@@ -434,6 +441,25 @@ func (s *Server) handleRelayHostHTTP(w http.ResponseWriter, r *http.Request, hos
 		flush()
 	}
 
+	// tRPC responses are JSON documents, not progressive media. The host-side
+	// tunnel already reads the whole upstream body before forwarding it, so hold
+	// the relayed body until http:end as well; otherwise a tunnel drop after the
+	// status frame is indistinguishable from a successful empty HTTP 200.
+	bufferResponseBody := strings.HasSuffix(rest, "/trpc") || strings.Contains(rest, "/trpc/")
+	responseReceived := false
+	responseStatus := http.StatusBadGateway
+	var responseHeaders map[string]string
+	var responseBody [][]byte
+	responseBodyBytes := 0
+	responseBodyTooLarge := false
+	writeBufferedResponse := func() {
+		writeResponseHeaders(responseStatus, responseHeaders)
+		for _, chunk := range responseBody {
+			_, _ = w.Write(chunk)
+		}
+		flush()
+	}
+
 	for {
 		messageType, data, err := dial.Read(r.Context())
 		if err != nil {
@@ -443,7 +469,18 @@ func (s *Server) handleRelayHostHTTP(w http.ResponseWriter, r *http.Request, hos
 			return
 		}
 		if messageType == websocket.MessageBinary {
-			if headersWritten {
+			if !responseReceived {
+				continue
+			}
+			if bufferResponseBody {
+				if responseBodyBytes+len(data) > relayBufferedHTTPBodyBytes {
+					responseBodyTooLarge = true
+					responseBody = nil
+				} else if !responseBodyTooLarge {
+					responseBody = append(responseBody, append([]byte(nil), data...))
+					responseBodyBytes += len(data)
+				}
+			} else if headersWritten {
 				_, _ = w.Write(data)
 				flush()
 			}
@@ -459,10 +496,28 @@ func (s *Server) handleRelayHostHTTP(w http.ResponseWriter, r *http.Request, hos
 		}
 		switch frame.Type {
 		case "http:response":
-			if !headersWritten {
+			if responseReceived {
+				continue
+			}
+			responseReceived = true
+			responseStatus = frame.Status
+			responseHeaders = frame.Headers
+			if !bufferResponseBody {
 				writeResponseHeaders(frame.Status, frame.Headers)
 			}
 		case "http:end":
+			if !responseReceived {
+				writeResponseHeaders(http.StatusBadGateway, nil)
+				return
+			}
+			if bufferResponseBody {
+				if responseBodyTooLarge {
+					writeResponseHeaders(http.StatusBadGateway, nil)
+				} else {
+					writeBufferedResponse()
+				}
+				return
+			}
 			if !headersWritten {
 				writeResponseHeaders(http.StatusBadGateway, nil)
 			}

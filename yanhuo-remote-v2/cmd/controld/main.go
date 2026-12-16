@@ -66,6 +66,9 @@ func main() {
 	}
 	controlServer.StartRelayJanitor(rootCtx)
 	controlServer.StartReleaseWatcher(rootCtx)
+	if err := controlServer.RecoverBotTurns(rootCtx); err != nil {
+		log.Fatalf("recover bot turns: %v", err)
+	}
 	srv := &http.Server{Addr: *addr, Handler: controlServer.Handler()}
 	errCh := make(chan error, 1)
 	go func() {

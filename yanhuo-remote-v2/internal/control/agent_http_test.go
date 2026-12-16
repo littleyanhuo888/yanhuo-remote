@@ -77,6 +77,10 @@ func TestAgentProceduresOverHTTP(t *testing.T) {
 	if get["canManage"] != true || get["channels"] == nil || get["recentTurns"] == nil {
 		t.Fatalf("agent.get shape=%v", get)
 	}
+	probe := postTRPCTest(t, server.URL, token, "agent.testExecutionTarget", map[string]any{"agentId": agentID})
+	if probe["ok"] != true || probe["stage"] != "validated" || probe["mode"] != "local" {
+		t.Fatalf("agent.testExecutionTarget=%v", probe)
+	}
 	dm := postTRPCTest(t, server.URL, token, "agent.openDirectMessage", map[string]any{"agentId": agentID})
 	channelID, _ := dm["channelId"].(string)
 	if channelID == "" {
@@ -100,6 +104,10 @@ func TestAgentProceduresOverHTTP(t *testing.T) {
 				}
 				if turn["reason"] != "direct_message" || turn["channelKind"] != "dm" || turn["channelId"] != channelID || turn["actingUserId"] == nil || turn["channelName"] == nil {
 					t.Fatalf("activity contract=%v", turn)
+				}
+				execution, _ := turn["execution"].(map[string]any)
+				if execution == nil || execution["mode"] != "local" || execution["channel"] != "local" || execution["executorKind"] != "go-bot-tools" || execution["modelId"] != "test-model" {
+					t.Fatalf("execution metadata=%v turn=%v", execution, turn)
 				}
 				if threadRoot, ok := turn["threadRootId"].(string); ok && threadRoot != "" {
 					t.Fatalf("dm threadRootId=%v", threadRoot)

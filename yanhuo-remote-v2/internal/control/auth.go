@@ -211,6 +211,10 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 			UNIQUE(session_id,prompt_id)
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_agent_turns_session ON agent_turns(session_id,created_at)`,
+		`CREATE TABLE IF NOT EXISTS agent_session_events(
+			session_id TEXT NOT NULL,epoch TEXT NOT NULL,seq INTEGER NOT NULL,ts INTEGER NOT NULL,payload TEXT NOT NULL,
+			PRIMARY KEY(session_id,epoch,seq)
+		)`,
 		`CREATE TABLE IF NOT EXISTS agent_routines(
 			id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,agent_id TEXT NOT NULL,created_by_user_id TEXT NOT NULL,
 			channel_id TEXT NOT NULL,thread_root_id TEXT,title TEXT NOT NULL,prompt TEXT NOT NULL,
@@ -249,8 +253,7 @@ func (s *AuthStore) ensureAgentTurnTriggerMessageColumn(ctx context.Context) err
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	found := false
+	existing := map[string]bool{}
 	for rows.Next() {
 		var cid int
 		var name, typ string
@@ -258,23 +261,42 @@ func (s *AuthStore) ensureAgentTurnTriggerMessageColumn(ctx context.Context) err
 		var defaultValue any
 		var pk int
 		if err := rows.Scan(&cid, &name, &typ, &notNull, &defaultValue, &pk); err != nil {
+			rows.Close()
 			return err
 		}
-		if name == "trigger_message_id" {
-			found = true
-		}
+		existing[name] = true
 	}
 	if err := rows.Err(); err != nil {
+		rows.Close()
 		return err
 	}
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	if found {
-		return nil
+	required := map[string]string{
+		"trigger_message_id":       "TEXT",
+		"execution_kind":           "TEXT",
+		"execution_mode":           "TEXT",
+		"execution_machine_id":     "TEXT",
+		"execution_ssh_host_id":    "TEXT",
+		"execution_project_id":     "TEXT",
+		"execution_workspace_id":   "TEXT",
+		"execution_workdir":        "TEXT",
+		"execution_actual_workdir": "TEXT",
+		"execution_channel":        "TEXT",
+		"executor_kind":            "TEXT",
+		"executor_metadata":        "TEXT",
+		"model_id":                 "TEXT",
 	}
-	_, err = s.db.ExecContext(ctx, `ALTER TABLE agent_turns ADD COLUMN trigger_message_id TEXT`)
-	return err
+	for name, columnType := range required {
+		if existing[name] {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, `ALTER TABLE agent_turns ADD COLUMN `+name+` `+columnType); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func nowMillis() int64 { return time.Now().UnixMilli() }

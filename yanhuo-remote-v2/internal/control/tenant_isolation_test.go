@@ -19,17 +19,17 @@ import (
 )
 
 type isolationFixture struct {
-	server *httptest.Server
+	server  *httptest.Server
 	control *Server
-	key    *rsa.PrivateKey
-	auth   *AuthStore
-	userA  *User
-	orgA   string
-	jwtA   string
-	userB  *User
-	orgB   string
-	jwtB   string
-	hostID string
+	key     *rsa.PrivateKey
+	auth    *AuthStore
+	userA   *User
+	orgA    string
+	jwtA    string
+	userB   *User
+	orgB    string
+	jwtB    string
+	hostID  string
 }
 
 func newIsolationFixture(t *testing.T) *isolationFixture {

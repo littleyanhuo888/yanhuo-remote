@@ -709,6 +709,8 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 			return nil, err
 		}
 		return s.agentGetAPI(ctx, user.ID, agentID)
+	case "agent.testExecutionTarget":
+		return s.testBotExecutionTarget(ctx, user.ID, input)
 	case "agent.activity":
 		agentID, err := agentIDInput(input)
 		if err != nil {
@@ -783,6 +785,13 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 		sessionID, _ := input["sessionId"].(string)
 		turnID, _ := input["turnId"].(string)
 		return s.interruptAgentTurnAPI(ctx, user.ID, agentID, sessionID, turnID)
+	case "agent.respondToApproval":
+		sessionID, err := requiredUUID(input, "sessionId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		approvalID, _ := input["approvalId"].(string)
+		return s.respondAgentSessionApproval(ctx, user.ID, sessionID, approvalID, input["decision"])
 	case "agent.listSessions":
 		organizationID := sess.ActiveOrganizationID
 		if value, ok := input["organizationId"].(string); ok && value != "" {
@@ -799,9 +808,20 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 		if err != nil {
 			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
 		}
-		return s.promptAgentSession(ctx, user.ID, sessionID, promptID, text)
+		var workspaceTarget *botExecutionTarget
+		if raw, present := input["executionTarget"]; present {
+			workspaceTarget = decodeBotExecutionTarget(raw)
+			if workspaceTarget == nil {
+				return nil, newTRPCError("BAD_REQUEST", "executionTarget must be an object with machineId and workspaceId", 400)
+			}
+		}
+		return s.promptAgentSessionWithTarget(ctx, user.ID, sessionID, promptID, text, workspaceTarget)
 	case "agent.sessionStream":
-		return map[string]any{"events": []any{}, "nextCursor": nil}, nil
+		sessionID, err := requiredUUID(input, "sessionId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		return s.issueAgentSessionStreamAccess(ctx, user.ID, sessionID)
 	case "agentRoutine.list":
 		agentID, err := agentIDInput(input)
 		if err != nil {
