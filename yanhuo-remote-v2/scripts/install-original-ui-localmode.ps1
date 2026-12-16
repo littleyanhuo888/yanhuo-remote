@@ -91,3 +91,5 @@ try {
         Remove-Item -LiteralPath $stage -ErrorAction SilentlyContinue
     }
 }
+
+exit 0
