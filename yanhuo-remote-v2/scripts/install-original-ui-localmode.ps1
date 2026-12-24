@@ -6,9 +6,18 @@ param(
 $ErrorActionPreference = 'Stop'
 $install = (Resolve-Path -LiteralPath $InstallDir).ProviderPath
 $built = (Resolve-Path -LiteralPath $BuiltDir).ProviderPath
-$desktopBuild = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\paradev-build\apps\desktop\release')).ProviderPath
-if (!$built.StartsWith($desktopBuild + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'BuiltDir must be an unpacked release under paradev-build/apps/desktop/release'
+$desktopDir = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\paradev-build\apps\desktop')).ProviderPath
+$desktopBuild = (Resolve-Path -LiteralPath (Join-Path $desktopDir 'release')).ProviderPath
+$desktopCache = Join-Path $desktopDir '.cache'
+$allowedUnderRelease = $built.StartsWith($desktopBuild + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
+$allowedUnderCache = (Test-Path -LiteralPath $desktopCache -PathType Container) -and
+    $built.StartsWith(((Resolve-Path -LiteralPath $desktopCache).ProviderPath) + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -and
+    ($built -match '\\release\\win-unpacked$')
+if (!$allowedUnderRelease -and !$allowedUnderCache) {
+    throw 'BuiltDir must be an unpacked release under paradev-build/apps/desktop/release or an isolated .cache/*/release/win-unpacked candidate'
+}
+if ($built -match '\\release\\latest(\\|$)') {
+    throw "refusing to install from legacy stale cache path: $built"
 }
 
 function Assert-DesktopPackage([string]$directory) {
@@ -17,8 +26,14 @@ function Assert-DesktopPackage([string]$directory) {
     if ($asar.PSIsContainer -or $asar.Length -le 50MB) {
         throw "app.asar is not a full desktop IDE package at $directory"
     }
-    foreach ($path in 'YanhuoRemote.exe', 'resources\resources\bin\controld.exe') {
-        if (!(Test-Path -LiteralPath (Join-Path $directory $path) -PathType Leaf)) { throw "desktop file missing: $path" }
+    foreach ($path in @(
+        'YanhuoRemote.exe',
+        'resources\resources\bin\controld.exe',
+        'resources\resources\bin\control-plane-manifest.json',
+        'resources\resources\remote-host\host-service.js',
+        'resources\resources\remote-host\runtime-manifest.json'
+    )) {
+        if (!(Test-Path -LiteralPath (Join-Path $directory $path) -PathType Leaf)) { throw "desktop file missing (stale or incomplete build): $path" }
     }
     foreach ($blocked in 'app', 'yanhuo-v2-install.json') {
         if (Test-Path -LiteralPath (Join-Path $resources $blocked)) {
@@ -28,6 +43,19 @@ function Assert-DesktopPackage([string]$directory) {
 }
 
 Assert-DesktopPackage $built
+$checkScript = Join-Path $desktopDir 'scripts\check-remote-host-runtime.ts'
+$bunCmd = Get-Command bun -ErrorAction SilentlyContinue
+if ($bunCmd -and (Test-Path -LiteralPath $checkScript -PathType Leaf)) {
+    Push-Location $desktopDir
+    try {
+        & $bunCmd.Source run scripts/check-remote-host-runtime.ts --release $built --repo --linux
+        if ($LASTEXITCODE -ne 0) {
+            throw "packaged release integrity verification failed for $built (exit $LASTEXITCODE)"
+        }
+    } finally {
+        Pop-Location
+    }
+}
 $liveResources = Join-Path $install 'resources'
 $liveExe = Join-Path $install 'YanhuoRemote.exe'
 $lock = [IO.File]::Open((Join-Path $install '.desktop-install.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
