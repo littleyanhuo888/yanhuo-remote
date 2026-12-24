@@ -176,7 +176,9 @@ func (s *Service) dedupe(ctx context.Context, commandID, sessionID string, fn fu
 		delete(s.rt.dedupeInFlight, commandID)
 		s.rt.dedupeMu.Unlock()
 	}()
-	if cached, ok, err := s.store.LookupCommand(ctx, commandID); err == nil && ok {
+	if cached, ok, err := s.store.LookupCommand(ctx, commandID, sessionID); err != nil {
+		return nil, runtimeError(err)
+	} else if ok {
 		var result any
 		if json.Unmarshal([]byte(cached), &result) == nil {
 			return result, nil

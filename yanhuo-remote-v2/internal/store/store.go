@@ -245,16 +245,20 @@ func (s *Store) RememberCommand(ctx context.Context, commandID, sessionID, respo
 	return err
 }
 
-func (s *Store) LookupCommand(ctx context.Context, commandID string) (string, bool, error) {
+func (s *Store) LookupCommand(ctx context.Context, commandID, sessionID string) (string, bool, error) {
 	var response string
+	var storedSessionID sql.NullString
 	err := s.db.QueryRowContext(ctx,
-		`SELECT response_json FROM command_dedupe WHERE command_id = ? AND created_at >= ?`,
-		commandID, time.Now().Add(-24*time.Hour).UnixMilli()).Scan(&response)
+		`SELECT session_id,response_json FROM command_dedupe WHERE command_id = ? AND created_at >= ?`,
+		commandID, time.Now().Add(-24*time.Hour).UnixMilli()).Scan(&storedSessionID, &response)
 	if err == sql.ErrNoRows {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
+	}
+	if storedSessionID.Valid && storedSessionID.String != "" && sessionID != "" && storedSessionID.String != sessionID {
+		return "", false, fmt.Errorf("command id %q was already used for a different session", commandID)
 	}
 	return response, true, nil
 }

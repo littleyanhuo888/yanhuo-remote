@@ -128,12 +128,17 @@ type trpcProcedureError struct {
 	code       string
 	message    string
 	httpStatus int
+	extra      map[string]any
 }
 
 func (e *trpcProcedureError) Error() string { return e.message }
 
 func newTRPCError(code, message string, httpStatus int) error {
 	return &trpcProcedureError{code: code, message: message, httpStatus: httpStatus}
+}
+
+func newTRPCErrorWithData(code, message string, httpStatus int, extra map[string]any) error {
+	return &trpcProcedureError{code: code, message: message, httpStatus: httpStatus, extra: extra}
 }
 
 func trpcErrorDetails(err error) (code, message string, httpStatus int) {
@@ -144,7 +149,15 @@ func trpcErrorDetails(err error) (code, message string, httpStatus int) {
 	return "INTERNAL_SERVER_ERROR", err.Error(), 500
 }
 
-func trpcErrorShape(procedure, code, message string, httpStatus int) map[string]any {
+func trpcErrorExtra(err error) map[string]any {
+	var procedureError *trpcProcedureError
+	if errors.As(err, &procedureError) {
+		return procedureError.extra
+	}
+	return nil
+}
+
+func trpcErrorShape(procedure, code, message string, httpStatus int, extra ...map[string]any) map[string]any {
 	jsonRPCCode := -32603
 	switch code {
 	case "BAD_REQUEST":
@@ -155,13 +168,21 @@ func trpcErrorShape(procedure, code, message string, httpStatus int) map[string]
 		jsonRPCCode = -32003
 	case "NOT_FOUND":
 		jsonRPCCode = -32004
+	case "CONFLICT":
+		jsonRPCCode = -32009
+	}
+	data := map[string]any{
+		"code": code, "httpStatus": httpStatus, "path": procedure, "stack": nil,
+	}
+	if len(extra) > 0 {
+		for k, v := range extra[0] {
+			data[k] = v
+		}
 	}
 	return map[string]any{
 		"message": message,
 		"code":    jsonRPCCode,
-		"data": map[string]any{
-			"code": code, "httpStatus": httpStatus, "path": procedure, "stack": nil,
-		},
+		"data":    data,
 	}
 }
 
@@ -186,7 +207,7 @@ func writeTRPCBatchResultsWithStatus(w http.ResponseWriter, batched bool, result
 func trpcResultEnvelope(result trpcCallResult) map[string]any {
 	if result.err != nil {
 		code, message, status := trpcErrorDetails(result.err)
-		return map[string]any{"error": map[string]any{"json": trpcErrorShape("", code, message, status)}}
+		return map[string]any{"error": map[string]any{"json": trpcErrorShape("", code, message, status, trpcErrorExtra(result.err))}}
 	}
 	return map[string]any{"result": map[string]any{"data": superJSONData(result.value)}}
 }
@@ -211,7 +232,7 @@ func writeTRPCStreamResultsWithStatus(w http.ResponseWriter, results []trpcCallR
 		dataIndex := outerIndex + 2
 		if result.err != nil {
 			code, message, status := trpcErrorDetails(result.err)
-			shape := trpcErrorShape("", code, message, status)
+			shape := trpcErrorShape("", code, message, status, trpcErrorExtra(result.err))
 			writeTRPCStreamLine(w, []any{outerIndex, 0, []any{[]any{map[string]any{"error": shape}}}}, nil)
 			continue
 		}
@@ -265,6 +286,7 @@ var cloudContentWriteProcedures = map[string]bool{
 	"agent.create": true, "agent.update": true, "agent.pause": true,
 	"agent.resume": true, "agent.archive": true, "agent.openDirectMessage": true,
 	"agent.interruptTurn": true, "agent.promptSession": true,
+	"agent.attachHostSession": true, "agent.inboundMessage": true,
 	"githubUser.connect": true, "githubUser.disconnect": true,
 	"integration.github.triggerSync": true, "integration.github.disconnect": true,
 }
@@ -815,7 +837,32 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 				return nil, newTRPCError("BAD_REQUEST", "executionTarget must be an object with machineId and workspaceId", 400)
 			}
 		}
+		if chatSessionID := strings.TrimSpace(inputString(input, "chatSessionId")); chatSessionID != "" {
+			return s.promptAgentSessionOnHostSession(ctx, user.ID, sessionID, promptID, text, chatSessionID, workspaceTarget)
+		}
+		if _, isCmd := parseBotCommand(text); isCmd {
+			return s.handleBotInboundMessageAPI(ctx, user.ID, map[string]any{
+				"sessionId":       sessionID,
+				"promptId":        promptID,
+				"text":            text,
+				"executionTarget": input["executionTarget"],
+			})
+		}
 		return s.promptAgentSessionWithTarget(ctx, user.ID, sessionID, promptID, text, workspaceTarget)
+	case "agent.attachHostSession":
+		return s.attachHostSessionAPI(ctx, user.ID, input)
+	case "agent.listHostSessions":
+		return s.listHostSessionsAPI(ctx, user.ID, input)
+	case "agent.listHostWorkspaces":
+		return s.listHostWorkspacesAPI(ctx, user.ID, input)
+	case "agent.hostSessionState":
+		return s.hostSessionStateAPI(ctx, user.ID, input)
+	case "agent.hostCatalog":
+		return s.hostCatalogAPI(ctx, user.ID, input)
+	case "agent.hostTurnState":
+		return s.hostSessionTurnStateAPI(ctx, user.ID, inputString(input, "turnId"))
+	case "agent.inboundMessage":
+		return s.handleBotInboundMessageAPI(ctx, user.ID, input)
 	case "agent.sessionStream":
 		sessionID, err := requiredUUID(input, "sessionId")
 		if err != nil {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	sqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
@@ -113,7 +116,7 @@ type agentSessionCursor struct {
 	Seq   int64  `json:"seq"`
 }
 
-var agentSessionJournalMu sync.Mutex
+var errAgentSessionEventDuplicate = errors.New("agent session event already mirrored")
 
 func agentEventEnvelope(sessionID string, seq, ts int64, event any) map[string]any {
 	return map[string]any{
@@ -125,17 +128,76 @@ func agentEventEnvelope(sessionID string, seq, ts int64, event any) map[string]a
 	}
 }
 
-func (s *Server) appendAgentSessionEventLocked(ctx context.Context, sessionID string, event map[string]any, ts int64) (map[string]any, error) {
+func isSQLiteSequenceConflict(err error) bool {
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+	code := sqliteErr.Code()
+	return code == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY || code == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+}
+
+func (s *Server) existingAgentSessionEventSeq(ctx context.Context, sessionID, dedupeKey string) (int64, error) {
+	var seq int64
+	err := s.auth.db.QueryRowContext(ctx, `SELECT seq FROM agent_session_events WHERE session_id=? AND epoch=? AND dedupe_key=?`, sessionID, agentSessionEpoch, dedupeKey).Scan(&seq)
+	return seq, err
+}
+
+func (s *Server) insertAgentSessionEvent(ctx context.Context, sessionID string, payload string, ts int64, dedupeKey string) (int64, error) {
+	const dedupedInsert = `INSERT INTO agent_session_events(session_id,epoch,seq,ts,payload,dedupe_key)
+SELECT ?,?,(
+  SELECT COALESCE(MAX(seq),0)+1 FROM agent_session_events WHERE session_id=? AND epoch=?
+),?,?,?
+WHERE NOT EXISTS (
+  SELECT 1 FROM agent_session_events WHERE session_id=? AND epoch=? AND dedupe_key=?
+)
+RETURNING seq`
+	const plainInsert = `INSERT INTO agent_session_events(session_id,epoch,seq,ts,payload,dedupe_key)
+SELECT ?,?,(
+  SELECT COALESCE(MAX(seq),0)+1 FROM agent_session_events WHERE session_id=? AND epoch=?
+),?,?,NULL
+RETURNING seq`
+	for attempt := 0; attempt < 8; attempt++ {
+		var seq int64
+		var err error
+		if dedupeKey == "" {
+			err = s.auth.db.QueryRowContext(ctx, plainInsert, sessionID, agentSessionEpoch, sessionID, agentSessionEpoch, ts, payload).Scan(&seq)
+		} else {
+			err = s.auth.db.QueryRowContext(ctx, dedupedInsert, sessionID, agentSessionEpoch, sessionID, agentSessionEpoch, ts, payload, dedupeKey, sessionID, agentSessionEpoch, dedupeKey).Scan(&seq)
+		}
+		if err == nil {
+			return seq, nil
+		}
+		if dedupeKey != "" && errors.Is(err, sql.ErrNoRows) {
+			return 0, errAgentSessionEventDuplicate
+		}
+		if !isSQLiteSequenceConflict(err) {
+			return 0, err
+		}
+		if dedupeKey != "" {
+			_, lookupErr := s.existingAgentSessionEventSeq(ctx, sessionID, dedupeKey)
+			if lookupErr == nil {
+				return 0, errAgentSessionEventDuplicate
+			}
+			if !errors.Is(lookupErr, sql.ErrNoRows) {
+				return 0, lookupErr
+			}
+		}
+	}
+	return 0, fmt.Errorf("agent session event sequence remained contended after retries")
+}
+
+func (s *Server) appendAgentSessionEventAtomic(ctx context.Context, sessionID string, event map[string]any, ts int64, dedupeKeys ...string) (map[string]any, error) {
 	payload, err := json.Marshal(event)
 	if err != nil {
 		return nil, err
 	}
-	var maxSeq int64
-	if err := s.auth.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM agent_session_events WHERE session_id=? AND epoch=?`, sessionID, agentSessionEpoch).Scan(&maxSeq); err != nil {
-		return nil, err
+	dedupeKey := ""
+	if len(dedupeKeys) > 0 {
+		dedupeKey = dedupeKeys[0]
 	}
-	seq := maxSeq + 1
-	if _, err := s.auth.db.ExecContext(ctx, `INSERT INTO agent_session_events(session_id,epoch,seq,ts,payload) VALUES(?,?,?,?,?)`, sessionID, agentSessionEpoch, seq, ts, string(payload)); err != nil {
+	seq, err := s.insertAgentSessionEvent(ctx, sessionID, string(payload), ts, dedupeKey)
+	if err != nil {
 		return nil, err
 	}
 	var decoded any
@@ -145,10 +207,8 @@ func (s *Server) appendAgentSessionEventLocked(ctx context.Context, sessionID st
 	return agentEventEnvelope(sessionID, seq, ts, decoded), nil
 }
 
-func (s *Server) appendAgentSessionEvent(ctx context.Context, sessionID string, event map[string]any, ts int64, broadcast bool) (map[string]any, error) {
-	agentSessionJournalMu.Lock()
-	envelope, err := s.appendAgentSessionEventLocked(ctx, sessionID, event, ts)
-	agentSessionJournalMu.Unlock()
+func (s *Server) appendAgentSessionEvent(ctx context.Context, sessionID string, event map[string]any, ts int64, broadcast bool, dedupeKeys ...string) (map[string]any, error) {
+	envelope, err := s.appendAgentSessionEventAtomic(ctx, sessionID, event, ts, dedupeKeys...)
 	if err != nil {
 		return nil, err
 	}
@@ -355,18 +415,9 @@ func (s *Server) broadcastBotTextDelta(sessionID, turnID, appendText string) {
 }
 
 func (s *Server) ensureAgentSessionJournal(ctx context.Context, sessionID string) error {
-	agentSessionJournalMu.Lock()
-	defer agentSessionJournalMu.Unlock()
-	var count int64
-	if err := s.auth.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent_session_events WHERE session_id=? AND epoch=?`, sessionID, agentSessionEpoch).Scan(&count); err != nil {
-		return err
-	}
-	if count > 0 {
-		return nil
-	}
 	rows, err := s.auth.db.QueryContext(ctx, `SELECT id,prompt_id,status,input_text,COALESCE(response_text,''),COALESCE(error,''),created_at,COALESCE(finished_at,0) FROM agent_turns WHERE session_id=? ORDER BY created_at ASC,id ASC`, sessionID)
 	if err != nil {
-		return err
+		return fmt.Errorf("load agent turns for journal repair: %w", err)
 	}
 	type turnRow struct {
 		id, promptID, status, input, response, errorText string
@@ -392,9 +443,66 @@ func (s *Server) ensureAgentSessionJournal(ctx context.Context, sessionID string
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, turn := range turns {
-		if _, err := s.appendAgentSessionEventLocked(ctx, sessionID, botUserMessageEvent(turn.id, turn.promptID, turn.input, turn.created, turn.status == "queued"), turn.created); err != nil {
+
+	eventRows, err := s.auth.db.QueryContext(ctx, `SELECT payload FROM agent_session_events WHERE session_id=? AND epoch=? ORDER BY seq ASC`, sessionID, agentSessionEpoch)
+	if err != nil {
+		return fmt.Errorf("load events for journal repair: %w", err)
+	}
+	itemPresent := map[string]bool{}
+	agentCompleted := map[string]bool{}
+	turnStatuses := map[string]string{}
+	for eventRows.Next() {
+		var payload string
+		if err := eventRows.Scan(&payload); err != nil {
+			eventRows.Close()
 			return err
+		}
+		var event struct {
+			Type string `json:"type"`
+			Turn struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+			} `json:"turn"`
+			Item struct {
+				ID            string `json:"id"`
+				CompletedAtMs int64  `json:"completedAtMs"`
+			} `json:"item"`
+		}
+		if json.Unmarshal([]byte(payload), &event) != nil {
+			continue
+		}
+		if event.Item.ID != "" {
+			itemPresent[event.Item.ID] = true
+			if strings.HasPrefix(event.Item.ID, "agent-") && event.Item.CompletedAtMs > 0 {
+				agentCompleted[strings.TrimPrefix(event.Item.ID, "agent-")] = true
+			}
+		}
+		if event.Type == "turn" && event.Turn.ID != "" {
+			turnStatuses[event.Turn.ID] = event.Turn.Status
+		}
+	}
+	if err := eventRows.Close(); err != nil {
+		return err
+	}
+	if err := eventRows.Err(); err != nil {
+		return err
+	}
+
+	appendRepair := func(event map[string]any, ts int64, dedupeKey string) error {
+		_, err := s.appendAgentSessionEventAtomic(ctx, sessionID, event, ts, dedupeKey)
+		if errors.Is(err, errAgentSessionEventDuplicate) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("append journal repair %s: %w", dedupeKey, err)
+		}
+		return nil
+	}
+	for _, turn := range turns {
+		if !itemPresent["user-"+turn.promptID] {
+			if err := appendRepair(botUserMessageEvent(turn.id, turn.promptID, turn.input, turn.created, turn.status == "queued"), turn.created, "control-repair:user:"+turn.id); err != nil {
+				return err
+			}
 		}
 		status := turn.status
 		if status == "queued" {
@@ -409,10 +517,19 @@ func (s *Server) ensureAgentSessionJournal(ctx context.Context, sessionID string
 		} else if completed == 0 {
 			completed = turn.created
 		}
-		if turn.response != "" && status != "running" {
-			if _, err := s.appendAgentSessionEventLocked(ctx, sessionID, botAgentMessageEvent(turn.id, turn.response, turn.created, completed), completed); err != nil {
+		terminal := status != "running"
+		if terminal && turn.response != "" && !agentCompleted[turn.id] {
+			if err := appendRepair(botAgentMessageEvent(turn.id, turn.response, turn.created, completed), completed, "control-repair:agent:"+turn.id); err != nil {
 				return err
 			}
+		}
+		existingStatus := turnStatuses[turn.id]
+		if terminal {
+			if existingStatus == status {
+				continue
+			}
+		} else if existingStatus != "" {
+			continue
 		}
 		var turnErr error
 		if status == "failed" {
@@ -422,7 +539,7 @@ func (s *Server) ensureAgentSessionJournal(ctx context.Context, sessionID string
 				turnErr = errors.New("bot turn failed")
 			}
 		}
-		if _, err := s.appendAgentSessionEventLocked(ctx, sessionID, botTurnEvent(turn.id, status, turn.created, completed, turnErr), completed); err != nil {
+		if err := appendRepair(botTurnEvent(turn.id, status, turn.created, completed, turnErr), completed, "control-repair:turn:"+turn.id+":"+status); err != nil {
 			return err
 		}
 	}

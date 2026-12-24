@@ -66,6 +66,7 @@ func main() {
 	}
 	controlServer.StartRelayJanitor(rootCtx)
 	controlServer.StartReleaseWatcher(rootCtx)
+	controlServer.StartHostWorkspaceCancelJanitor(rootCtx)
 	if err := controlServer.RecoverBotTurns(rootCtx); err != nil {
 		log.Fatalf("recover bot turns: %v", err)
 	}

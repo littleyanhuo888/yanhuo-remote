@@ -3,6 +3,7 @@ package control
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -166,7 +167,8 @@ func (c *hostAgentClient) relayedTRPCURL(prefix, procedure string) (string, erro
 
 func hostTRPCMethod(procedure string) string {
 	switch procedure {
-	case "createSession", "prompt", "cancelTurn", "removeQueuedPrompt", "steerQueuedPrompt", "updateQueuedPrompt", "resumeQueue", "respondToUsageLimit", "stopBackgroundTask", "steerSubagent", "backgroundSubagent", "respondToApproval", "closeSession", "setMode", "setConfigOption", "forkSession", "rewindSession", "undoTurnFiles":
+	case "createSession", "prompt", "cancelTurn", "removeQueuedPrompt", "steerQueuedPrompt", "updateQueuedPrompt", "resumeQueue", "respondToUsageLimit", "stopBackgroundTask", "steerSubagent", "backgroundSubagent", "respondToApproval", "closeSession", "setMode", "setConfigOption", "forkSession", "rewindSession", "undoTurnFiles",
+		"project.create", "project.update", "workspaces.create", "workspace.update", "settings.agentConfigs.add", "settings.agentConfigs.update", "settings.agentConfigs.remove", "settings.agentConfigs.reorder", "settings.agentConfigs.restoreDefault", "settings.agentConfigs.resetToDefaults", "agents.yanhuoCoderEngineSet":
 		return http.MethodPost
 	default:
 		return http.MethodGet
@@ -408,14 +410,39 @@ func (c *hostAgentClient) validateWorkspace(ctx context.Context, target botExecu
 	return workspace, nil
 }
 
+type hostWorkspaceListRow struct {
+	ID             string `json:"id"`
+	ProjectID      string `json:"projectId"`
+	Name           string `json:"name"`
+	Branch         string `json:"branch,omitempty"`
+	WorktreePath   string `json:"worktreePath"`
+	WorktreeExists bool   `json:"worktreeExists"`
+}
+
+func (c *hostAgentClient) listWorkspaces(ctx context.Context) ([]hostWorkspaceListRow, error) {
+	var rows []hostWorkspaceListRow
+	if err := c.callTRPC(ctx, "", "workspace.list", map[string]any{}, &rows); err != nil {
+		return nil, err
+	}
+	if rows == nil {
+		rows = []hostWorkspaceListRow{}
+	}
+	return rows, nil
+}
+
 type hostChatCursor struct {
 	Epoch string `json:"epoch"`
 	Seq   int    `json:"seq"`
 }
 
+// hostChatSessionRow mirrors the host chat-v3 session row. The same row shape
+// is returned by getSession (without live/terminalId) and listSessions (with
+// them), so one struct serves both; the desktop chat history reads the same
+// listSessions rows to show every session that exists on the target machine.
 type hostChatSessionRow struct {
 	SessionID        string `json:"sessionId"`
 	Live             bool   `json:"live"`
+	TerminalID       string `json:"terminalId"`
 	ScopeID          string `json:"scopeId"`
 	Harness          string `json:"harness"`
 	HarnessSessionID string `json:"harnessSessionId"`
@@ -423,6 +450,8 @@ type hostChatSessionRow struct {
 	Epoch            string `json:"epoch"`
 	Status           string `json:"status"`
 	Title            string `json:"title"`
+	QueuedCount      int    `json:"queuedCount"`
+	UpdatedAt        int64  `json:"updatedAt"`
 	ClosedAt         int64  `json:"closedAt"`
 	ClosedByUser     bool   `json:"closedByUser"`
 }
@@ -467,7 +496,9 @@ type hostChatUserContent struct {
 }
 
 func (c *hostAgentClient) createSession(ctx context.Context, input hostChatCreateSessionInput) (*hostChatCreateSessionResult, error) {
-	input.CommandID = uuid.NewString()
+	if input.CommandID == "" {
+		input.CommandID = uuid.NewString()
+	}
 	var result hostChatCreateSessionResult
 	if err := c.callChatV3(ctx, "createSession", input, &result); err != nil {
 		return nil, err
@@ -514,9 +545,117 @@ func (c *hostAgentClient) getItems(ctx context.Context, sessionID string, limit 
 	return c.getItemsBefore(ctx, sessionID, nil, limit)
 }
 
+// hostJournalPage is the chat-v3 getItems result: durable journal envelopes in
+// chronological order plus the cursor to continue paging backwards.
+type hostJournalPage struct {
+	OK         bool               `json:"ok"`
+	Reset      string             `json:"reset,omitempty"`
+	Envelopes  []hostChatEnvelope `json:"envelopes"`
+	NextBefore *hostChatCursor    `json:"nextBefore"`
+}
+
+// readSessionJournal pages the durable chat-v3 journal of one session from the
+// newest entries backwards until it has collected at most maxEvents envelopes
+// or reached the start of the epoch. The returned envelopes are chronological.
+// This is the same data the desktop replays when it reopens a session, so the
+// Bot's view of a taken-over session is derived from the host's journal rather
+// than from a second history store.
+func (c *hostAgentClient) readSessionJournal(ctx context.Context, sessionID string, maxEvents int) ([]hostChatEnvelope, error) {
+	collected := []hostChatEnvelope{}
+	var before *hostChatCursor
+	for pages := 0; pages < 16 && len(collected) < maxEvents; pages++ {
+		raw, err := c.getItemsBefore(ctx, sessionID, before, 500)
+		if err != nil {
+			return nil, err
+		}
+		var page hostJournalPage
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return nil, &hostRPCError{Procedure: "getItems", Message: "unexpected journal page: " + err.Error()}
+		}
+		if !page.OK {
+			if page.Reset != "" {
+				return nil, &hostRPCError{Procedure: "getItems", Message: "journal page reset: " + page.Reset}
+			}
+			return nil, &hostRPCError{Procedure: "getItems", Message: "journal page reported ok=false"}
+		}
+		if len(page.Envelopes) == 0 {
+			break
+		}
+		collected = append(page.Envelopes, collected...)
+		if page.NextBefore == nil {
+			break
+		}
+		if before != nil && (page.NextBefore.Epoch != before.Epoch || page.NextBefore.Seq >= before.Seq) {
+			return nil, &hostRPCError{Procedure: "getItems", Message: fmt.Sprintf("journal pagination did not advance at %s:%d", before.Epoch, before.Seq)}
+		}
+		before = page.NextBefore
+	}
+	if len(collected) > maxEvents {
+		collected = collected[len(collected)-maxEvents:]
+	}
+	return collected, nil
+}
+
+// hostApprovalState is the latest durable state of one approval_request item.
+type hostApprovalState struct {
+	ID       string         `json:"id"`
+	Status   string         `json:"status"`
+	Title    string         `json:"title"`
+	Decision map[string]any `json:"decision,omitempty"`
+	TurnID   string         `json:"turnId"`
+}
+
+// approvalState resolves an approval from the host journal. The host is the
+// arbiter for approvals: its ACP adapter drops a response for an approval that
+// is no longer pending, so a second client cannot make the same approval run
+// twice. Reading the durable item back tells the caller whether their decision
+// is the one that was applied.
+func (c *hostAgentClient) approvalState(ctx context.Context, sessionID, approvalID string) (*hostApprovalState, error) {
+	envelopes, err := c.readSessionJournal(ctx, sessionID, 2000)
+	if err != nil {
+		return nil, err
+	}
+	var state *hostApprovalState
+	for index := range envelopes {
+		envelope := &envelopes[index]
+		if len(envelope.Event) == 0 {
+			continue
+		}
+		var event hostChatDurableEvent
+		if json.Unmarshal(envelope.Event, &event) != nil || event.Type != "item" || len(event.Item) == 0 {
+			continue
+		}
+		var item hostChatItem
+		if json.Unmarshal(event.Item, &item) != nil || item.ID != approvalID || item.Kind != "approval_request" {
+			continue
+		}
+		state = &hostApprovalState{ID: item.ID, Status: item.Status, Title: item.Title, TurnID: event.TurnID}
+		if len(item.Decision) != 0 && string(item.Decision) != "null" {
+			_ = json.Unmarshal(item.Decision, &state.Decision)
+		}
+	}
+	return state, nil
+}
+
+func stableHostCommandID(seed string) string {
+	sum := sha256.Sum256([]byte(seed))
+	var id uuid.UUID
+	copy(id[:], sum[:16])
+	id[6] = (id[6] & 0x0f) | 0x50
+	id[8] = (id[8] & 0x3f) | 0x80
+	return id.String()
+}
+
+func hostPromptCommandID(clientID string) string {
+	if candidate := strings.TrimPrefix(clientID, "yanhuo-bot-"); uuid.Validate(candidate) == nil {
+		return candidate
+	}
+	return stableHostCommandID("prompt:" + clientID)
+}
+
 func (c *hostAgentClient) prompt(ctx context.Context, sessionID, clientID string, content []hostChatUserContent) (*hostChatPromptResult, error) {
 	input := map[string]any{
-		"commandId": uuid.NewString(),
+		"commandId": hostPromptCommandID(clientID),
 		"sessionId": sessionID,
 		"clientId":  clientID,
 		"content":   content,
@@ -533,7 +672,7 @@ func (c *hostAgentClient) prompt(ctx context.Context, sessionID, clientID string
 
 func (c *hostAgentClient) cancelTurn(ctx context.Context, sessionID, turnID string) error {
 	input := map[string]any{
-		"commandId": uuid.NewString(),
+		"commandId": stableHostCommandID("cancel:" + sessionID + ":" + turnID),
 		"sessionId": sessionID,
 		"turnId":    turnID,
 	}
@@ -542,7 +681,7 @@ func (c *hostAgentClient) cancelTurn(ctx context.Context, sessionID, turnID stri
 
 func (c *hostAgentClient) removeQueuedPrompt(ctx context.Context, sessionID, itemID string) error {
 	input := map[string]any{
-		"commandId": uuid.NewString(),
+		"commandId": stableHostCommandID("remove-queued:" + sessionID + ":" + itemID),
 		"sessionId": sessionID,
 		"itemId":    itemID,
 	}
@@ -550,8 +689,9 @@ func (c *hostAgentClient) removeQueuedPrompt(ctx context.Context, sessionID, ite
 }
 
 func (c *hostAgentClient) respondToApproval(ctx context.Context, sessionID, approvalID string, decision map[string]any) error {
+	decisionJSON, _ := json.Marshal(decision)
 	input := map[string]any{
-		"commandId":  uuid.NewString(),
+		"commandId":  stableHostCommandID("approval:" + sessionID + ":" + approvalID + ":" + string(decisionJSON)),
 		"sessionId":  sessionID,
 		"approvalId": approvalID,
 		"decision":   decision,
@@ -560,7 +700,10 @@ func (c *hostAgentClient) respondToApproval(ctx context.Context, sessionID, appr
 }
 
 func (c *hostAgentClient) closeSession(ctx context.Context, sessionID string) error {
-	input := map[string]any{"sessionId": sessionID}
+	input := map[string]any{
+		"commandId": stableHostCommandID("close:" + sessionID),
+		"sessionId": sessionID,
+	}
 	return c.callChatV3(ctx, "closeSession", input, nil)
 }
 

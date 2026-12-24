@@ -245,7 +245,84 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	return s.ensureAgentTurnTriggerMessageColumn(ctx)
+	if err := s.ensureAgentTurnTriggerMessageColumn(ctx); err != nil {
+		return err
+	}
+	if err := s.ensureAgentSessionHostBindingColumn(ctx); err != nil {
+		return err
+	}
+	return s.ensureAgentSessionEventDedupeColumn(ctx)
+}
+
+func (s *AuthStore) ensureAgentSessionHostBindingColumn(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(agent_sessions)`)
+	if err != nil {
+		return err
+	}
+	hasHostBinding := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull int
+		var defaultValue any
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "host_target_binding" {
+			hasHostBinding = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if !hasHostBinding {
+		if _, err := s.db.ExecContext(ctx, `ALTER TABLE agent_sessions ADD COLUMN host_target_binding TEXT`); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *AuthStore) ensureAgentSessionEventDedupeColumn(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(agent_session_events)`)
+	if err != nil {
+		return err
+	}
+	hasDedupeKey := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull int
+		var defaultValue any
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "dedupe_key" {
+			hasDedupeKey = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if !hasDedupeKey {
+		if _, err := s.db.ExecContext(ctx, `ALTER TABLE agent_session_events ADD COLUMN dedupe_key TEXT`); err != nil {
+			return err
+		}
+	}
+	_, err = s.db.ExecContext(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_session_events_dedupe ON agent_session_events(session_id,epoch,dedupe_key) WHERE dedupe_key IS NOT NULL`)
+	return err
 }
 
 func (s *AuthStore) ensureAgentTurnTriggerMessageColumn(ctx context.Context) error {
@@ -287,6 +364,8 @@ func (s *AuthStore) ensureAgentTurnTriggerMessageColumn(ctx context.Context) err
 		"executor_kind":            "TEXT",
 		"executor_metadata":        "TEXT",
 		"model_id":                 "TEXT",
+		"host_cancel_requested_at": "INTEGER",
+		"host_cancel_settled_at":   "INTEGER",
 	}
 	for name, columnType := range required {
 		if existing[name] {

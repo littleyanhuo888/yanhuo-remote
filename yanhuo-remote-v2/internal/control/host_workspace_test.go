@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"crypto/rsa"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -42,30 +43,34 @@ type fakeHostChatSession struct {
 }
 
 type fakeHostWorkspaceService struct {
-	mu                    sync.Mutex
-	workspace             hostWorkspaceInfo
-	sessions              map[string]*fakeHostChatSession
-	nextSession           int
-	nextPrompt            int
-	createInputs          []map[string]any
-	promptInputs          []map[string]any
-	approvalInputs        []map[string]any
-	cancelInputs          []map[string]any
-	removeQueuedInputs    []map[string]any
-	listInputs            []map[string]any
-	httpPaths             []string
-	httpMethods           []string
-	httpBatches           []string
-	streamQueries         []string
-	streamAttempts        int
-	closeFirstStream      bool
-	closeAllStreams       bool
-	firstStreamCloseSent  bool
-	hideGetSession        bool
-	queuePrompts          bool
-	launchDeadSessions    bool
-	updates               chan struct{}
-	workspaceRequestCount int
+	mu                       sync.Mutex
+	workspace                hostWorkspaceInfo
+	sessions                 map[string]*fakeHostChatSession
+	nextSession              int
+	nextPrompt               int
+	createInputs             []map[string]any
+	promptInputs             []map[string]any
+	approvalInputs           []map[string]any
+	approvalDecisionOverride map[string]any
+	cancelInputs             []map[string]any
+	removeQueuedInputs       []map[string]any
+	listInputs               []map[string]any
+	httpPaths                []string
+	httpMethods              []string
+	httpBatches              []string
+	streamQueries            []string
+	streamAttempts           int
+	closeFirstStream         bool
+	closeAllStreams          bool
+	firstStreamCloseSent     bool
+	hideGetSession           bool
+	hiddenJournalClientIDs   map[string]bool
+	queuePrompts             bool
+	launchDeadSessions       bool
+	failNextCancels          int
+	updates                  chan struct{}
+	workspaceRequestCount    int
+	commandResults           map[string]any
 }
 
 type fakeHostTRPCError struct {
@@ -83,8 +88,10 @@ func newFakeHostWorkspaceService() *fakeHostWorkspaceService {
 			WorktreePath:   "C:\\work\\project",
 			WorktreeExists: true,
 		},
-		sessions: map[string]*fakeHostChatSession{},
-		updates:  make(chan struct{}, 100),
+		sessions:               map[string]*fakeHostChatSession{},
+		updates:                make(chan struct{}, 100),
+		commandResults:         map[string]any{},
+		hiddenJournalClientIDs: map[string]bool{},
 	}
 }
 
@@ -304,6 +311,11 @@ func (f *fakeHostWorkspaceService) setStatus(sessionID, status string) {
 	f.notifyLocked()
 }
 
+func (f *fakeHostWorkspaceService) hideJournalClientID(clientID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hiddenJournalClientIDs[clientID] = true
+}
 func (f *fakeHostWorkspaceService) counts() (creates, prompts, approvals, cancels, streams int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -579,6 +591,26 @@ func (f *fakeHostWorkspaceService) handlePromptLocked(input map[string]any) map[
 func (f *fakeHostWorkspaceService) handleTRPC(procedure string, input map[string]any) any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	commandID, _ := input["commandId"].(string)
+	commandKey := procedure + ":" + commandID
+	if commandID != "" {
+		if cached, ok := f.commandResults[commandKey]; ok {
+			f.notifyLocked()
+			return cached
+		}
+	}
+	result := f.handleTRPCLocked(procedure, input)
+	if commandID != "" {
+		switch result.(type) {
+		case fakeHostTRPCError, *fakeHostTRPCError:
+		default:
+			f.commandResults[commandKey] = result
+		}
+	}
+	return result
+}
+
+func (f *fakeHostWorkspaceService) handleTRPCLocked(procedure string, input map[string]any) any {
 	switch procedure {
 	case "settings.agentConfigs.list":
 		return []map[string]any{{
@@ -603,6 +635,8 @@ func (f *fakeHostWorkspaceService) handleTRPC(procedure string, input map[string
 		workspace := f.workspace
 		f.notifyLocked()
 		return workspace
+	case "workspace.list":
+		return []hostWorkspaceInfo{f.workspace}
 	case "createSession":
 		return f.handleCreateSessionLocked(input)
 	case "getSession":
@@ -637,23 +671,31 @@ func (f *fakeHostWorkspaceService) handleTRPC(procedure string, input map[string
 		approvalID, _ := input["approvalId"].(string)
 		session := f.sessions[sessionID]
 		if session != nil {
-			turnID := session.pendingApprovals[approvalID]
-			decision, _ := input["decision"].(map[string]any)
-			f.appendEventLocked(session, map[string]any{
-				"type":   "item",
-				"turnId": turnID,
-				"item": map[string]any{
-					"id":            approvalID,
-					"kind":          "approval_request",
-					"title":         "Approve dangerous command?",
-					"status":        "answered",
-					"decision":      decision,
-					"startedAtMs":   float64(1200),
-					"completedAtMs": float64(1300),
-				},
-			})
-			delete(session.pendingApprovals, approvalID)
-			f.completeTurnLocked(session, turnID, "approval rejected; host completed")
+			turnID, pending := session.pendingApprovals[approvalID]
+			if pending {
+				// The host arbiter: a response for an approval that is no
+				// longer pending is dropped silently, so a second client can
+				// never make the same approval execute twice.
+				decision, _ := input["decision"].(map[string]any)
+				if f.approvalDecisionOverride != nil {
+					decision = f.approvalDecisionOverride
+				}
+				f.appendEventLocked(session, map[string]any{
+					"type":   "item",
+					"turnId": turnID,
+					"item": map[string]any{
+						"id":            approvalID,
+						"kind":          "approval_request",
+						"title":         "Approve dangerous command?",
+						"status":        "answered",
+						"decision":      decision,
+						"startedAtMs":   float64(1200),
+						"completedAtMs": float64(1300),
+					},
+				})
+				delete(session.pendingApprovals, approvalID)
+				f.completeTurnLocked(session, turnID, "approval rejected; host completed")
+			}
 		}
 		f.notifyLocked()
 		return map[string]any{}
@@ -687,6 +729,11 @@ func (f *fakeHostWorkspaceService) handleTRPC(procedure string, input map[string
 		return fakeHostTRPCError{status: http.StatusNotFound, code: "NOT_FOUND", jsonrpcCode: -32004, message: fmt.Sprintf("prompt %s is not queued", itemID)}
 	case "cancelTurn":
 		f.cancelInputs = append(f.cancelInputs, input)
+		if f.failNextCancels > 0 {
+			f.failNextCancels--
+			f.notifyLocked()
+			return fakeHostTRPCError{status: http.StatusBadGateway, code: "INTERNAL_SERVER_ERROR", jsonrpcCode: -32603, message: "injected cancel failure"}
+		}
 		sessionID, _ := input["sessionId"].(string)
 		turnID, _ := input["turnId"].(string)
 		if session := f.sessions[sessionID]; session != nil {
@@ -703,16 +750,63 @@ func (f *fakeHostWorkspaceService) handleTRPC(procedure string, input map[string
 		return map[string]any{}
 	case "getItems":
 		sessionID, _ := input["sessionId"].(string)
-		envelopes := []any{}
-		if session := f.sessions[sessionID]; session != nil {
-			for _, event := range session.events {
-				var envelope any
-				if json.Unmarshal([]byte(event.data), &envelope) == nil {
-					envelopes = append(envelopes, envelope)
-				}
+		limit := 100
+		if rawLimit, ok := input["limit"].(float64); ok && rawLimit > 0 {
+			limit = int(rawLimit)
+		}
+		beforeSeq := 0
+		if before, ok := input["before"].(map[string]any); ok {
+			if rawSeq, ok := before["seq"].(float64); ok {
+				beforeSeq = int(rawSeq)
 			}
 		}
-		return map[string]any{"ok": true, "envelopes": envelopes, "nextBefore": nil}
+		events := []fakeHostJournalEvent{}
+		if session := f.sessions[sessionID]; session != nil {
+			for _, event := range session.events {
+				if beforeSeq > 0 && event.seq >= beforeSeq {
+					continue
+				}
+				events = append(events, event)
+			}
+		}
+		start := 0
+		if len(events) > limit {
+			start = len(events) - limit
+		}
+		page := events[start:]
+		envelopes := []any{}
+		for _, event := range page {
+			var envelope any
+			if json.Unmarshal([]byte(event.data), &envelope) != nil {
+				continue
+			}
+			hidden := false
+			var decoded struct {
+				Event json.RawMessage `json:"event"`
+			}
+			if json.Unmarshal([]byte(event.data), &decoded) == nil && len(decoded.Event) > 0 {
+				var durable struct {
+					Item json.RawMessage `json:"item"`
+				}
+				if json.Unmarshal(decoded.Event, &durable) == nil && len(durable.Item) > 0 {
+					var item map[string]any
+					if json.Unmarshal(durable.Item, &item) == nil {
+						clientID, _ := item["clientId"].(string)
+						hidden = f.hiddenJournalClientIDs[clientID]
+					}
+				}
+			}
+			if !hidden {
+				envelopes = append(envelopes, envelope)
+			}
+		}
+		var nextBefore any
+		if start > 0 && len(page) > 0 {
+			if session := f.sessions[sessionID]; session != nil {
+				nextBefore = map[string]any{"epoch": session.epoch, "seq": page[0].seq}
+			}
+		}
+		return map[string]any{"ok": true, "envelopes": envelopes, "nextBefore": nextBefore}
 	default:
 		return map[string]any{}
 	}
@@ -890,7 +984,7 @@ func startFakeHostWorkspaceService(t *testing.T, ctx context.Context, server *Se
 				continue
 			}
 			go func(ticket, kind, path, query string) {
-				dialURL := "ws" + strings.TrimPrefix(serverURL, "http") + "/v2/dial?ticket=" + url.QueryEscape(ticket)
+				dialURL := "ws" + strings.TrimPrefix(serverURL, "http") + "/v2/dial?ticket=" + url.QueryEscape(ticket) + "&hostId=" + url.QueryEscape(hostID) + "&token=" + url.QueryEscape(jwt)
 				dial, _, err := websocket.Dial(ctx, dialURL, nil)
 				if err != nil {
 					return
@@ -943,12 +1037,14 @@ func writeHostWorkspaceRuntimeConfig(t *testing.T, runtimeMode string, target ma
 type hostWorkspaceFixture struct {
 	server    *Server
 	auth      *AuthStore
+	key       *rsa.PrivateKey
 	fake      *fakeHostWorkspaceService
 	userID    string
 	orgID     string
 	machineID string
 	agentID   string
 	sessionID string
+	channelID string
 }
 
 func newHostWorkspaceFixture(t *testing.T, target map[string]any) *hostWorkspaceFixture {
@@ -1005,10 +1101,11 @@ func newHostWorkspaceFixture(t *testing.T, target map[string]any) *hostWorkspace
 	if err != nil {
 		t.Fatal(err)
 	}
+	channelID, _ := opened["channelId"].(string)
 	return &hostWorkspaceFixture{
-		server: control, auth: auth, fake: fake,
+		server: control, auth: auth, key: key, fake: fake,
 		userID: user.ID, orgID: orgID, machineID: machineID,
-		agentID: agentID, sessionID: opened["sessionId"].(string),
+		agentID: agentID, sessionID: opened["sessionId"].(string), channelID: channelID,
 	}
 }
 
@@ -1848,7 +1945,7 @@ func TestHostWorkspaceRevokedHostAccessFailsBeforeCreateSession(t *testing.T) {
 
 func TestHostWorkspaceTurnSnapshotIgnoresLaterConfigTarget(t *testing.T) {
 	fixture := newHostWorkspaceFixture(t, nil)
-	seed := fixture.server.seedBotTurnExecution(context.Background(), fixture.agentID, fixture.sessionID, nil)
+	seed := fixture.server.seedBotTurnExecution(context.Background(), fixture.agentID, fixture.sessionID, nil, "")
 	if seed.Kind != "host-workspace" || seed.MachineID != fixture.machineID || seed.WorkspaceID != "ws-1" {
 		t.Fatalf("seed=%+v", seed)
 	}
@@ -2106,6 +2203,276 @@ func TestHostWorkspaceChannelApprovalIsAutomaticallyRejected(t *testing.T) {
 	}
 }
 
+func TestHostWorkspacePromptUsesStableTurnCommandID(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	turnID := promptHostWorkspaceTurn(t, fixture, "stable-command-id", "hello")
+	waitTurnStatus(t, fixture.server, turnID, "completed")
+	input := fixture.fake.promptInput(0)
+	if input["commandId"] != turnID || input["clientId"] != "yanhuo-bot-"+turnID {
+		t.Fatalf("prompt identity=%v want commandId/clientId derived from turn %q", input, turnID)
+	}
+	createInput := fixture.fake.createInput(0)
+	if createInput["commandId"] != stableHostCommandID("create:"+turnID) {
+		t.Fatalf("create commandId=%v want stable turn-derived id", createInput["commandId"])
+	}
+}
+
+func TestRecoveredQueuedTurnReattachesExistingHostPrompt(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	seedTurnID := promptHostWorkspaceTurn(t, fixture, "recover-reattach-seed", "hello")
+	waitTurnStatus(t, fixture.server, seedTurnID, "completed")
+	_, _, _, _, _, _, seedMetadata := turnExecutionColumns(t, fixture.server, seedTurnID)
+	metadata, ok := decodeHostWorkspaceTurnMetadata(seedMetadata)
+	if !ok || metadata.ChatSessionID == "" {
+		t.Fatalf("seed metadata=%q", seedMetadata)
+	}
+
+	controlTurnID := "3f711d82-9262-4f24-b6f6-a7358b4c9522"
+	clientID := "yanhuo-bot-" + controlTurnID
+	fixture.fake.mu.Lock()
+	promptResult := fixture.fake.handlePromptLocked(map[string]any{
+		"sessionId": metadata.ChatSessionID,
+		"clientId":  clientID,
+		"content": []any{map[string]any{
+			"type": "text",
+			"text": "wait-for-completion reattach me",
+		}},
+	})
+	fixture.fake.mu.Unlock()
+	itemID, _ := promptResult["itemId"].(string)
+	if itemID == "" {
+		t.Fatalf("existing host prompt did not land: %v", promptResult)
+	}
+	_, promptsBefore, _, _, _ := fixture.fake.counts()
+
+	reattachMetadata := *metadata
+	reattachMetadata.HostTurnID = ""
+	reattachMetadata.HostPromptItemID = itemID
+	reattachMetadata.HostPromptStarted = true
+	now := time.Now().UnixMilli()
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		controlTurnID, fixture.orgID, fixture.agentID, fixture.sessionID, "reattach-prompt", fixture.userID, "queued", "wait-for-completion reattach me", now, now,
+		"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1", encodeHostWorkspaceTurnMetadata(&reattachMetadata))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.server.RecoverBotTurns(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fixture.fake.completePendingTurns("reattached host answer")
+	waitTurnStatus(t, fixture.server, controlTurnID, "completed")
+	var response string
+	if err := fixture.auth.db.QueryRow(`SELECT COALESCE(response_text,'') FROM agent_turns WHERE id=?`, controlTurnID).Scan(&response); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(response, "reattached host answer") {
+		t.Fatalf("response=%q", response)
+	}
+	_, promptsAfter, _, _, _ := fixture.fake.counts()
+	if promptsAfter != promptsBefore {
+		t.Fatalf("recovery duplicated the host prompt: before=%d after=%d", promptsBefore, promptsAfter)
+	}
+}
+
+func TestRecoverBotTurnsDoesNotRepromptDeadHostSession(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	seedTurnID := promptHostWorkspaceTurn(t, fixture, "recover-dead-seed", "hello")
+	waitTurnStatus(t, fixture.server, seedTurnID, "completed")
+	_, _, _, _, _, _, seedMetadata := turnExecutionColumns(t, fixture.server, seedTurnID)
+	metadata, ok := decodeHostWorkspaceTurnMetadata(seedMetadata)
+	if !ok || metadata.ChatSessionID == "" {
+		t.Fatalf("seed metadata=%q", seedMetadata)
+	}
+
+	controlTurnID := "recover-dead-host-session-turn"
+	clientID := "yanhuo-bot-" + controlTurnID
+	fixture.fake.mu.Lock()
+	promptResult := fixture.fake.handlePromptLocked(map[string]any{
+		"sessionId": metadata.ChatSessionID,
+		"clientId":  clientID,
+		"content": []any{map[string]any{
+			"type": "text",
+			"text": "wait-for-completion dead session work",
+		}},
+	})
+	fixture.fake.mu.Unlock()
+	itemID, _ := promptResult["itemId"].(string)
+	if itemID == "" {
+		t.Fatalf("orphan prompt did not land on host: %v", promptResult)
+	}
+	fixture.fake.setLive(metadata.ChatSessionID, false)
+	fixture.fake.setStatus(metadata.ChatSessionID, "dead")
+
+	deadMetadata := *metadata
+	deadMetadata.HostPromptStarted = true
+	deadMetadata.HostPromptItemID = itemID
+	deadMetadata.HostTurnID = ""
+	now := time.Now().UnixMilli()
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		controlTurnID, fixture.orgID, fixture.agentID, fixture.sessionID, "recover-dead-prompt", fixture.userID, "running", "dead session input", now, now,
+		"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1", encodeHostWorkspaceTurnMetadata(&deadMetadata))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	createsBefore, promptsBefore, _, _, _ := fixture.fake.counts()
+	if err := fixture.server.RecoverBotTurns(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnStatus(t, fixture.server, controlTurnID, "interrupted")
+	createsAfter, promptsAfter, _, cancels, _ := fixture.fake.counts()
+	if promptsAfter != promptsBefore {
+		t.Fatalf("dead host session recovery duplicated the prompt: before=%d after=%d", promptsBefore, promptsAfter)
+	}
+	if createsAfter != createsBefore {
+		t.Fatalf("dead host session recovery created a replacement chat before proving the prompt: before=%d after=%d", createsBefore, createsAfter)
+	}
+	if cancels != 0 {
+		t.Fatalf("dead host prompt should not be cancelled after it already died; cancels=%d", cancels)
+	}
+	var response, errorText string
+	if err := fixture.auth.db.QueryRow(`SELECT COALESCE(response_text,''),COALESCE(error,'') FROM agent_turns WHERE id=?`, controlTurnID).Scan(&response, &errorText); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(response, "not re-sent") || !strings.Contains(errorText, "not re-sent") {
+		t.Fatalf("response=%q error=%q", response, errorText)
+	}
+}
+
+func TestRecoverBotTurnsAdoptsCompletedJournalForDeadHostSession(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	seedTurnID := promptHostWorkspaceTurn(t, fixture, "recover-dead-complete-seed", "hello")
+	waitTurnStatus(t, fixture.server, seedTurnID, "completed")
+	_, _, _, _, _, _, seedMetadata := turnExecutionColumns(t, fixture.server, seedTurnID)
+	metadata, ok := decodeHostWorkspaceTurnMetadata(seedMetadata)
+	if !ok || metadata.ChatSessionID == "" {
+		t.Fatalf("seed metadata=%q", seedMetadata)
+	}
+
+	controlTurnID := "recover-dead-completed-host-turn"
+	clientID := "yanhuo-bot-" + controlTurnID
+	fixture.fake.mu.Lock()
+	promptResult := fixture.fake.handlePromptLocked(map[string]any{
+		"sessionId": metadata.ChatSessionID,
+		"clientId":  clientID,
+		"content": []any{map[string]any{
+			"type": "text",
+			"text": "wait-for-completion completed dead session work",
+		}},
+	})
+	session := fixture.fake.sessions[metadata.ChatSessionID]
+	hostTurnID := ""
+	if session != nil {
+		for turnID := range session.pendingTurns {
+			hostTurnID = turnID
+		}
+		fixture.fake.completeTurnLocked(session, hostTurnID, "dead-session completed answer")
+	}
+	fixture.fake.mu.Unlock()
+	itemID, _ := promptResult["itemId"].(string)
+	if itemID == "" || hostTurnID == "" {
+		t.Fatalf("orphan prompt did not land on host: item=%q turn=%q result=%v", itemID, hostTurnID, promptResult)
+	}
+	fixture.fake.setLive(metadata.ChatSessionID, false)
+	fixture.fake.setStatus(metadata.ChatSessionID, "dead")
+
+	deadMetadata := *metadata
+	deadMetadata.HostPromptStarted = true
+	deadMetadata.HostPromptItemID = itemID
+	deadMetadata.HostTurnID = ""
+	now := time.Now().UnixMilli()
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		controlTurnID, fixture.orgID, fixture.agentID, fixture.sessionID, "recover-dead-complete-prompt", fixture.userID, "running", "dead completed input", now, now,
+		"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1", encodeHostWorkspaceTurnMetadata(&deadMetadata))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	createsBefore, promptsBefore, _, _, _ := fixture.fake.counts()
+	if err := fixture.server.RecoverBotTurns(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnStatus(t, fixture.server, controlTurnID, "completed")
+	createsAfter, promptsAfter, _, cancels, _ := fixture.fake.counts()
+	if promptsAfter != promptsBefore {
+		t.Fatalf("dead completed host session recovery duplicated the prompt: before=%d after=%d", promptsBefore, promptsAfter)
+	}
+	if createsAfter != createsBefore {
+		t.Fatalf("dead completed host session recovery created a replacement chat: before=%d after=%d", createsBefore, createsAfter)
+	}
+	if cancels != 0 {
+		t.Fatalf("completed dead host prompt should not be cancelled; cancels=%d", cancels)
+	}
+	var response string
+	if err := fixture.auth.db.QueryRow(`SELECT COALESCE(response_text,'') FROM agent_turns WHERE id=?`, controlTurnID).Scan(&response); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(response, "dead-session completed answer") {
+		t.Fatalf("response=%q", response)
+	}
+}
+
+func TestRecoverBotTurnsCancelsHostTurnWhenJournalScanMissesPrompt(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	seedTurnID := promptHostWorkspaceTurn(t, fixture, "recover-hidden-seed", "hello")
+	waitTurnStatus(t, fixture.server, seedTurnID, "completed")
+	_, _, _, _, _, _, seedMetadata := turnExecutionColumns(t, fixture.server, seedTurnID)
+	metadata, ok := decodeHostWorkspaceTurnMetadata(seedMetadata)
+	if !ok || metadata.ChatSessionID == "" {
+		t.Fatalf("seed metadata=%q", seedMetadata)
+	}
+
+	controlTurnID := "recover-hidden-host-prompt-turn"
+	clientID := "yanhuo-bot-" + controlTurnID
+	fixture.fake.mu.Lock()
+	promptResult := fixture.fake.handlePromptLocked(map[string]any{
+		"sessionId": metadata.ChatSessionID,
+		"clientId":  clientID,
+		"content": []any{map[string]any{
+			"type": "text",
+			"text": "wait-for-completion hidden journal work",
+		}},
+	})
+	itemID, _ := promptResult["itemId"].(string)
+	hostTurnID := ""
+	if session := fixture.fake.sessions[metadata.ChatSessionID]; session != nil {
+		hostTurnID = session.currentTurnID
+	}
+	fixture.fake.mu.Unlock()
+	if itemID == "" || hostTurnID == "" {
+		t.Fatalf("orphan prompt did not land on host: item=%q turn=%q result=%v", itemID, hostTurnID, promptResult)
+	}
+	fixture.fake.hideJournalClientID(clientID)
+
+	hiddenMetadata := *metadata
+	hiddenMetadata.HostPromptStarted = true
+	hiddenMetadata.HostPromptItemID = itemID
+	hiddenMetadata.HostTurnID = hostTurnID
+	now := time.Now().UnixMilli()
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		controlTurnID, fixture.orgID, fixture.agentID, fixture.sessionID, "recover-hidden-prompt", fixture.userID, "running", "hidden journal input", now, now,
+		"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1", encodeHostWorkspaceTurnMetadata(&hiddenMetadata))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, promptsBefore, _, _, _ := fixture.fake.counts()
+	if err := fixture.server.RecoverBotTurns(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnStatus(t, fixture.server, controlTurnID, "interrupted")
+	_, promptsAfter, _, cancels, _ := fixture.fake.counts()
+	if promptsAfter != promptsBefore {
+		t.Fatalf("hidden journal recovery duplicated the prompt: before=%d after=%d", promptsBefore, promptsAfter)
+	}
+	if cancels != 1 {
+		t.Fatalf("hidden journal recovery should best-effort cancel the orphaned host turn: cancels=%d", cancels)
+	}
+	cancel := fixture.fake.cancelInput(0)
+	if cancel["sessionId"] != metadata.ChatSessionID || cancel["turnId"] != hostTurnID {
+		t.Fatalf("cancel input=%v, want session=%q turn=%q", cancel, metadata.ChatSessionID, hostTurnID)
+	}
+}
 func TestRecoverBotTurnsRequeuesQueuedAndInterruptsRunning(t *testing.T) {
 	fixture := newHostWorkspaceFixture(t, nil)
 	now := time.Now().UnixMilli()
@@ -2146,7 +2513,7 @@ func TestRecoverBotTurnsRequeuesQueuedAndInterruptsRunning(t *testing.T) {
 	}
 }
 
-func TestRecoverBotTurnsCancelsOrphanedHostWorkspaceTurn(t *testing.T) {
+func TestRecoverBotTurnsResumesRunningHostWorkspaceTurn(t *testing.T) {
 	fixture := newHostWorkspaceFixture(t, nil)
 	firstTurnID := promptHostWorkspaceTurn(t, fixture, "recover-orphan-seed", "hello")
 	waitTurnStatus(t, fixture.server, firstTurnID, "completed")
@@ -2192,21 +2559,512 @@ func TestRecoverBotTurnsCancelsOrphanedHostWorkspaceTurn(t *testing.T) {
 		t.Fatal("orphan prompt did not create a pending host turn")
 	}
 
+	_, promptsBefore, _, _, streamsBefore := fixture.fake.counts()
 	if err := fixture.server.RecoverBotTurns(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	waitTurnStatus(t, fixture.server, controlTurnID, "interrupted")
+	fixture.fake.waitFor(t, 2*time.Second, "recovered host stream", func() bool {
+		return fixture.fake.streamAttempts > streamsBefore
+	})
+	fixture.fake.completePendingTurns("recovered host answer")
+	waitTurnStatus(t, fixture.server, controlTurnID, "completed")
 
 	fixture.fake.mu.Lock()
 	cancelInputs := append([]map[string]any(nil), fixture.fake.cancelInputs...)
 	_, stillPending := fixture.fake.sessions[metadata.ChatSessionID].pendingTurns[hostTurnID]
 	fixture.fake.mu.Unlock()
-	if len(cancelInputs) != 1 {
-		t.Fatalf("recovery cancel inputs=%v", cancelInputs)
+	if len(cancelInputs) != 0 {
+		t.Fatalf("running host turn was cancelled instead of resumed: %v", cancelInputs)
 	}
-	cancelTurnID, _ := cancelInputs[0]["turnId"].(string)
-	if cancelTurnID != hostTurnID || stillPending {
-		t.Fatalf("host turn was not cancelled: cancel=%v want=%q stillPending=%v", cancelInputs[0], hostTurnID, stillPending)
+	_, promptsAfter, _, _, _ := fixture.fake.counts()
+	if promptsAfter != promptsBefore {
+		t.Fatalf("recovery duplicated the running host prompt: before=%d after=%d", promptsBefore, promptsAfter)
+	}
+	if stillPending {
+		t.Fatalf("host turn %q did not complete", hostTurnID)
+	}
+	var response string
+	if err := fixture.auth.db.QueryRow(`SELECT COALESCE(response_text,'') FROM agent_turns WHERE id=?`, controlTurnID).Scan(&response); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(response, "recovered host answer") {
+		t.Fatalf("response=%q", response)
+	}
+}
+
+func TestInspectHostPromptScansEntireJournal(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	firstTurnID := promptHostWorkspaceTurn(t, fixture, "deep-journal-seed", "hello")
+	waitTurnStatus(t, fixture.server, firstTurnID, "completed")
+	_, _, _, _, _, _, seedMetadata := turnExecutionColumns(t, fixture.server, firstTurnID)
+	metadata, ok := decodeHostWorkspaceTurnMetadata(seedMetadata)
+	if !ok || metadata.ChatSessionID == "" {
+		t.Fatalf("seed metadata=%q", seedMetadata)
+	}
+
+	controlTurnID := "c832ea1c-e8f7-4b53-a056-b1f2be4d2ef7"
+	clientID := "yanhuo-bot-" + controlTurnID
+	fixture.fake.mu.Lock()
+	promptResult := fixture.fake.handlePromptLocked(map[string]any{
+		"sessionId": metadata.ChatSessionID,
+		"clientId":  clientID,
+		"content": []any{map[string]any{
+			"type": "text",
+			"text": "wait-for-completion deep journal work",
+		}},
+	})
+	session := fixture.fake.sessions[metadata.ChatSessionID]
+	for turnID := range session.pendingTurns {
+		fixture.fake.completeTurnLocked(session, turnID, "deep journal answer")
+	}
+	for index := 0; index < 10050; index++ {
+		fixture.fake.appendEventLocked(session, map[string]any{
+			"type":   "item",
+			"turnId": "noise-turn",
+			"item": map[string]any{
+				"id":          "noise-item",
+				"kind":        "reasoning",
+				"text":        "noise",
+				"startedAtMs": float64(1200),
+			},
+		})
+	}
+	fixture.fake.mu.Unlock()
+	itemID, _ := promptResult["itemId"].(string)
+	if itemID == "" {
+		t.Fatalf("deep journal prompt did not land: %v", promptResult)
+	}
+
+	client := fixture.server.newHostAgentClient(fixture.orgID, fixture.machineID, fixture.userID)
+	inspection, err := inspectHostPrompt(context.Background(), client, metadata.ChatSessionID, itemID, clientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inspection == nil || !inspection.Found || inspection.Status != "completed" || inspection.Answer != "deep journal answer" {
+		t.Fatalf("inspection=%+v", inspection)
+	}
+}
+
+func TestQueuedTurnWaitsForRecoveredRunningHostTurn(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	firstTurnID := promptHostWorkspaceTurn(t, fixture, "recovery-order-seed", "hello")
+	waitTurnStatus(t, fixture.server, firstTurnID, "completed")
+	_, _, _, _, _, _, seedMetadata := turnExecutionColumns(t, fixture.server, firstTurnID)
+	metadata, ok := decodeHostWorkspaceTurnMetadata(seedMetadata)
+	if !ok || metadata.ChatSessionID == "" {
+		t.Fatalf("seed metadata=%q", seedMetadata)
+	}
+
+	runningTurnID := "4eb68084-90c9-493c-8bb1-7435f02f18c8"
+	queuedTurnID := "94d7bb5d-6f24-4bc4-a02d-a0a9bb685364"
+	clientID := "yanhuo-bot-" + runningTurnID
+	fixture.fake.mu.Lock()
+	promptResult := fixture.fake.handlePromptLocked(map[string]any{
+		"sessionId": metadata.ChatSessionID,
+		"clientId":  clientID,
+		"content": []any{map[string]any{
+			"type": "text",
+			"text": "wait-for-completion recovered predecessor",
+		}},
+	})
+	fixture.fake.mu.Unlock()
+	itemID, _ := promptResult["itemId"].(string)
+	if itemID == "" {
+		t.Fatalf("running host prompt did not land: %v", promptResult)
+	}
+
+	runningMetadata := *metadata
+	runningMetadata.HostTurnID = ""
+	runningMetadata.HostPromptItemID = itemID
+	runningMetadata.HostPromptStarted = true
+	queuedMetadata := *metadata
+	queuedMetadata.HostTurnID = ""
+	queuedMetadata.HostPromptItemID = ""
+	queuedMetadata.HostPromptStarted = false
+	now := time.Now().UnixMilli()
+	insertTurn := func(id, status, input string, created int64, metadata *hostWorkspaceTurnMetadata) {
+		t.Helper()
+		_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, fixture.orgID, fixture.agentID, fixture.sessionID, id+"-prompt", fixture.userID, status, input, created, created,
+			"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1", encodeHostWorkspaceTurnMetadata(metadata))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	insertTurn(runningTurnID, "running", "recovered predecessor", now, &runningMetadata)
+	insertTurn(queuedTurnID, "queued", "queued after recovery", now+1, &queuedMetadata)
+
+	_, promptsBefore, _, _, streamsBefore := fixture.fake.counts()
+	if err := fixture.server.RecoverBotTurns(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fixture.fake.waitFor(t, 2*time.Second, "recovered predecessor stream", func() bool {
+		return fixture.fake.streamAttempts > streamsBefore
+	})
+	time.Sleep(150 * time.Millisecond)
+	_, promptsDuringRecovery, _, _, _ := fixture.fake.counts()
+	if promptsDuringRecovery != promptsBefore {
+		t.Fatalf("queued turn reached the host before the recovered predecessor finished: before=%d during=%d", promptsBefore, promptsDuringRecovery)
+	}
+	var queuedStatus string
+	if err := fixture.auth.db.QueryRow(`SELECT status FROM agent_turns WHERE id=?`, queuedTurnID).Scan(&queuedStatus); err != nil {
+		t.Fatal(err)
+	}
+	if queuedStatus != "queued" {
+		t.Fatalf("queued status before predecessor completion=%q", queuedStatus)
+	}
+
+	fixture.fake.completePendingTurns("recovered predecessor answer")
+	waitTurnStatus(t, fixture.server, runningTurnID, "completed")
+	waitTurnStatus(t, fixture.server, queuedTurnID, "completed")
+	_, promptsAfter, _, _, _ := fixture.fake.counts()
+	if promptsAfter != promptsBefore+1 {
+		t.Fatalf("host prompts before=%d after=%d; want exactly the queued prompt to be sent once", promptsBefore, promptsAfter)
+	}
+}
+
+func TestCancelledRunnerDoesNotOverwriteTerminalRecovery(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	turnID := promptHostWorkspaceTurn(t, fixture, "terminal-recovery-race", "wait-for-completion terminal race")
+	fixture.fake.waitFor(t, 2*time.Second, "host prompt", func() bool {
+		return len(fixture.fake.promptInputs) == 1
+	})
+	finished := time.Now().UnixMilli()
+	if _, err := fixture.auth.db.Exec(`UPDATE agent_turns SET status='completed',response_text=?,finished_at=?,updated_at=? WHERE id=?`, "adopted by recovery", finished, finished, turnID); err != nil {
+		t.Fatal(err)
+	}
+	if !fixture.server.botTurns.interruptTurn(fixture.sessionID, turnID) {
+		t.Fatal("runner was not registered")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		fixture.server.botTurns.mu.Lock()
+		_, registered := fixture.server.botTurns.cancels[fixture.sessionID]
+		fixture.server.botTurns.mu.Unlock()
+		if !registered {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("runner did not stop after cancellation")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	var status, response string
+	if err := fixture.auth.db.QueryRow(`SELECT status,COALESCE(response_text,'') FROM agent_turns WHERE id=?`, turnID).Scan(&status, &response); err != nil {
+		t.Fatal(err)
+	}
+	if status != "completed" || response != "adopted by recovery" {
+		t.Fatalf("status=%q response=%q; cancelled runner overwrote terminal recovery", status, response)
+	}
+	rows, err := fixture.auth.db.Query(`SELECT payload FROM agent_session_events WHERE session_id=?`, fixture.sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			t.Fatal(err)
+		}
+		var envelope struct {
+			Type string `json:"type"`
+			Turn struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+			} `json:"turn"`
+		}
+		if json.Unmarshal([]byte(payload), &envelope) == nil && envelope.Type == "turn" && envelope.Turn.ID == turnID && envelope.Turn.Status != "running" {
+			t.Fatalf("losing runner mirrored terminal turn event after recovery: %s", payload)
+		}
+	}
+}
+
+func TestInterruptHostWorkspaceTurnWithoutRunnerCancelsHost(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	seedTurnID := promptHostWorkspaceTurn(t, fixture, "interrupt-no-runner-seed", "hello")
+	waitTurnStatus(t, fixture.server, seedTurnID, "completed")
+	_, _, _, _, _, _, seedMetadata := turnExecutionColumns(t, fixture.server, seedTurnID)
+	metadata, ok := decodeHostWorkspaceTurnMetadata(seedMetadata)
+	if !ok || metadata.ChatSessionID == "" {
+		t.Fatalf("seed metadata=%q", seedMetadata)
+	}
+
+	controlTurnID := "7bd3f4d2-057d-4f2c-a4f8-6d2d412bf07d"
+	clientID := "yanhuo-bot-" + controlTurnID
+	fixture.fake.mu.Lock()
+	promptResult := fixture.fake.handlePromptLocked(map[string]any{
+		"sessionId": metadata.ChatSessionID,
+		"clientId":  clientID,
+		"content": []any{map[string]any{
+			"type": "text",
+			"text": "wait-for-completion cancel without runner",
+		}},
+	})
+	var hostTurnID string
+	for id := range fixture.fake.sessions[metadata.ChatSessionID].pendingTurns {
+		hostTurnID = id
+	}
+	fixture.fake.mu.Unlock()
+	if hostTurnID == "" {
+		t.Fatalf("host prompt did not create a pending turn: %v", promptResult)
+	}
+	interruptMetadata := *metadata
+	interruptMetadata.HostTurnID = hostTurnID
+	interruptMetadata.HostPromptItemID, _ = promptResult["itemId"].(string)
+	interruptMetadata.HostPromptStarted = true
+	now := time.Now().UnixMilli()
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		controlTurnID, fixture.orgID, fixture.agentID, fixture.sessionID, "interrupt-no-runner", fixture.userID, "running", "cancel without runner", now, now,
+		"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1", encodeHostWorkspaceTurnMetadata(&interruptMetadata))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fixture.server.interruptAgentTurnAPI(context.Background(), fixture.userID, fixture.agentID, fixture.sessionID, controlTurnID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitTurnStatus(t, fixture.server, controlTurnID, "interrupted")
+	cancel := fixture.fake.cancelInput(0)
+	if cancel["turnId"] != hostTurnID {
+		t.Fatalf("cancel input=%v want turn %q", cancel, hostTurnID)
+	}
+}
+
+func TestHostWorkspaceCancelRequestRetriesAfterCancelLoopExhausted(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	seedTurnID := promptHostWorkspaceTurn(t, fixture, "cancel-durable-seed", "hello")
+	waitTurnStatus(t, fixture.server, seedTurnID, "completed")
+	_, _, _, _, _, _, seedMetadata := turnExecutionColumns(t, fixture.server, seedTurnID)
+	metadata, ok := decodeHostWorkspaceTurnMetadata(seedMetadata)
+	if !ok || metadata.ChatSessionID == "" {
+		t.Fatalf("seed metadata=%q", seedMetadata)
+	}
+
+	controlTurnID := "f4fb55ef-805b-4631-a932-b22f2ee2c5f5"
+	clientID := "yanhuo-bot-" + controlTurnID
+	fixture.fake.mu.Lock()
+	promptResult := fixture.fake.handlePromptLocked(map[string]any{
+		"sessionId": metadata.ChatSessionID,
+		"clientId":  clientID,
+		"content": []any{map[string]any{
+			"type": "text",
+			"text": "wait-for-completion durable cancel retry",
+		}},
+	})
+	var hostTurnID string
+	for id := range fixture.fake.sessions[metadata.ChatSessionID].pendingTurns {
+		hostTurnID = id
+	}
+	fixture.fake.mu.Unlock()
+	if hostTurnID == "" {
+		t.Fatalf("host prompt did not create a pending turn: %v", promptResult)
+	}
+	interruptMetadata := *metadata
+	interruptMetadata.HostTurnID = hostTurnID
+	interruptMetadata.HostPromptItemID, _ = promptResult["itemId"].(string)
+	interruptMetadata.HostPromptStarted = true
+	now := time.Now().UnixMilli()
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		controlTurnID, fixture.orgID, fixture.agentID, fixture.sessionID, "cancel-durable-retry", fixture.userID, "running", "durable cancel retry", now, now,
+		"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1", encodeHostWorkspaceTurnMetadata(&interruptMetadata))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.fake.mu.Lock()
+	fixture.fake.failNextCancels = 10
+	fixture.fake.mu.Unlock()
+
+	if _, err := fixture.server.interruptAgentTurnAPI(context.Background(), fixture.userID, fixture.agentID, fixture.sessionID, controlTurnID); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnStatus(t, fixture.server, controlTurnID, "interrupted")
+	var requestedAt, settledAt any
+	if err := fixture.auth.db.QueryRow(`SELECT host_cancel_requested_at,host_cancel_settled_at FROM agent_turns WHERE id=?`, controlTurnID).Scan(&requestedAt, &settledAt); err != nil {
+		t.Fatal(err)
+	}
+	if requestedAt == nil || settledAt != nil {
+		t.Fatalf("cancel intent requested=%v settled=%v", requestedAt, settledAt)
+	}
+	_, _, _, cancelsBefore, _ := fixture.fake.counts()
+	if cancelsBefore != 10 {
+		t.Fatalf("injected cancellation failures consumed %d cancel attempts, want 10", cancelsBefore)
+	}
+
+	fixture.server.sweepHostWorkspaceCancelRequests(context.Background())
+	_, _, _, cancelsAfter, _ := fixture.fake.counts()
+	if cancelsAfter != cancelsBefore+1 {
+		t.Fatalf("sweep cancel attempts before=%d after=%d, want exactly one retry", cancelsBefore, cancelsAfter)
+	}
+	if err := fixture.auth.db.QueryRow(`SELECT host_cancel_settled_at FROM agent_turns WHERE id=?`, controlTurnID).Scan(&settledAt); err != nil {
+		t.Fatal(err)
+	}
+	if settledAt == nil {
+		t.Fatal("successful cancellation retry did not settle the durable cancel intent")
+	}
+	cancel := fixture.fake.cancelInput(cancelsAfter - 1)
+	if cancel["turnId"] != hostTurnID {
+		t.Fatalf("retry cancel input=%v want turn %q", cancel, hostTurnID)
+	}
+}
+
+func TestCancelRecoveredHostWorkspaceTurnSettlesBeforePromptStart(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	seedTurnID := promptHostWorkspaceTurn(t, fixture, "cancel-before-prompt-seed", "hello")
+	waitTurnStatus(t, fixture.server, seedTurnID, "completed")
+	_, _, _, _, _, _, seedMetadata := turnExecutionColumns(t, fixture.server, seedTurnID)
+	metadata, ok := decodeHostWorkspaceTurnMetadata(seedMetadata)
+	if !ok {
+		t.Fatalf("seed metadata=%q", seedMetadata)
+	}
+	metadata.HostPromptStarted = false
+	metadata.HostPromptItemID = ""
+	metadata.HostTurnID = ""
+
+	controlTurnID := "cancel-before-prompt-turn"
+	now := time.Now().UnixMilli()
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata,host_cancel_requested_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		controlTurnID, fixture.orgID, fixture.agentID, fixture.sessionID, "cancel-before-prompt", fixture.userID, "interrupted", "cancel before prompt", now, now,
+		"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1", encodeHostWorkspaceTurnMetadata(metadata), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, cancelsBefore, _ := fixture.fake.counts()
+	if err := fixture.server.cancelRecoveredHostWorkspaceTurn(context.Background(), controlTurnID, fixture.orgID, fixture.userID, fixture.machineID, encodeHostWorkspaceTurnMetadata(metadata)); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, cancelsAfter, _ := fixture.fake.counts()
+	if cancelsAfter != cancelsBefore {
+		t.Fatalf("pre-prompt cancellation reached the host: before=%d after=%d", cancelsBefore, cancelsAfter)
+	}
+	var settledAt any
+	if err := fixture.auth.db.QueryRow(`SELECT host_cancel_settled_at FROM agent_turns WHERE id=?`, controlTurnID).Scan(&settledAt); err != nil {
+		t.Fatal(err)
+	}
+	if settledAt == nil {
+		t.Fatal("pre-prompt cancellation intent did not settle")
+	}
+}
+
+func TestInterruptHostWorkspaceTurnRetriesFailedCancel(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	turnID := promptHostWorkspaceTurn(t, fixture, "interrupt-cancel-retry", "wait-for-completion cancel retry")
+	fixture.fake.waitFor(t, 2*time.Second, "host turn to start", func() bool {
+		for _, session := range fixture.fake.sessions {
+			if len(session.pendingTurns) > 0 {
+				return true
+			}
+		}
+		return false
+	})
+	fixture.fake.mu.Lock()
+	fixture.fake.failNextCancels = 1
+	fixture.fake.mu.Unlock()
+
+	if _, err := fixture.server.interruptAgentTurnAPI(context.Background(), fixture.userID, fixture.agentID, fixture.sessionID, turnID); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnStatus(t, fixture.server, turnID, "interrupted")
+	fixture.fake.waitFor(t, 2*time.Second, "cancel retry", func() bool {
+		return len(fixture.fake.cancelInputs) >= 2
+	})
+	first := fixture.fake.cancelInput(0)
+	second := fixture.fake.cancelInput(1)
+	if first["turnId"] == "" || first["turnId"] != second["turnId"] {
+		t.Fatalf("cancel retries targeted different turns: first=%v second=%v", first, second)
+	}
+	fixture.fake.waitFor(t, 2*time.Second, "host turn interruption", func() bool {
+		for _, session := range fixture.fake.sessions {
+			if len(session.pendingTurns) == 0 {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func TestRecoverBotTurnsRestoresPendingApproval(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	seedTurnID := promptHostWorkspaceTurn(t, fixture, "recover-approval-seed", "hello")
+	waitTurnStatus(t, fixture.server, seedTurnID, "completed")
+	_, _, _, _, _, _, seedMetadata := turnExecutionColumns(t, fixture.server, seedTurnID)
+	metadata, ok := decodeHostWorkspaceTurnMetadata(seedMetadata)
+	if !ok || metadata.ChatSessionID == "" {
+		t.Fatalf("seed metadata=%q", seedMetadata)
+	}
+
+	controlTurnID := "0c6b0f6d-1f46-4c94-9f79-b936bc733ca6"
+	clientID := "yanhuo-bot-" + controlTurnID
+	fixture.fake.mu.Lock()
+	promptResult := fixture.fake.handlePromptLocked(map[string]any{
+		"sessionId": metadata.ChatSessionID,
+		"clientId":  clientID,
+		"content": []any{map[string]any{
+			"type": "text",
+			"text": "approval-needed after restart",
+		}},
+	})
+	fixture.fake.mu.Unlock()
+	itemID, _ := promptResult["itemId"].(string)
+	if itemID == "" {
+		t.Fatalf("approval host prompt did not land: %v", promptResult)
+	}
+
+	approvalMetadata := *metadata
+	approvalMetadata.HostTurnID = ""
+	approvalMetadata.HostPromptItemID = itemID
+	approvalMetadata.HostPromptStarted = true
+	now := time.Now().UnixMilli()
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		controlTurnID, fixture.orgID, fixture.agentID, fixture.sessionID, "recover-approval-prompt", fixture.userID, "running", "approval-needed after restart", now, now,
+		"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1", encodeHostWorkspaceTurnMetadata(&approvalMetadata))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.server.RecoverBotTurns(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var approvalID string
+	fixture.fake.waitFor(t, 2*time.Second, "mirrored recovered approval", func() bool {
+		rows, err := fixture.auth.db.Query(`SELECT payload FROM agent_session_events WHERE session_id=? AND payload LIKE '%approval_request%' ORDER BY seq DESC`, fixture.sessionID)
+		if err != nil {
+			return false
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var payload string
+			if rows.Scan(&payload) != nil {
+				continue
+			}
+			var envelope struct {
+				TurnID string `json:"turnId"`
+				Item   struct {
+					ID     string `json:"id"`
+					Status string `json:"status"`
+				} `json:"item"`
+			}
+			if json.Unmarshal([]byte(payload), &envelope) == nil && envelope.TurnID == controlTurnID && envelope.Item.Status == "pending" {
+				approvalID = envelope.Item.ID
+				return true
+			}
+		}
+		return false
+	})
+	if approvalID == "" {
+		t.Fatal("no pending approval mirrored after recovery")
+	}
+	_, err = fixture.server.respondAgentSessionApproval(context.Background(), fixture.userID, fixture.sessionID, approvalID, map[string]any{"type": "accept"})
+	if err != nil {
+		t.Fatalf("respond recovered approval: %v", err)
+	}
+	waitTurnStatus(t, fixture.server, controlTurnID, "completed")
+	approval := fixture.fake.approvalInput(0)
+	decision, _ := approval["decision"].(map[string]any)
+	if approval["approvalId"] != approvalID || decision["type"] != "accept" {
+		t.Fatalf("approval input=%v want id %q accept", approval, approvalID)
+	}
+	_, _, _, cancels, _ := fixture.fake.counts()
+	if cancels != 0 {
+		t.Fatalf("approval turn was cancelled during recovery")
 	}
 }
 
@@ -2262,17 +3120,188 @@ func TestRecoverBotTurnsUsesRecordedHostTurnID(t *testing.T) {
 		return count
 	}
 	getItemsBefore := countGetItems()
+	_, promptsBefore, _, _, streamsBefore := fixture.fake.counts()
 	if err := fixture.server.RecoverBotTurns(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	waitTurnStatus(t, fixture.server, controlTurnID, "interrupted")
-	cancel := fixture.fake.cancelInput(0)
-	if cancel["turnId"] != hostTurnID {
-		t.Fatalf("cancel input=%v want turn %q", cancel, hostTurnID)
+	fixture.fake.waitFor(t, 2*time.Second, "recovered recorded host stream", func() bool {
+		return fixture.fake.streamAttempts > streamsBefore
+	})
+	fixture.fake.completePendingTurns("recorded host answer")
+	waitTurnStatus(t, fixture.server, controlTurnID, "completed")
+	_, promptsAfter, _, cancels, _ := fixture.fake.counts()
+	if promptsAfter != promptsBefore || cancels != 0 {
+		t.Fatalf("recorded host turn was duplicated or cancelled: prompts before=%d after=%d cancels=%d", promptsBefore, promptsAfter, cancels)
 	}
-	if countGetItems() != getItemsBefore {
-		t.Fatalf("recorded host turn recovery rediscovered the journal: before=%d after=%d", getItemsBefore, countGetItems())
+	if countGetItems() != getItemsBefore+2 {
+		t.Fatalf("recorded host turn recovery should inspect before reattaching: before=%d after=%d", getItemsBefore, countGetItems())
 	}
+	_, _, _, _, _, _, finalMetadataRaw := turnExecutionColumns(t, fixture.server, controlTurnID)
+	finalMetadata, ok := decodeHostWorkspaceTurnMetadata(finalMetadataRaw)
+	if !ok || finalMetadata.HostTurnID != hostTurnID {
+		t.Fatalf("final host turn metadata=%q want host turn %q", finalMetadataRaw, hostTurnID)
+	}
+}
+
+func TestRecoverBotTurnsAdoptsCompletedHostWorkspaceResult(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	firstTurnID := promptHostWorkspaceTurn(t, fixture, "recover-complete-seed", "hello")
+	waitTurnStatus(t, fixture.server, firstTurnID, "completed")
+	_, _, _, _, _, _, seedMetadata := turnExecutionColumns(t, fixture.server, firstTurnID)
+	metadata, ok := decodeHostWorkspaceTurnMetadata(seedMetadata)
+	if !ok || metadata.ChatSessionID == "" {
+		t.Fatalf("seed metadata=%q", seedMetadata)
+	}
+
+	controlTurnID := "recover-completed-turn"
+	clientID := "yanhuo-bot-" + controlTurnID
+	fixture.fake.mu.Lock()
+	promptResult := fixture.fake.handlePromptLocked(map[string]any{
+		"sessionId": metadata.ChatSessionID,
+		"clientId":  clientID,
+		"content": []any{map[string]any{
+			"type": "text",
+			"text": "finished during restart",
+		}},
+	})
+	fixture.fake.mu.Unlock()
+	itemID, _ := promptResult["itemId"].(string)
+	if itemID == "" {
+		t.Fatalf("completed prompt did not land on host: %v", promptResult)
+	}
+
+	completedMetadata := *metadata
+	completedMetadata.HostTurnID = ""
+	completedMetadata.HostPromptItemID = itemID
+	now := time.Now().UnixMilli()
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		controlTurnID, fixture.orgID, fixture.agentID, fixture.sessionID, "recover-completed-prompt", fixture.userID, "running", "finished during restart", now, now,
+		"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1", encodeHostWorkspaceTurnMetadata(&completedMetadata))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fixture.server.RecoverBotTurns(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnStatus(t, fixture.server, controlTurnID, "completed")
+	var response string
+	if err := fixture.auth.db.QueryRow(`SELECT COALESCE(response_text,'') FROM agent_turns WHERE id=?`, controlTurnID).Scan(&response); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(response, "host answer: finished during restart") {
+		t.Fatalf("response=%q", response)
+	}
+	_, _, _, cancels, _ := fixture.fake.counts()
+	if cancels != 0 {
+		t.Fatalf("completed host turn was cancelled during recovery: cancels=%d", cancels)
+	}
+}
+
+func TestQueuedBotTurnStartStateRequiresFIFOOrder(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	now := time.Now().UnixMilli()
+	insertQueued := func(id string, createdAt int64) {
+		t.Helper()
+		_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, fixture.orgID, fixture.agentID, fixture.sessionID, id+"-prompt", fixture.userID, "queued", "queued fifo", createdAt, createdAt,
+			"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	olderID := "22222222-2222-4222-8222-222222222222"
+	newerID := "11111111-1111-4111-8111-111111111111"
+	insertQueued(olderID, now)
+	insertQueued(newerID, now)
+
+	allowed, waiting := fixture.server.queuedBotTurnStartState(context.Background(), fixture.sessionID, olderID)
+	if !allowed || !waiting {
+		t.Fatalf("older state allowed=%v waiting=%v", allowed, waiting)
+	}
+	allowed, waiting = fixture.server.queuedBotTurnStartState(context.Background(), fixture.sessionID, newerID)
+	if allowed || !waiting {
+		t.Fatalf("newer state before older completion allowed=%v waiting=%v", allowed, waiting)
+	}
+	if _, err := fixture.auth.db.Exec(`UPDATE agent_turns SET status='completed',finished_at=?,updated_at=? WHERE id=?`, now+2, now+2, olderID); err != nil {
+		t.Fatal(err)
+	}
+	allowed, waiting = fixture.server.queuedBotTurnStartState(context.Background(), fixture.sessionID, newerID)
+	if !allowed || !waiting {
+		t.Fatalf("newer state after older completion allowed=%v waiting=%v", allowed, waiting)
+	}
+	if _, err := fixture.auth.db.Exec(`UPDATE agent_turns SET status='interrupted',finished_at=?,updated_at=? WHERE id=?`, now+3, now+3, newerID); err != nil {
+		t.Fatal(err)
+	}
+	allowed, waiting = fixture.server.queuedBotTurnStartState(context.Background(), fixture.sessionID, newerID)
+	if allowed || waiting {
+		t.Fatalf("interrupted state allowed=%v waiting=%v", allowed, waiting)
+	}
+}
+
+func TestConcurrentQueuedTurnsStartOneAtATimeInFIFOOrder(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	now := time.Now().UnixMilli()
+	insertQueued := func(id, input string, createdAt int64) {
+		t.Helper()
+		_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, fixture.orgID, fixture.agentID, fixture.sessionID, id+"-prompt", fixture.userID, "queued", input, createdAt, createdAt,
+			"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	olderID := "33333333-3333-4333-8333-333333333333"
+	newerID := "44444444-4444-4444-8444-444444444444"
+	insertQueued(olderID, "wait-for-completion older concurrent", now)
+	insertQueued(newerID, "wait-for-completion newer concurrent", now+1)
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		fixture.server.runBotTurn(newerID)
+	}()
+	go func() {
+		defer wg.Done()
+		fixture.server.runBotTurn(olderID)
+	}()
+	t.Cleanup(func() {
+		fixture.fake.completePendingTurns("cleanup concurrent answer")
+	})
+
+	fixture.fake.waitFor(t, 2*time.Second, "first concurrent host prompt", func() bool {
+		return len(fixture.fake.promptInputs) == 1
+	})
+	time.Sleep(150 * time.Millisecond)
+	_, prompts, _, _, _ := fixture.fake.counts()
+	if prompts != 1 {
+		t.Fatalf("concurrent queued turns reached the host together: prompts=%d", prompts)
+	}
+	firstPrompt := fixture.fake.promptInput(0)
+	if firstPrompt["clientId"] != "yanhuo-bot-"+olderID {
+		t.Fatalf("first prompt clientId=%v want older turn %q", firstPrompt["clientId"], olderID)
+	}
+	var newerStatus string
+	if err := fixture.auth.db.QueryRow(`SELECT status FROM agent_turns WHERE id=?`, newerID).Scan(&newerStatus); err != nil {
+		t.Fatal(err)
+	}
+	if newerStatus != "queued" {
+		t.Fatalf("newer turn status while older runs=%q", newerStatus)
+	}
+
+	fixture.fake.completePendingTurns("older concurrent answer")
+	waitTurnStatus(t, fixture.server, olderID, "completed")
+	fixture.fake.waitFor(t, 2*time.Second, "second concurrent host prompt", func() bool {
+		return len(fixture.fake.promptInputs) == 2
+	})
+	secondPrompt := fixture.fake.promptInput(1)
+	if secondPrompt["clientId"] != "yanhuo-bot-"+newerID {
+		t.Fatalf("second prompt clientId=%v want newer turn %q", secondPrompt["clientId"], newerID)
+	}
+	fixture.fake.completePendingTurns("newer concurrent answer")
+	waitTurnStatus(t, fixture.server, newerID, "completed")
+	wg.Wait()
 }
 
 func TestInterruptedQueuedTurnDoesNotResumeWhenRunnerStarts(t *testing.T) {
@@ -2289,5 +3318,127 @@ func TestInterruptedQueuedTurnDoesNotResumeWhenRunnerStarts(t *testing.T) {
 	_, prompts, _, _, _ := fixture.fake.counts()
 	if prompts != 0 {
 		t.Fatalf("cancelled queued turn reached the host: prompts=%d", prompts)
+	}
+}
+
+func TestInterruptAgentTurnAPIScopesToRequestedTurn(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	firstTurn := promptHostWorkspaceTurn(t, fixture, "interrupt-scope-first", "wait-for-completion first")
+	fixture.fake.waitFor(t, 2*time.Second, "first host prompt", func() bool {
+		return len(fixture.fake.promptInputs) == 1
+	})
+	secondTurn := promptHostWorkspaceTurn(t, fixture, "interrupt-scope-second", "queued second")
+	if _, err := fixture.server.interruptAgentTurnAPI(context.Background(), fixture.userID, fixture.agentID, fixture.sessionID, secondTurn); err != nil {
+		t.Fatal(err)
+	}
+	var firstStatus, secondStatus string
+	if err := fixture.auth.db.QueryRow(`SELECT status FROM agent_turns WHERE id=?`, firstTurn).Scan(&firstStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.auth.db.QueryRow(`SELECT status FROM agent_turns WHERE id=?`, secondTurn).Scan(&secondStatus); err != nil {
+		t.Fatal(err)
+	}
+	if secondStatus != "interrupted" {
+		t.Fatalf("second status=%q want interrupted", secondStatus)
+	}
+	var cancelRequested any
+	if err := fixture.auth.db.QueryRow(`SELECT host_cancel_requested_at FROM agent_turns WHERE id=?`, secondTurn).Scan(&cancelRequested); err != nil {
+		t.Fatal(err)
+	}
+	if cancelRequested != nil {
+		t.Fatalf("queued host turn gained a host cancel intent before any host work existed: %v", cancelRequested)
+	}
+	if firstStatus != "running" {
+		t.Fatalf("first status=%q want running; interrupt leaked across turns", firstStatus)
+	}
+	fixture.fake.completePendingTurns("first answer")
+	waitTurnStatus(t, fixture.server, firstTurn, "completed")
+}
+
+func TestRecoveredHostWorkspaceTurnTimesOutWhenHostStaysOffline(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	oldTimeout := recoveredHostWorkspaceOfflineTimeout
+	recoveredHostWorkspaceOfflineTimeout = 0
+	defer func() { recoveredHostWorkspaceOfflineTimeout = oldTimeout }()
+	turnID := "8f35e9d6-35a2-4eb6-9141-bdb912db5f6f"
+	now := time.Now().UnixMilli()
+	metadata := newHostWorkspaceTurnMetadata(botExecutionTarget{
+		Kind:        "host-workspace",
+		MachineID:   "offline-machine",
+		ProjectID:   "project-1",
+		WorkspaceID: "ws-1",
+		Harness:     "yanhuo-coder-acp",
+	})
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		turnID, fixture.orgID, fixture.agentID, fixture.sessionID, "offline-recovery-prompt", fixture.userID, "running", "offline work", now, now,
+		"host-workspace", "host-workspace", "offline-machine", "project-1", "ws-1", encodeHostWorkspaceTurnMetadata(metadata))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.server.waitForRecoveredHostWorkspaceTurn(context.Background(), recoveredBotTurn{
+		id:               turnID,
+		sessionID:        fixture.sessionID,
+		agentID:          fixture.agentID,
+		organizationID:   fixture.orgID,
+		actingUserID:     fixture.userID,
+		executionKind:    "host-workspace",
+		executionMachine: "offline-machine",
+		executorMetadata: encodeHostWorkspaceTurnMetadata(metadata),
+		startedAt:        now,
+	})
+	var status, turnError string
+	if err := fixture.auth.db.QueryRow(`SELECT status,COALESCE(error,'') FROM agent_turns WHERE id=?`, turnID).Scan(&status, &turnError); err != nil {
+		t.Fatal(err)
+	}
+	if status != "interrupted" || !strings.Contains(turnError, "timed out waiting for the host machine") {
+		t.Fatalf("status=%q error=%q", status, turnError)
+	}
+}
+
+func TestSweepHostWorkspaceCancelSettlesUnrecoverableMetadata(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	controlTurnID := "cancel-corrupt-metadata-turn"
+	now := time.Now().UnixMilli()
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_project_id,execution_workspace_id,executor_metadata,host_cancel_requested_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		controlTurnID, fixture.orgID, fixture.agentID, fixture.sessionID, "cancel-corrupt-metadata", fixture.userID, "interrupted", "cancel corrupt metadata", now, now,
+		"host-workspace", "host-workspace", fixture.machineID, "project-1", "ws-1", "not-json", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, cancelsBefore, _ := fixture.fake.counts()
+	fixture.server.sweepHostWorkspaceCancelRequests(context.Background())
+	_, _, _, cancelsAfter, _ := fixture.fake.counts()
+	if cancelsAfter != cancelsBefore {
+		t.Fatalf("corrupt metadata cancellation reached the host: before=%d after=%d", cancelsBefore, cancelsAfter)
+	}
+	var settledAt any
+	if err := fixture.auth.db.QueryRow(`SELECT host_cancel_settled_at FROM agent_turns WHERE id=?`, controlTurnID).Scan(&settledAt); err != nil {
+		t.Fatal(err)
+	}
+	if settledAt == nil {
+		t.Fatal("corrupt metadata cancellation intent did not settle")
+	}
+}
+
+func TestFindMirroredHostApprovalIsNotLimitedToRecentNoise(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	approvalID := "approval-beyond-noise"
+	turnID := "turn-beyond-noise"
+	approvalPayload := fmt.Sprintf(`{"type":"item","turnId":%q,"item":{"id":%q,"kind":"approval_request","status":"pending"}}`, turnID, approvalID)
+	if _, err := fixture.auth.db.Exec(`INSERT INTO agent_session_events(session_id,epoch,seq,ts,payload) VALUES(?,?,?,?,?)`, fixture.sessionID, agentSessionEpoch, 1, time.Now().UnixMilli(), approvalPayload); err != nil {
+		t.Fatal(err)
+	}
+	for seq := 2; seq <= 1101; seq++ {
+		payload := fmt.Sprintf(`{"type":"item","turnId":"noise","item":{"id":"noise-%d","kind":"text","status":"completed"}}`, seq)
+		if _, err := fixture.auth.db.Exec(`INSERT INTO agent_session_events(session_id,epoch,seq,ts,payload) VALUES(?,?,?,?,?)`, fixture.sessionID, agentSessionEpoch, seq, time.Now().UnixMilli(), payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	foundTurnID, status, err := fixture.server.findMirroredHostApproval(context.Background(), fixture.sessionID, approvalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if foundTurnID != turnID || status != "pending" {
+		t.Fatalf("approval lookup turn=%q status=%q, want %q pending", foundTurnID, status, turnID)
 	}
 }

@@ -452,14 +452,19 @@ func throttleBotProgress(progress func(string, string), interval time.Duration) 
 	}
 }
 
+type botTurnCancel struct {
+	turnID string
+	cancel context.CancelFunc
+}
+
 type botTurnRunner struct {
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
-	cancels map[string]context.CancelFunc
+	cancels map[string]botTurnCancel
 }
 
 func newBotTurnRunner() *botTurnRunner {
-	return &botTurnRunner{locks: map[string]*sync.Mutex{}, cancels: map[string]context.CancelFunc{}}
+	return &botTurnRunner{locks: map[string]*sync.Mutex{}, cancels: map[string]botTurnCancel{}}
 }
 func (r *botTurnRunner) lock(sessionID string) func() {
 	r.mu.Lock()
@@ -472,9 +477,9 @@ func (r *botTurnRunner) lock(sessionID string) func() {
 	lock.Lock()
 	return lock.Unlock
 }
-func (r *botTurnRunner) register(sessionID string, cancel context.CancelFunc) {
+func (r *botTurnRunner) register(sessionID, turnID string, cancel context.CancelFunc) {
 	r.mu.Lock()
-	r.cancels[sessionID] = cancel
+	r.cancels[sessionID] = botTurnCancel{turnID: turnID, cancel: cancel}
 	r.mu.Unlock()
 }
 func (r *botTurnRunner) unregister(sessionID string) {
@@ -484,10 +489,20 @@ func (r *botTurnRunner) unregister(sessionID string) {
 }
 func (r *botTurnRunner) interrupt(sessionID string) bool {
 	r.mu.Lock()
-	cancel := r.cancels[sessionID]
+	entry := r.cancels[sessionID]
 	r.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if entry.cancel != nil {
+		entry.cancel()
+		return true
+	}
+	return false
+}
+func (r *botTurnRunner) interruptTurn(sessionID, turnID string) bool {
+	r.mu.Lock()
+	entry := r.cancels[sessionID]
+	r.mu.Unlock()
+	if entry.cancel != nil && entry.turnID == turnID {
+		entry.cancel()
 		return true
 	}
 	return false
@@ -524,10 +539,18 @@ func (s *Server) promptAgentSession(ctx context.Context, userID, sessionID, prom
 }
 
 func (s *Server) promptAgentSessionWithTarget(ctx context.Context, userID, sessionID, promptID, text string, workspaceTarget *botExecutionTarget) (map[string]any, error) {
-	return s.promptAgentSessionInThread(ctx, userID, sessionID, promptID, text, workspaceTarget, nil)
+	return s.promptAgentSessionInThread(ctx, userID, sessionID, promptID, text, workspaceTarget, "", nil)
 }
 
-func (s *Server) promptAgentSessionInThread(ctx context.Context, userID, sessionID, promptID, text string, workspaceTarget *botExecutionTarget, threadRootID *string, triggerMessageIDs ...string) (map[string]any, error) {
+// promptAgentSessionOnHostSession sends a prompt that must continue the named
+// host chat-v3 session (the one the desktop or an earlier bot turn created).
+// The named session is never replaced by a freshly created unrelated one.
+func (s *Server) promptAgentSessionOnHostSession(ctx context.Context, userID, sessionID, promptID, text, hostChatSessionID string, workspaceTarget *botExecutionTarget) (map[string]any, error) {
+	return s.promptAgentSessionInThread(ctx, userID, sessionID, promptID, text, workspaceTarget, strings.TrimSpace(hostChatSessionID), nil)
+}
+
+func (s *Server) promptAgentSessionInThread(ctx context.Context, userID, sessionID, promptID, text string, workspaceTarget *botExecutionTarget, hostChatSessionID string, threadRootID *string, triggerMessageIDs ...string) (map[string]any, error) {
+	hostChatSessionID = strings.TrimSpace(hostChatSessionID)
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, newTRPCError("BAD_REQUEST", "text is required", 400)
@@ -547,6 +570,31 @@ func (s *Server) promptAgentSessionInThread(ctx context.Context, userID, session
 	}
 	turnID := uuid.NewString()
 	now := nowMillis()
+	triggerMessageID := ""
+	if len(triggerMessageIDs) > 0 {
+		triggerMessageID = triggerMessageIDs[0]
+	}
+	effectiveTarget := workspaceTarget
+	effectiveChatSessionID := hostChatSessionID
+	if binding, ok := s.loadBotSessionHostBinding(ctx, sessionID); ok {
+		if effectiveTarget == nil && binding.MachineID != "" && binding.WorkspaceID != "" {
+			boundTarget := binding.executionTarget()
+			effectiveTarget = &boundTarget
+		}
+		if effectiveChatSessionID == "" && binding.ExplicitSession && binding.ChatSessionID != "" {
+			effectiveChatSessionID = binding.ChatSessionID
+		}
+	}
+	executionSeed := s.seedBotTurnExecution(ctx, session.AgentID, sessionID, effectiveTarget, effectiveChatSessionID)
+	_, err = s.auth.db.ExecContext(ctx, `INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,channel_id,message_id,trigger_message_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_ssh_host_id,execution_project_id,execution_workspace_id,execution_workdir,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, turnID, session.OrganizationID, session.AgentID, sessionID, promptID, userID, session.ChannelID, nil, nullableStringValue(triggerMessageID), "queued", text, now, now,
+		nullableStringValue(executionSeed.Kind), nullableStringValue(executionSeed.Mode), nullableStringValue(executionSeed.MachineID), nullableStringValue(executionSeed.SSHHostID), nullableStringValue(executionSeed.ProjectID), nullableStringValue(executionSeed.WorkspaceID), nullableStringValue(executionSeed.Workdir), nullableStringValue(executionSeed.ExecutorMetadata))
+	if err != nil {
+		var existing string
+		if promptID != "" && s.auth.db.QueryRowContext(ctx, `SELECT id FROM agent_turns WHERE session_id=? AND prompt_id=?`, sessionID, promptID).Scan(&existing) == nil {
+			return map[string]any{"turnId": existing, "sessionId": sessionID, "deduplicated": true}, nil
+		}
+		return nil, err
+	}
 	var messageID string
 	var msg map[string]any
 	if session.ChannelID != nil {
@@ -554,17 +602,10 @@ func (s *Server) promptAgentSessionInThread(ctx context.Context, userID, session
 		msg, msgErr = s.auth.SendChannelMessage(ctx, session.AgentID, *session.ChannelID, "_Thinking…_", threadRootID, "", nil, nil)
 		if msgErr == nil {
 			messageID, _ = msg["id"].(string)
+			if messageID != "" {
+				_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET message_id=? WHERE id=?`, messageID, turnID)
+			}
 		}
-	}
-	triggerMessageID := ""
-	if len(triggerMessageIDs) > 0 {
-		triggerMessageID = triggerMessageIDs[0]
-	}
-	executionSeed := s.seedBotTurnExecution(ctx, session.AgentID, sessionID, workspaceTarget)
-	_, err = s.auth.db.ExecContext(ctx, `INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,channel_id,message_id,trigger_message_id,status,input_text,created_at,updated_at,execution_kind,execution_mode,execution_machine_id,execution_ssh_host_id,execution_project_id,execution_workspace_id,execution_workdir,executor_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, turnID, session.OrganizationID, session.AgentID, sessionID, promptID, userID, session.ChannelID, nullableStringValue(messageID), nullableStringValue(triggerMessageID), "queued", text, now, now,
-		nullableStringValue(executionSeed.Kind), nullableStringValue(executionSeed.Mode), nullableStringValue(executionSeed.MachineID), nullableStringValue(executionSeed.SSHHostID), nullableStringValue(executionSeed.ProjectID), nullableStringValue(executionSeed.WorkspaceID), nullableStringValue(executionSeed.Workdir), nullableStringValue(executionSeed.ExecutorMetadata))
-	if err != nil {
-		return nil, err
 	}
 	_ = s.ensureAgentSessionJournal(ctx, sessionID)
 	s.recordBotPromptEvent(ctx, sessionID, turnID, promptID, text, now)
@@ -616,14 +657,28 @@ type botTurnRuntimeSnapshot struct {
 	AllowUnsafeExec bool   `json:"allowUnsafeExec"`
 }
 
+// hostWorkspaceTurnMetadata is the frozen link between one bot turn and the
+// host chat-v3 session it ran in. machineId + workspaceId + chatSessionId +
+// harnessSessionId + harness(engine) + epoch travel together so no later
+// operation (approval, cancel, resume, takeover) can be routed to another
+// machine, workspace or CLI session.
 type hostWorkspaceTurnMetadata struct {
-	Type             string                  `json:"type"`
-	Target           botExecutionTarget      `json:"target"`
-	Runtime          *botTurnRuntimeSnapshot `json:"runtime,omitempty"`
-	ChatSessionID    string                  `json:"chatSessionId,omitempty"`
-	HarnessSessionID string                  `json:"harnessSessionId,omitempty"`
-	HostTurnID       string                  `json:"hostTurnId,omitempty"`
-	HostPromptItemID string                  `json:"hostPromptItemId,omitempty"`
+	Type              string                  `json:"type"`
+	Target            botExecutionTarget      `json:"target"`
+	Runtime           *botTurnRuntimeSnapshot `json:"runtime,omitempty"`
+	ChatSessionID     string                  `json:"chatSessionId,omitempty"`
+	HarnessSessionID  string                  `json:"harnessSessionId,omitempty"`
+	Epoch             string                  `json:"epoch,omitempty"`
+	HostTurnID        string                  `json:"hostTurnId,omitempty"`
+	HostPromptItemID  string                  `json:"hostPromptItemId,omitempty"`
+	HostPromptStarted bool                    `json:"hostPromptStarted,omitempty"`
+	// Operation is "prompt" (default) or "attach". Attach turns take over an
+	// existing host session instead of prompting one.
+	Operation string `json:"operation,omitempty"`
+	// ExplicitChatSessionID marks a chatSessionId the caller named; it must
+	// never be silently replaced by a freshly created session.
+	ExplicitChatSessionID bool  `json:"explicitChatSessionId,omitempty"`
+	AttachedAtMs          int64 `json:"attachedAtMs,omitempty"`
 }
 
 func newHostWorkspaceTurnMetadata(target botExecutionTarget) *hostWorkspaceTurnMetadata {
@@ -713,23 +768,38 @@ func botRuntimeConfigForTurnExecution(agentID string, execution botTurnExecution
 	return cfg
 }
 
-func (s *Server) seedBotTurnExecution(ctx context.Context, agentID, sessionID string, workspaceTarget *botExecutionTarget) botTurnExecutionSeed {
+func (s *Server) seedBotTurnExecution(ctx context.Context, agentID, sessionID string, workspaceTarget *botExecutionTarget, hostChatSessionID string) botTurnExecutionSeed {
 	cfg := loadBotRuntimeConfig(agentID)
-	if strings.TrimSpace(cfg.RuntimeMode) == botExecutionModeFollowWorkspace {
-		if workspaceTarget == nil {
-			cfg.Target = &botExecutionTarget{Kind: botExecutionModeFollowWorkspace}
-		} else {
+	if workspaceTarget != nil && strings.TrimSpace(workspaceTarget.MachineID) != "" && strings.TrimSpace(workspaceTarget.WorkspaceID) != "" {
+		if strings.TrimSpace(cfg.RuntimeMode) == botExecutionModeFollowWorkspace || workspaceTarget.Kind == botExecutionTargetHostWorkspace {
 			target := normalizedBotExecutionTarget(cfg)
 			target.Kind = botExecutionTargetHostWorkspace
 			target.MachineID = strings.TrimSpace(workspaceTarget.MachineID)
 			target.SSHHostID = strings.TrimSpace(workspaceTarget.SSHHostID)
 			target.ProjectID = strings.TrimSpace(workspaceTarget.ProjectID)
 			target.WorkspaceID = strings.TrimSpace(workspaceTarget.WorkspaceID)
-			if target.Harness == "" {
+			if strings.TrimSpace(workspaceTarget.Harness) != "" {
+				target.Harness = strings.TrimSpace(workspaceTarget.Harness)
+			} else if target.Harness == "" {
 				target.Harness = defaultHostWorkspaceHarness
 			}
+			if strings.TrimSpace(workspaceTarget.AgentConfigID) != "" {
+				target.AgentConfigID = strings.TrimSpace(workspaceTarget.AgentConfigID)
+			}
+			if strings.TrimSpace(workspaceTarget.ModeID) != "" {
+				target.ModeID = strings.TrimSpace(workspaceTarget.ModeID)
+			}
+			if strings.TrimSpace(workspaceTarget.ModelID) != "" {
+				target.ModelID = strings.TrimSpace(workspaceTarget.ModelID)
+			}
+			if strings.TrimSpace(workspaceTarget.EffortID) != "" {
+				target.EffortID = strings.TrimSpace(workspaceTarget.EffortID)
+			}
+			cfg.RuntimeMode = botExecutionModeHost
 			cfg.Target = &target
 		}
+	} else if strings.TrimSpace(cfg.RuntimeMode) == botExecutionModeFollowWorkspace {
+		cfg.Target = &botExecutionTarget{Kind: botExecutionModeFollowWorkspace}
 	}
 	target := normalizedBotExecutionTarget(cfg)
 	mode := strings.TrimSpace(cfg.RuntimeMode)
@@ -772,14 +842,65 @@ func (s *Server) seedBotTurnExecution(ctx context.Context, agentID, sessionID st
 		AllowUnsafeExec: cfg.AllowUnsafeExec,
 	}
 	if target.Kind == botExecutionTargetHostWorkspace {
-		var previousRaw string
-		if err := s.auth.db.QueryRowContext(ctx, `SELECT COALESCE(executor_metadata,'') FROM agent_turns WHERE session_id=? AND execution_kind=? AND COALESCE(executor_metadata,'')<>'' ORDER BY created_at DESC,id DESC LIMIT 1`, sessionID, botExecutionTargetHostWorkspace).Scan(&previousRaw); err == nil {
-			if previous, ok := decodeHostWorkspaceTurnMetadata(previousRaw); ok && hostMetadataMatchesTarget(previous, target) {
-				metadata.ChatSessionID = previous.ChatSessionID
-				metadata.HarnessSessionID = previous.HarnessSessionID
+		if hostChatSessionID != "" {
+			// The caller named the host session to continue. It is validated
+			// against the frozen target when the turn executes and is never
+			// swapped for an unrelated new session.
+			metadata.ChatSessionID = hostChatSessionID
+			metadata.ExplicitChatSessionID = true
+			if binding, ok := s.loadBotSessionHostBinding(ctx, sessionID); ok && binding.ChatSessionID == hostChatSessionID && binding.MachineID == target.MachineID && binding.WorkspaceID == target.WorkspaceID && binding.HarnessSessionID != "" {
+				metadata.HarnessSessionID = binding.HarnessSessionID
+			}
+			if metadata.HarnessSessionID == "" {
+				var previousRaw string
+				if err := s.auth.db.QueryRowContext(ctx, `SELECT COALESCE(executor_metadata,'') FROM agent_turns WHERE session_id=? AND execution_kind=? AND COALESCE(executor_metadata,'')<>'' ORDER BY created_at DESC,id DESC LIMIT 1`, sessionID, botExecutionTargetHostWorkspace).Scan(&previousRaw); err == nil {
+					if previous, ok := decodeHostWorkspaceTurnMetadata(previousRaw); ok && previous.ChatSessionID == hostChatSessionID && previous.Target.MachineID == target.MachineID && previous.Target.WorkspaceID == target.WorkspaceID && previous.HarnessSessionID != "" {
+						metadata.HarnessSessionID = previous.HarnessSessionID
+					}
+				}
+			}
+		} else {
+			var previousRaw string
+			if err := s.auth.db.QueryRowContext(ctx, `SELECT COALESCE(executor_metadata,'') FROM agent_turns WHERE session_id=? AND execution_kind=? AND COALESCE(executor_metadata,'')<>'' ORDER BY created_at DESC,id DESC LIMIT 1`, sessionID, botExecutionTargetHostWorkspace).Scan(&previousRaw); err == nil {
+				if previous, ok := decodeHostWorkspaceTurnMetadata(previousRaw); ok && hostMetadataMatchesTarget(previous, target) {
+					metadata.ChatSessionID = previous.ChatSessionID
+					metadata.HarnessSessionID = previous.HarnessSessionID
+					metadata.Epoch = previous.Epoch
+				}
 			}
 		}
 	}
+	seed.ExecutorMetadata = encodeHostWorkspaceTurnMetadata(metadata)
+	return seed
+}
+
+// seedHostAttachExecution freezes a takeover turn: the host-workspace target
+// plus the exact chatSessionId being taken over. The turn never prompts, so
+// no runtime/model snapshot is needed; the session's own engine wins.
+func (s *Server) seedHostAttachExecution(ctx context.Context, agentID, sessionID string, target botExecutionTarget, chatSessionID, harnessSessionID, epoch string) botTurnExecutionSeed {
+	cfg := loadBotRuntimeConfig(agentID)
+	cfg.RuntimeMode = botExecutionModeHost
+	cfg.Target = &target
+	env, err := resolveBotEnvironment(cfg)
+	if err != nil {
+		env = botEnvironment{Mode: botExecutionModeHost, Target: target}
+	}
+	frozen := env.Target
+	seed := botTurnExecutionSeed{
+		Kind:        botExecutionTargetHostWorkspace,
+		Mode:        botExecutionModeHost,
+		SSHHostID:   frozen.SSHHostID,
+		ProjectID:   frozen.ProjectID,
+		WorkspaceID: frozen.WorkspaceID,
+		Workdir:     env.Workdir,
+		MachineID:   frozen.MachineID,
+	}
+	metadata := newHostWorkspaceTurnMetadata(frozen)
+	metadata.Operation = hostTurnOperationAttach
+	metadata.ChatSessionID = strings.TrimSpace(chatSessionID)
+	metadata.HarnessSessionID = strings.TrimSpace(harnessSessionID)
+	metadata.Epoch = strings.TrimSpace(epoch)
+	metadata.ExplicitChatSessionID = true
 	seed.ExecutorMetadata = encodeHostWorkspaceTurnMetadata(metadata)
 	return seed
 }
@@ -808,6 +929,67 @@ func (s *Server) recordBotTurnExecution(ctx context.Context, turnID string, gene
 }
 
 func (s *Server) runBotTurn(turnID string) {
+	s.runBotTurnWithResume(turnID, false)
+}
+
+func (s *Server) resumeBotTurn(turnID string) {
+	s.runBotTurnWithResume(turnID, true)
+}
+
+func (s *Server) queuedBotTurnStartState(ctx context.Context, sessionID, turnID string) (allowed, stillQueued bool) {
+	var ownStatus string
+	var ownCreatedAt int64
+	var ownRowID int64
+	if err := s.auth.db.QueryRowContext(ctx, `SELECT status,created_at,rowid FROM agent_turns WHERE id=?`, turnID).Scan(&ownStatus, &ownCreatedAt, &ownRowID); err != nil || ownStatus != "queued" {
+		return false, false
+	}
+	var runningCount int
+	if err := s.auth.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent_turns WHERE session_id=? AND status='running' AND id<>?`, sessionID, turnID).Scan(&runningCount); err != nil || runningCount != 0 {
+		return false, true
+	}
+	var olderQueuedCount int
+	if err := s.auth.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent_turns WHERE session_id=? AND status='queued' AND id<>? AND (created_at<? OR (created_at=? AND rowid<?))`, sessionID, turnID, ownCreatedAt, ownCreatedAt, ownRowID).Scan(&olderQueuedCount); err != nil {
+		return false, true
+	}
+	return olderQueuedCount == 0, true
+}
+
+func (s *Server) acquireQueuedBotTurn(ctx context.Context, sessionID, turnID string) (func(), int64, bool) {
+	for {
+		allowed, stillQueued := s.queuedBotTurnStartState(ctx, sessionID, turnID)
+		if !stillQueued {
+			return nil, 0, false
+		}
+		if allowed {
+			unlock := s.botTurns.lock(sessionID)
+			allowed, stillQueued = s.queuedBotTurnStartState(ctx, sessionID, turnID)
+			if allowed {
+				now := nowMillis()
+				startedResult, err := s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status='running',updated_at=? WHERE id=? AND status='queued'`, now, turnID)
+				if err == nil {
+					if started, rowsErr := startedResult.RowsAffected(); rowsErr == nil && started == 1 {
+						return unlock, now, true
+					}
+				} else {
+					logRequest("queued bot turn %s start update failed: %v", turnID, err)
+				}
+			}
+			unlock()
+			if !stillQueued {
+				return nil, 0, false
+			}
+		}
+		timer := time.NewTimer(100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, 0, false
+		case <-timer.C:
+		}
+	}
+}
+
+func (s *Server) runBotTurnWithResume(turnID string, resume bool) {
 	ctx := context.Background()
 	var sessionID, agentID, orgID, input, messageID, channelID, actingUserID string
 	var execution botTurnExecutionRow
@@ -815,25 +997,34 @@ func (s *Server) runBotTurn(turnID string) {
 	if err != nil {
 		return
 	}
-	unlock := s.botTurns.lock(sessionID)
-	defer unlock()
+	var unlock func()
 	now := nowMillis()
-	startedResult, err := s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status='running',updated_at=? WHERE id=? AND status='queued'`, now, turnID)
-	if err != nil {
-		return
+	if resume {
+		unlock = s.botTurns.lock(sessionID)
+		var currentStatus string
+		if statusErr := s.auth.db.QueryRowContext(ctx, `SELECT status FROM agent_turns WHERE id=?`, turnID).Scan(&currentStatus); statusErr != nil || currentStatus != "running" {
+			unlock()
+			return
+		}
+	} else {
+		var acquired bool
+		unlock, now, acquired = s.acquireQueuedBotTurn(ctx, sessionID, turnID)
+		if !acquired {
+			return
+		}
 	}
-	if started, rowsErr := startedResult.RowsAffected(); rowsErr != nil || started == 0 {
-		return
-	}
+	defer unlock()
 	promptID := turnID
 	_ = s.auth.db.QueryRowContext(ctx, `SELECT COALESCE(prompt_id,'') FROM agent_turns WHERE id=?`, turnID).Scan(&promptID)
 	if promptID == "" {
 		promptID = turnID
 	}
-	s.recordBotTurnStarted(ctx, sessionID, turnID, promptID, input, now)
+	if !resume {
+		s.recordBotTurnStarted(ctx, sessionID, turnID, promptID, input, now)
+	}
 	s.publishAgentsChanged(ctx, orgID, agentID)
 	runCtx, cancel := context.WithCancel(ctx)
-	s.botTurns.register(sessionID, cancel)
+	s.botTurns.register(sessionID, turnID, cancel)
 	defer s.botTurns.unregister(sessionID)
 	var currentStatus string
 	if statusErr := s.auth.db.QueryRowContext(ctx, `SELECT status FROM agent_turns WHERE id=?`, turnID).Scan(&currentStatus); statusErr == nil && currentStatus == "interrupted" {
@@ -881,7 +1072,7 @@ func (s *Server) runBotTurn(turnID string) {
 		if envErr != nil {
 			runErr = envErr
 		} else {
-			generation, runErr = s.executeHostWorkspaceTurn(runCtx, hostWorkspaceTurnRequest{
+			turnRequest := hostWorkspaceTurnRequest{
 				OrganizationID:      orgID,
 				ActingUserID:        actingUserID,
 				SessionID:           sessionID,
@@ -891,7 +1082,11 @@ func (s *Server) runBotTurn(turnID string) {
 				ExecutorMetadata:    execution.ExecutorMetadata,
 				Progress:            progress,
 				InteractiveApproval: sessionKind == "dm",
-			})
+			}
+			if metadata, ok := decodeHostWorkspaceTurnMetadata(execution.ExecutorMetadata); ok && metadata.Operation == hostTurnOperationAttach {
+				turnRequest.Attach = &hostSessionAttachRequest{ChatSessionID: metadata.ChatSessionID, Harness: ""}
+			}
+			generation, runErr = s.executeHostWorkspaceTurn(runCtx, turnRequest)
 		}
 	} else {
 		runtimeConfig := botRuntimeConfigForTurnExecution(agentID, execution)
@@ -906,6 +1101,10 @@ func (s *Server) runBotTurn(turnID string) {
 	}
 	status := "completed"
 	if runErr != nil {
+		var recoveryErr *hostPromptRecoveryError
+		if errors.As(runErr, &recoveryErr) && answer == "" {
+			answer = "⚠️ " + recoveryErr.Error()
+		}
 		if errors.Is(runErr, context.Canceled) {
 			status = "interrupted"
 		} else {
@@ -919,8 +1118,16 @@ func (s *Server) runBotTurn(turnID string) {
 		body = formatBotThinking(effort, thinking, status == "running", seconds) + "\n" + answer
 	}
 	finished := nowMillis()
+	terminalResult, terminalErr := s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status=?,response_text=?,error=?,updated_at=?,finished_at=? WHERE id=? AND (status='running' OR (status='interrupted' AND ?='interrupted'))`, status, answer, errorString(runErr), finished, finished, turnID, status)
+	if terminalErr != nil {
+		logRequest("bot turn %s terminal update failed: %v", turnID, terminalErr)
+		return
+	}
+	terminalRows, terminalRowsErr := terminalResult.RowsAffected()
+	if terminalRowsErr != nil || terminalRows == 0 {
+		return
+	}
 	s.recordBotTurnFinished(ctx, sessionID, turnID, status, answer, thinking, now, finished, runErr)
-	_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status=?,response_text=?,error=?,updated_at=?,finished_at=? WHERE id=? AND (status='running' OR ?='interrupted')`, status, answer, errorString(runErr), finished, finished, turnID, status)
 	_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_sessions SET last_activity_at=? WHERE id=?`, finished, sessionID)
 	if messageID != "" {
 		_, _ = s.auth.db.ExecContext(ctx, `UPDATE channel_messages SET body=? WHERE id=?`, body, messageID)
@@ -934,7 +1141,14 @@ func (s *Server) runBotTurn(turnID string) {
 }
 
 func errorString(err error) any {
-	if err == nil || errors.Is(err, context.Canceled) {
+	if err == nil {
+		return nil
+	}
+	var recoveryErr *hostPromptRecoveryError
+	if errors.As(err, &recoveryErr) {
+		return err.Error()
+	}
+	if errors.Is(err, context.Canceled) {
 		return nil
 	}
 	return err.Error()
@@ -1174,7 +1388,18 @@ func (s *Server) triggerBotsForChannelMessage(userID, channelID string, mentione
 			continue
 		}
 		triggerMessageID, _ := message["id"].(string)
-		_, _ = s.promptAgentSessionInThread(ctx, userID, sessionID, uuid.NewString(), body, nil, threadRootID, triggerMessageID)
+		promptID := uuid.NewString()
+		if triggerMessageID != "" {
+			promptID = "msg-" + triggerMessageID
+		}
+		_, _ = s.handleBotInboundMessage(ctx, userID, botInboundRequest{
+			SessionID:        sessionID,
+			PromptID:         promptID,
+			Text:             body,
+			ThreadRootID:     threadRootID,
+			TriggerMessageID: triggerMessageID,
+			FromChannel:      true,
+		})
 	}
 }
 
@@ -1286,51 +1511,340 @@ func runSupervisedShellCommand(ctx context.Context, command, dir string) (string
 	return output, nil
 }
 
-func (s *Server) cancelRecoveredHostWorkspaceTurn(ctx context.Context, turnID, organizationID, actingUserID, machineID, executorMetadata string) {
+func (s *Server) inspectRecoveredHostWorkspaceTurn(ctx context.Context, turnID, organizationID, actingUserID, machineID, executorMetadata string) (*hostPromptInspection, error) {
 	if organizationID == "" || actingUserID == "" {
-		return
+		return nil, errors.New("host workspace turn is missing its organization or acting user")
 	}
 	metadata, ok := decodeHostWorkspaceTurnMetadata(executorMetadata)
 	if !ok || metadata.ChatSessionID == "" {
-		return
+		return nil, errors.New("host workspace turn metadata does not name a chat session")
 	}
 	if machineID == "" {
 		machineID = metadata.Target.MachineID
 	}
 	if machineID == "" {
-		return
+		return nil, errors.New("host workspace turn metadata does not name a machine")
 	}
 	client := s.newHostAgentClient(organizationID, machineID, actingUserID)
-	if metadata.HostTurnID != "" {
-		cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		_ = client.cancelTurn(cancelCtx, metadata.ChatSessionID, metadata.HostTurnID)
+	inspectCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	return inspectHostPrompt(inspectCtx, client, metadata.ChatSessionID, metadata.HostPromptItemID, "yanhuo-bot-"+turnID)
+}
+
+func (s *Server) requestHostWorkspaceCancel(ctx context.Context, turnID string) {
+	now := nowMillis()
+	_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET host_cancel_requested_at=COALESCE(host_cancel_requested_at,?),host_cancel_settled_at=NULL WHERE id=? AND execution_kind=?`, now, turnID, botExecutionTargetHostWorkspace)
+}
+
+func (s *Server) settleHostWorkspaceCancel(ctx context.Context, turnID string) {
+	_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET host_cancel_settled_at=? WHERE id=? AND host_cancel_requested_at IS NOT NULL`, nowMillis(), turnID)
+}
+
+func (s *Server) cancelRecoveredHostWorkspaceTurn(ctx context.Context, turnID, organizationID, actingUserID, machineID, executorMetadata string) error {
+	settleUnrecoverable := func() {
+		s.settleHostWorkspaceCancel(context.WithoutCancel(ctx), turnID)
+	}
+	if organizationID == "" || actingUserID == "" {
+		settleUnrecoverable()
+		return errors.New("host workspace cancellation is missing its organization or acting user")
+	}
+	metadata, ok := decodeHostWorkspaceTurnMetadata(executorMetadata)
+	if ok && metadata.Operation != hostTurnOperationAttach && !metadata.HostPromptStarted {
+		s.settleHostWorkspaceCancel(context.WithoutCancel(ctx), turnID)
+		return nil
+	}
+	if !ok || metadata.ChatSessionID == "" {
+		settleUnrecoverable()
+		return errors.New("host workspace cancellation metadata does not name a chat session")
+	}
+	if metadata.Operation == hostTurnOperationAttach && metadata.HostTurnID == "" {
+		s.settleHostWorkspaceCancel(context.WithoutCancel(ctx), turnID)
+		return nil
+	}
+	if machineID == "" {
+		machineID = metadata.Target.MachineID
+	}
+	if machineID == "" {
+		settleUnrecoverable()
+		return errors.New("host workspace cancellation metadata does not name a machine")
+	}
+	client := s.newHostAgentClient(organizationID, machineID, actingUserID)
+	collection := newHostTurnCollection(metadata.HostPromptItemID)
+	collection.promptTurnID = metadata.HostTurnID
+	clientID := "yanhuo-bot-" + turnID
+	promptItemID := metadata.HostPromptItemID
+	if metadata.Operation == hostTurnOperationAttach {
+		clientID = ""
+		promptItemID = ""
+	}
+	if err := cancelHostTurnAfterContext(ctx, client, metadata.ChatSessionID, promptItemID, clientID, false, collection); err != nil {
+		return err
+	}
+	s.settleHostWorkspaceCancel(context.WithoutCancel(ctx), turnID)
+	return nil
+}
+
+var hostWorkspaceCancelSweepInterval = 2 * time.Second
+
+func (s *Server) sweepHostWorkspaceCancelRequests(ctx context.Context) {
+	rows, err := s.auth.db.QueryContext(ctx, `SELECT id,session_id,agent_id,organization_id,COALESCE(acting_user_id,''),COALESCE(message_id,''),COALESCE(channel_id,''),COALESCE(execution_kind,''),COALESCE(execution_machine_id,''),COALESCE(executor_metadata,''),created_at FROM agent_turns WHERE execution_kind=? AND status='interrupted' AND host_cancel_requested_at IS NOT NULL AND host_cancel_settled_at IS NULL ORDER BY host_cancel_requested_at,id LIMIT 25`, botExecutionTargetHostWorkspace)
+	if err != nil {
+		logRequest("host workspace cancellation sweep query failed: %v", err)
 		return
 	}
-	clientID := "yanhuo-bot-" + turnID
-	cancelHostTurnAfterContext(ctx, client, metadata.ChatSessionID, metadata.HostPromptItemID, clientID, false, newHostTurnCollection(""))
+	pending := []recoveredBotTurn{}
+	for rows.Next() {
+		var turn recoveredBotTurn
+		if err := rows.Scan(&turn.id, &turn.sessionID, &turn.agentID, &turn.organizationID, &turn.actingUserID, &turn.messageID, &turn.channelID, &turn.executionKind, &turn.executionMachine, &turn.executorMetadata, &turn.startedAt); err == nil {
+			pending = append(pending, turn)
+		}
+	}
+	_ = rows.Close()
+	for _, turn := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+		machineID := turn.hostMachineID()
+		if machineID == "" {
+			s.settleHostWorkspaceCancel(context.WithoutCancel(ctx), turn.id)
+			logRequest("host workspace cancellation for turn %s cannot name a machine; settling unrecoverable intent", turn.id)
+			continue
+		}
+		if !s.IsRelayHostOnline(turn.organizationID, machineID) {
+			continue
+		}
+		if err := s.cancelRecoveredHostWorkspaceTurn(ctx, turn.id, turn.organizationID, turn.actingUserID, turn.executionMachine, turn.executorMetadata); err != nil {
+			logRequest("host workspace cancellation retry for turn %s failed: %v", turn.id, err)
+		}
+	}
+}
+
+func (s *Server) StartHostWorkspaceCancelJanitor(ctx context.Context) {
+	go func() {
+		s.sweepHostWorkspaceCancelRequests(ctx)
+		ticker := time.NewTicker(hostWorkspaceCancelSweepInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.sweepHostWorkspaceCancelRequests(ctx)
+			}
+		}
+	}()
+}
+
+type recoveredBotTurn struct {
+	id               string
+	sessionID        string
+	agentID          string
+	organizationID   string
+	actingUserID     string
+	messageID        string
+	channelID        string
+	executionKind    string
+	executionMachine string
+	executorMetadata string
+	startedAt        int64
+}
+
+func (turn recoveredBotTurn) hostMachineID() string {
+	if turn.executionMachine != "" {
+		return turn.executionMachine
+	}
+	if metadata, ok := decodeHostWorkspaceTurnMetadata(turn.executorMetadata); ok {
+		return metadata.Target.MachineID
+	}
+	return ""
+}
+
+func (s *Server) finishRecoveredBotTurn(ctx context.Context, turn recoveredBotTurn, status, answer, thinking string, finishErr error) error {
+	finished := nowMillis()
+	errorValue := any(nil)
+	if finishErr != nil {
+		errorValue = finishErr.Error()
+	}
+	result, err := s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status=?,response_text=?,error=?,updated_at=?,finished_at=? WHERE id=? AND status='running'`, status, answer, errorValue, finished, finished, turn.id)
+	if err != nil {
+		return err
+	}
+	if rows, rowsErr := result.RowsAffected(); rowsErr != nil || rows == 0 {
+		return nil
+	}
+	s.recordBotTurnFinished(ctx, turn.sessionID, turn.id, status, answer, thinking, turn.startedAt, finished, finishErr)
+	if turn.messageID != "" {
+		body := answer
+		if body == "" && finishErr != nil {
+			body = "⚠️ " + finishErr.Error()
+		}
+		if thinking != "" {
+			seconds := int64(0)
+			if finished > turn.startedAt {
+				seconds = (finished - turn.startedAt) / 1000
+			}
+			body = formatBotThinking(botReasoningEffort(turn.agentID), thinking, false, seconds) + "\n" + body
+		}
+		if body != "" {
+			_, _ = s.auth.db.ExecContext(ctx, `UPDATE channel_messages SET body=? WHERE id=?`, body, turn.messageID)
+			if row, err := s.auth.messageByID(ctx, turn.messageID); err == nil {
+				if items, wireErr := s.auth.wireMessages(ctx, []*channelMessageRow{row}); wireErr == nil && len(items) > 0 {
+					s.publishChannelMessage(ctx, turn.channelID, items[0])
+				}
+			}
+		}
+	}
+	s.publishAgentsChanged(ctx, turn.organizationID, turn.agentID)
+	return nil
+}
+
+func (s *Server) reconcileRecoveredHostWorkspaceTurn(ctx context.Context, turn recoveredBotTurn) error {
+	if metadata, ok := decodeHostWorkspaceTurnMetadata(turn.executorMetadata); ok && metadata.Operation == hostTurnOperationAttach {
+		machineID := turn.hostMachineID()
+		if machineID != "" && turn.organizationID != "" && turn.actingUserID != "" && metadata.ChatSessionID != "" {
+			client := s.newHostAgentClient(turn.organizationID, machineID, turn.actingUserID)
+			resolved, resolveErr := resolveHostChatSession(ctx, client, metadata.Target, metadata.ChatSessionID, metadata.HarnessSessionID, "", false)
+			if resolveErr == nil && resolved.Row != nil {
+				if journal, jErr := client.readSessionJournal(ctx, resolved.ResolvedChatSessionID, hostAttachJournalLimit); jErr == nil {
+					summary := summarizeHostSession(resolved.State, journal)
+					if metadata.HostTurnID != "" {
+						for _, tRow := range summary.Turns {
+							if tRow.ID != metadata.HostTurnID {
+								continue
+							}
+							switch tRow.Status {
+							case "completed":
+								answer := summary.LastAgentMessage
+								if strings.TrimSpace(answer) == "" {
+									answer = "Host agent completed without a text answer."
+								}
+								return s.finishRecoveredBotTurn(ctx, turn, "completed", answer, "", nil)
+							case "failed":
+								msg := "host agent turn failed"
+								if tRow.Error != nil && tRow.Error.Message != "" {
+									msg = tRow.Error.Message
+								}
+								return s.finishRecoveredBotTurn(ctx, turn, "failed", summary.LastAgentMessage, "", errors.New(msg))
+							case "interrupted":
+								return s.finishRecoveredBotTurn(ctx, turn, "interrupted", summary.LastAgentMessage, "", errors.New("host agent turn was interrupted before the control plane restarted"))
+							}
+						}
+					}
+					if hostSessionRowIsLive(resolved.Row, resolved.State.Live) {
+						if resolved.ReResolved {
+							metadata.ChatSessionID = resolved.ResolvedChatSessionID
+							metadata.Epoch = resolved.Row.Epoch
+							_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET executor_metadata=? WHERE id=? AND status='running'`, encodeHostWorkspaceTurnMetadata(metadata), turn.id)
+						}
+						go s.resumeBotTurn(turn.id)
+						return nil
+					}
+				}
+			}
+		}
+		finishErr := errors.New("control plane restarted while following host session")
+		return s.finishRecoveredBotTurn(ctx, turn, "interrupted", "", "", finishErr)
+	}
+	inspection, inspectErr := s.inspectRecoveredHostWorkspaceTurn(ctx, turn.id, turn.organizationID, turn.actingUserID, turn.executionMachine, turn.executorMetadata)
+	if inspectErr == nil && inspection != nil && inspection.Found {
+		answer := inspection.Answer
+		thinking := inspection.Thinking
+		switch {
+		case inspection.Status == "completed":
+			if strings.TrimSpace(answer) == "" {
+				answer = "Host agent completed without a text answer."
+			}
+			return s.finishRecoveredBotTurn(ctx, turn, "completed", answer, thinking, nil)
+		case inspection.Status == "failed":
+			finishErr := errors.New("host agent turn failed")
+			if inspection.Error != "" {
+				finishErr = errors.New(inspection.Error)
+			}
+			return s.finishRecoveredBotTurn(ctx, turn, "failed", answer, thinking, finishErr)
+		case inspection.Status == "interrupted" || inspection.Discarded:
+			finishErr := errors.New("host agent turn was interrupted before the control plane restarted")
+			return s.finishRecoveredBotTurn(ctx, turn, "interrupted", answer, thinking, finishErr)
+		default:
+			if inspection.ItemID != "" {
+				if metadata, ok := decodeHostWorkspaceTurnMetadata(turn.executorMetadata); ok {
+					metadata.HostPromptStarted = true
+					metadata.HostPromptItemID = inspection.ItemID
+					if inspection.TurnID != "" {
+						metadata.HostTurnID = inspection.TurnID
+					}
+					if _, err := s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET executor_metadata=? WHERE id=? AND status='running'`, encodeHostWorkspaceTurnMetadata(metadata), turn.id); err != nil {
+						return err
+					}
+				}
+			}
+			go s.resumeBotTurn(turn.id)
+			return nil
+		}
+	}
+	if inspectErr == nil {
+		s.requestHostWorkspaceCancel(ctx, turn.id)
+		_ = s.cancelRecoveredHostWorkspaceTurn(ctx, turn.id, turn.organizationID, turn.actingUserID, turn.executionMachine, turn.executorMetadata)
+		finishErr := errors.New("control plane restarted before the host prompt was recorded")
+		return s.finishRecoveredBotTurn(ctx, turn, "interrupted", "", "", finishErr)
+	}
+	s.requestHostWorkspaceCancel(ctx, turn.id)
+	_ = s.cancelRecoveredHostWorkspaceTurn(ctx, turn.id, turn.organizationID, turn.actingUserID, turn.executionMachine, turn.executorMetadata)
+	finishErr := fmt.Errorf("control plane restarted while the turn was running; host state unavailable: %w", inspectErr)
+	return s.finishRecoveredBotTurn(ctx, turn, "interrupted", "", "", finishErr)
+}
+
+var recoveredHostWorkspaceOfflineTimeout = 10 * time.Minute
+
+func (s *Server) waitForRecoveredHostWorkspaceTurn(ctx context.Context, turn recoveredBotTurn) {
+	machineID := turn.hostMachineID()
+	if machineID == "" {
+		err := errors.New("control plane restarted before the host machine was recorded")
+		if finishErr := s.finishRecoveredBotTurn(context.Background(), turn, "interrupted", "", "", err); finishErr != nil {
+			logRequest("recover bot turn %s finish failed: %v", turn.id, finishErr)
+		}
+		return
+	}
+	startedWaiting := time.Now()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		var status string
+		if err := s.auth.db.QueryRowContext(ctx, `SELECT status FROM agent_turns WHERE id=?`, turn.id).Scan(&status); err != nil || status != "running" {
+			return
+		}
+		if s.IsRelayHostOnline(turn.organizationID, machineID) {
+			if err := s.reconcileRecoveredHostWorkspaceTurn(ctx, turn); err != nil {
+				logRequest("recover host bot turn %s failed; retrying: %v", turn.id, err)
+			} else {
+				return
+			}
+		}
+		if time.Since(startedWaiting) >= recoveredHostWorkspaceOfflineTimeout {
+			err := errors.New("control plane recovery timed out waiting for the host machine to come online")
+			s.requestHostWorkspaceCancel(context.Background(), turn.id)
+			if finishErr := s.finishRecoveredBotTurn(context.Background(), turn, "interrupted", "", "", err); finishErr != nil {
+				logRequest("recover bot turn %s finish failed: %v", turn.id, finishErr)
+			}
+			return
+		}
+		timer.Reset(500 * time.Millisecond)
+	}
 }
 
 func (s *Server) RecoverBotTurns(ctx context.Context) error {
-	now := nowMillis()
-	type interruptedTurn struct {
-		id               string
-		sessionID        string
-		organizationID   string
-		actingUserID     string
-		executionKind    string
-		executionMachine string
-		executorMetadata string
-		startedAt        int64
-	}
-	interrupted := []interruptedTurn{}
-	rows, err := s.auth.db.QueryContext(ctx, `SELECT id,session_id,organization_id,COALESCE(acting_user_id,''),COALESCE(execution_kind,''),COALESCE(execution_machine_id,''),COALESCE(executor_metadata,''),updated_at FROM agent_turns WHERE status='running'`)
+	interrupted := []recoveredBotTurn{}
+	rows, err := s.auth.db.QueryContext(ctx, `SELECT id,session_id,agent_id,organization_id,COALESCE(acting_user_id,''),COALESCE(message_id,''),COALESCE(channel_id,''),COALESCE(execution_kind,''),COALESCE(execution_machine_id,''),COALESCE(executor_metadata,''),created_at FROM agent_turns WHERE status='running'`)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
-		var turn interruptedTurn
-		if err := rows.Scan(&turn.id, &turn.sessionID, &turn.organizationID, &turn.actingUserID, &turn.executionKind, &turn.executionMachine, &turn.executorMetadata, &turn.startedAt); err != nil {
+		var turn recoveredBotTurn
+		if err := rows.Scan(&turn.id, &turn.sessionID, &turn.agentID, &turn.organizationID, &turn.actingUserID, &turn.messageID, &turn.channelID, &turn.executionKind, &turn.executionMachine, &turn.executorMetadata, &turn.startedAt); err != nil {
 			rows.Close()
 			return err
 		}
@@ -1344,12 +1858,13 @@ func (s *Server) RecoverBotTurns(ctx context.Context) error {
 	}
 	for _, turn := range interrupted {
 		if turn.executionKind == botExecutionTargetHostWorkspace {
-			s.cancelRecoveredHostWorkspaceTurn(ctx, turn.id, turn.organizationID, turn.actingUserID, turn.executionMachine, turn.executorMetadata)
+			turn := turn
+			go s.waitForRecoveredHostWorkspaceTurn(ctx, turn)
+			continue
 		}
-		err := errors.New("control plane restarted while the turn was running")
-		s.recordBotTurnFinished(ctx, turn.sessionID, turn.id, "interrupted", "", "", turn.startedAt, now, err)
-		if _, execErr := s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status='interrupted',error=?,updated_at=?,finished_at=? WHERE id=? AND status='running'`, err.Error(), now, now, turn.id); execErr != nil {
-			return execErr
+		finishErr := errors.New("control plane restarted while the turn was running")
+		if err := s.finishRecoveredBotTurn(ctx, turn, "interrupted", "", "", finishErr); err != nil {
+			return err
 		}
 	}
 

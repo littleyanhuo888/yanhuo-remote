@@ -345,7 +345,7 @@ func (s *Server) disconnectRelayHost(hostID string) {
 	s.relay.mu.Unlock()
 	if host != nil {
 		_ = host.conn.Close(relayCloseReplaced, "host unbound")
-		s.failHostStreams(hostID, errors.New("host unbound"))
+		s.failHostStreams(host, errors.New("host unbound"))
 	}
 }
 

@@ -32,6 +32,7 @@ const HOP_BY_HOP = new Set([
 const DEBUG = Boolean(process.env.YANHUO_DEBUG) || process.argv.includes("--verbose");
 const PING_MS = 25_000;
 const RECONNECT_MS = 3_000;
+const STALE_HOST_RETRY_MS = 60_000;
 
 function loadConfig() {
 	const file = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
@@ -270,13 +271,19 @@ function connect() {
 			}
 		});
 
-		const retry = (reason) => {
+		const retry = (event) => {
 			if (pingTimer) clearInterval(pingTimer);
 			if (stopping) return;
-			console.log(`[host] 连接断开(${reason}),${RECONNECT_MS / 1000}s 后重连`);
-			setTimeout(connect, RECONNECT_MS);
+			if (event.code === 4409) {
+				stopping = true;
+				console.log("[host] 控制连接已被新实例接管,停止重连");
+				return;
+			}
+			const reconnectMs = event.code === 4408 ? STALE_HOST_RETRY_MS : RECONNECT_MS;
+			console.log(`[host] 连接断开(${event.code} ${event.reason}),${reconnectMs / 1000}s 后重连`);
+			setTimeout(connect, reconnectMs);
 		};
-		ws.addEventListener("close", (event) => retry(`${event.code} ${event.reason}`));
+		ws.addEventListener("close", retry);
 		ws.addEventListener("error", () => {
 			/* close 会跟着来 */
 		});

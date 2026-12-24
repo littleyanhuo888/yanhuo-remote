@@ -43,7 +43,7 @@ func fakeChatHost(t *testing.T, ctx context.Context, control *Server, serverURL,
 				continue
 			}
 			go func(ticket, kind string) {
-				dialURL := "ws" + strings.TrimPrefix(serverURL, "http") + "/v2/dial?ticket=" + url.QueryEscape(ticket)
+				dialURL := "ws" + strings.TrimPrefix(serverURL, "http") + "/v2/dial?ticket=" + url.QueryEscape(ticket) + "&hostId=" + url.QueryEscape(hostID) + "&token=" + url.QueryEscape(jwt)
 				dial, _, err := websocket.Dial(ctx, dialURL, nil)
 				if err != nil {
 					return
@@ -232,7 +232,7 @@ func TestRelayChatV3HTTPDoesNotReturnEmptySuccessOnTunnelDrop(t *testing.T) {
 				continue
 			}
 			go func(ticket string) {
-				dialURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/v2/dial?ticket=" + url.QueryEscape(ticket)
+				dialURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/v2/dial?ticket=" + url.QueryEscape(ticket) + "&hostId=" + url.QueryEscape(hostID) + "&token=" + url.QueryEscape(jwt)
 				dial, _, err := websocket.Dial(ctx, dialURL, nil)
 				if err != nil {
 					return

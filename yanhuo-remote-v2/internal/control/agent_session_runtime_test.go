@@ -2,10 +2,15 @@ package control
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -169,5 +174,225 @@ func TestAgentSessionRuntimeServesHistoryAndStreamAccess(t *testing.T) {
 	unauthorized.Body.Close()
 	if unauthorized.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthorized status=%d", unauthorized.StatusCode)
+	}
+}
+
+func TestAgentSessionJournalRepairsMissingTerminalEvents(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	turnID := "journal-repair-turn"
+	now := time.Now().UnixMilli()
+	_, err := fixture.auth.db.Exec(`INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,acting_user_id,status,input_text,response_text,created_at,updated_at,finished_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		turnID, fixture.orgID, fixture.agentID, fixture.sessionID, turnID, fixture.userID, "completed", "repair me", "repaired answer", now-1000, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.server.appendAgentSessionEvent(context.Background(), fixture.sessionID, botUserMessageEvent(turnID, turnID, "repair me", now-1000, false), now-1000, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.server.appendAgentSessionEvent(context.Background(), fixture.sessionID, botTurnEvent(turnID, "running", now-1000, 0, nil), now-1000, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fixture.server.ensureAgentSessionJournal(context.Background(), fixture.sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.server.ensureAgentSessionJournal(context.Background(), fixture.sessionID); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := fixture.auth.db.Query(`SELECT payload FROM agent_session_events WHERE session_id=? AND epoch=? ORDER BY seq ASC`, fixture.sessionID, agentSessionEpoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	completedTurns := 0
+	finalAnswers := 0
+	lastStatus := ""
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			t.Fatal(err)
+		}
+		var event struct {
+			Type string `json:"type"`
+			Turn struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+			} `json:"turn"`
+			Item struct {
+				ID   string `json:"id"`
+				Text string `json:"text"`
+			} `json:"item"`
+		}
+		if err := json.Unmarshal([]byte(payload), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Type == "turn" && event.Turn.ID == turnID {
+			lastStatus = event.Turn.Status
+			if event.Turn.Status == "completed" {
+				completedTurns++
+			}
+		}
+		if event.Item.ID == "agent-"+turnID && event.Item.Text == "repaired answer" {
+			finalAnswers++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if completedTurns != 1 || finalAnswers != 1 || lastStatus != "completed" {
+		t.Fatalf("repair completedTurns=%d finalAnswers=%d lastStatus=%q", completedTurns, finalAnswers, lastStatus)
+	}
+}
+
+func TestAgentSessionEventDedupeKeySurvivesReplay(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	item := map[string]any{"id": "host-item-1", "kind": "tool_call", "status": "completed"}
+	event := map[string]any{"type": "item", "item": item, "turnId": "turn-1"}
+	dedupeKey := hostMirrorDedupeKey(fixture.sessionID, "host-item-1", item)
+	if dedupeKey == "" {
+		t.Fatal("empty host mirror dedupe key")
+	}
+	if _, err := fixture.server.appendAgentSessionEvent(context.Background(), fixture.sessionID, event, nowMillis(), false, dedupeKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.server.appendAgentSessionEvent(context.Background(), fixture.sessionID, event, nowMillis(), false, dedupeKey); !errors.Is(err, errAgentSessionEventDuplicate) {
+		t.Fatalf("duplicate append err=%v", err)
+	}
+	var count int
+	if err := fixture.auth.db.QueryRow(`SELECT COUNT(*) FROM agent_session_events WHERE session_id=? AND dedupe_key=?`, fixture.sessionID, dedupeKey).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("mirrored rows=%d want 1", count)
+	}
+}
+
+func TestAgentSessionEventDedupeIsAtomicAcrossContendingWriters(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)", filepath.ToSlash(fixture.auth.dbPath))
+	secondDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secondDB.Close()
+	secondDB.SetMaxOpenConns(1)
+	secondServer := &Server{auth: &AuthStore{db: secondDB}}
+
+	item := map[string]any{"id": "host-item-contended", "kind": "tool_call", "status": "completed"}
+	event := map[string]any{"type": "item", "item": item, "turnId": "turn-contended"}
+	dedupeKey := hostMirrorDedupeKey(fixture.sessionID, "host-item-contended", item)
+	if dedupeKey == "" {
+		t.Fatal("empty host mirror dedupe key")
+	}
+
+	const writers = 16
+	errs := make(chan error, writers)
+	var wg sync.WaitGroup
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			server := fixture.server
+			if i%2 == 1 {
+				server = secondServer
+			}
+			_, err := server.appendAgentSessionEvent(context.Background(), fixture.sessionID, event, nowMillis(), false, dedupeKey)
+			errs <- err
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+
+	successes := 0
+	duplicates := 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			successes++
+		case errors.Is(err, errAgentSessionEventDuplicate):
+			duplicates++
+		default:
+			t.Fatalf("contended append returned unexpected error: %v", err)
+		}
+	}
+	if successes != 1 || duplicates != writers-1 {
+		t.Fatalf("contended append successes=%d duplicates=%d want 1/%d", successes, duplicates, writers-1)
+	}
+	var count int
+	if err := fixture.auth.db.QueryRow(`SELECT COUNT(*) FROM agent_session_events WHERE session_id=? AND dedupe_key=?`, fixture.sessionID, dedupeKey).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("mirrored rows=%d want 1", count)
+	}
+}
+
+func TestAgentSessionEventSequencesSurviveContendedWriters(t *testing.T) {
+	fixture := newHostWorkspaceFixture(t, nil)
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)", filepath.ToSlash(fixture.auth.dbPath))
+	secondDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secondDB.Close()
+	secondDB.SetMaxOpenConns(1)
+	secondServer := &Server{auth: &AuthStore{db: secondDB}}
+
+	var before int
+	if err := fixture.auth.db.QueryRow(`SELECT COUNT(*) FROM agent_session_events WHERE session_id=? AND epoch=?`, fixture.sessionID, agentSessionEpoch).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	event := map[string]any{"type": "item", "item": map[string]any{"kind": "agent_message", "text": "contended without dedupe"}, "turnId": "turn-sequence-contended"}
+	const writers = 16
+	errs := make(chan error, writers)
+	var wg sync.WaitGroup
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			server := fixture.server
+			if i%2 == 1 {
+				server = secondServer
+			}
+			_, err := server.appendAgentSessionEvent(context.Background(), fixture.sessionID, event, nowMillis(), false)
+			errs <- err
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("contended sequence append returned error: %v", err)
+		}
+	}
+
+	rows, err := fixture.auth.db.Query(`SELECT seq FROM agent_session_events WHERE session_id=? AND epoch=? ORDER BY seq ASC`, fixture.sessionID, agentSessionEpoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := map[int64]bool{}
+	count := 0
+	var previous int64
+	for rows.Next() {
+		var seq int64
+		if err := rows.Scan(&seq); err != nil {
+			t.Fatal(err)
+		}
+		if seen[seq] {
+			t.Fatalf("duplicate sequence %d", seq)
+		}
+		if count > 0 && seq <= previous {
+			t.Fatalf("sequences out of order: %d then %d", previous, seq)
+		}
+		seen[seq] = true
+		previous = seq
+		count++
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if count != before+writers {
+		t.Fatalf("event rows=%d want before=%d + writers=%d", count, before, writers)
 	}
 }

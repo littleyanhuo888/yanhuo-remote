@@ -3,7 +3,9 @@
 package supervisor
 
 import (
+	"errors"
 	"os/exec"
+	"syscall"
 )
 
 func resolveLaunchCommand(spec LaunchSpec) launchPlan {
@@ -19,8 +21,19 @@ func resolveLaunchCommand(spec LaunchSpec) launchPlan {
 
 func startProcess(plan launchPlan, spec LaunchSpec) (*exec.Cmd, processTreeControl, error) {
 	cmd := newExecCommand(plan, spec)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, processTreeControl{}, err
 	}
-	return cmd, processTreeControl{}, nil
+	killGroup := func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return nil
+		}
+		return err
+	}
+	return cmd, processTreeControl{
+		kill:  killGroup,
+		close: killGroup,
+	}, nil
 }

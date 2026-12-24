@@ -349,6 +349,9 @@ type botGenerationResult struct {
 	ExecutorMetadata string
 	ModelID          string
 	ProviderID       string
+	// HostSession is set by takeover turns that found no running host turn;
+	// it is the host-derived snapshot returned to the bot client.
+	HostSession *hostSessionSummary
 }
 
 func (s *Server) generateBotReplyWithTools(ctx context.Context, agentID, channelID, input string, threadRootID *string, messageID string, progress func(string, string)) (*botGenerationResult, error) {

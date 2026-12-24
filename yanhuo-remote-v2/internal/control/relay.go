@@ -25,20 +25,26 @@ const (
 	relayCloseReplaced         = 4409
 	relayCloseTunnelGone       = 4410
 	relayDialTimeout           = 35 * time.Second
+	relayInstancedYieldAfter   = 45_000
 	relayBodyChunkBytes        = 256 * 1024
 	relayMessageReadLimitBytes = 4 * relayBodyChunkBytes
 	relayBufferedHTTPBodyBytes = 64 * 1024 * 1024
+	relayMaxHTTPBodyBytes      = 64 * 1024 * 1024
 )
 
+var errRelayRequestBodyTooLarge = errors.New("request body too large")
+
 type relayHost struct {
-	conn     *websocket.Conn
-	writeMu  sync.Mutex
-	lastSeen atomic.Int64
+	conn       *websocket.Conn
+	instanceID string
+	writeMu    sync.Mutex
+	lastSeen   atomic.Int64
 }
 
 type relayStream struct {
 	ticket  string
 	hostID  string
+	host    *relayHost
 	kind    string
 	path    string
 	query   string
@@ -179,18 +185,19 @@ func (s *Server) failRelayStream(stream *relayStream, err error) {
 		if s.relay.streams[stream.ticket] == stream {
 			delete(s.relay.streams, stream.ticket)
 		}
+		dial := stream.dial
 		s.relay.mu.Unlock()
-		if stream.dial != nil {
-			_ = stream.dial.Close(websocket.StatusNormalClosure, "stream closed")
+		if dial != nil {
+			_ = dial.Close(websocket.StatusNormalClosure, "stream closed")
 		}
 	})
 }
 
-func (s *Server) failHostStreams(hostID string, err error) {
+func (s *Server) failHostStreams(host *relayHost, err error) {
 	s.relay.mu.Lock()
 	streams := make([]*relayStream, 0)
 	for _, stream := range s.relay.streams {
-		if stream.hostID == hostID {
+		if stream.host == host {
 			streams = append(streams, stream)
 		}
 	}
@@ -214,15 +221,25 @@ func (s *Server) handleRelayControl(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	host := &relayHost{conn: conn}
+	host := &relayHost{conn: conn, instanceID: r.URL.Query().Get("instanceId")}
 	host.lastSeen.Store(time.Now().UnixMilli())
 
+	var replaced *websocket.Conn
 	s.relay.mu.Lock()
 	if old := s.relay.hosts[hostID]; old != nil {
-		_ = old.conn.Close(relayCloseReplaced, "replaced by new connection")
+		if old.instanceID != "" && host.instanceID == "" && time.Now().UnixMilli()-old.lastSeen.Load() < relayInstancedYieldAfter {
+			s.relay.mu.Unlock()
+			_ = conn.Close(relayCloseStaleHost, "instanced host connection is active")
+			logRequest("relay legacy host connection rejected %s", hostID)
+			return
+		}
+		replaced = old.conn
 	}
 	s.relay.hosts[hostID] = host
 	s.relay.mu.Unlock()
+	if replaced != nil {
+		_ = replaced.Close(relayCloseReplaced, "replaced by new connection")
+	}
 	logRequest("relay host online %s", hostID)
 
 	defer func() {
@@ -231,7 +248,7 @@ func (s *Server) handleRelayControl(w http.ResponseWriter, r *http.Request) {
 			delete(s.relay.hosts, hostID)
 		}
 		s.relay.mu.Unlock()
-		s.failHostStreams(hostID, errors.New("host control disconnected"))
+		s.failHostStreams(host, errors.New("host control disconnected"))
 		_ = conn.Close(websocket.StatusNormalClosure, "control closed")
 		logRequest("relay host offline %s", hostID)
 	}()
@@ -259,7 +276,7 @@ func (s *Server) handleRelayControl(w http.ResponseWriter, r *http.Request) {
 			s.relay.mu.Lock()
 			stream := s.relay.streams[message.Ticket]
 			s.relay.mu.Unlock()
-			if stream != nil {
+			if stream != nil && stream.host == host {
 				s.failRelayStream(stream, errors.New("dial failed"))
 			}
 		}
@@ -274,7 +291,7 @@ func (s *Server) prepareRelayStream(hostID, kind, path, query string) (*relayStr
 		return nil, errors.New("no-host")
 	}
 	stream := &relayStream{
-		ticket: uuidString(), hostID: hostID, kind: kind, path: path, query: query,
+		ticket: uuidString(), hostID: hostID, host: host, kind: kind, path: path, query: query,
 		ready: make(chan error, 1), done: make(chan struct{}),
 	}
 	s.relay.streams[stream.ticket] = stream
@@ -313,11 +330,29 @@ func (s *Server) handleRelayDial(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown ticket", http.StatusBadRequest)
 		return
 	}
+	if hostID := r.URL.Query().Get("hostId"); hostID != "" && hostID != stream.hostID {
+		http.Error(w, "ticket host mismatch", http.StatusBadRequest)
+		return
+	}
+	if _, err := s.authorizeRelayHost(r.Context(), relayToken(r), stream.hostID, true); err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	conn, err := acceptRelayWebSocket(w, r)
 	if err != nil {
 		return
 	}
 	s.relay.mu.Lock()
+	if s.relay.streams[ticket] != stream || stream.dial != nil {
+		s.relay.mu.Unlock()
+		_ = conn.Close(relayCloseUnknownTicket, "dial ticket already consumed")
+		return
+	}
+	if s.relay.hosts[stream.hostID] != stream.host {
+		s.relay.mu.Unlock()
+		_ = conn.Close(relayCloseStaleHost, "stream owner was replaced")
+		return
+	}
 	stream.dial = conn
 	s.relay.mu.Unlock()
 	select {
@@ -374,6 +409,37 @@ func relayRequestHeaders(r *http.Request, userID string) map[string]string {
 	return headers
 }
 
+func writeRelayRequestBodyLimit(dial *websocket.Conn, body io.Reader, maxBytes int64) error {
+	limited := io.LimitReader(body, maxBytes+1)
+	chunk := make([]byte, relayBodyChunkBytes)
+	var total int64
+	for {
+		n, readErr := limited.Read(chunk)
+		if n > 0 {
+			total += int64(n)
+			if total > maxBytes {
+				return errRelayRequestBodyTooLarge
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			err := dial.Write(ctx, websocket.MessageBinary, chunk[:n])
+			cancel()
+			if err != nil {
+				return err
+			}
+		}
+		if readErr == io.EOF {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
+	}
+}
+
+func writeRelayRequestBody(dial *websocket.Conn, body io.Reader) error {
+	return writeRelayRequestBodyLimit(dial, body, relayMaxHTTPBodyBytes)
+}
+
 func (s *Server) handleRelayHostHTTP(w http.ResponseWriter, r *http.Request, hostID, rest string, claims *controlJWTClaims) {
 	stream, err := s.prepareRelayStream(hostID, "http", rest+querySuffix(r.URL.RawQuery), "")
 	if err != nil {
@@ -398,20 +464,13 @@ func (s *Server) handleRelayHostHTTP(w http.ResponseWriter, r *http.Request, hos
 		http.Error(w, "relay: request write failed", http.StatusBadGateway)
 		return
 	}
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		http.Error(w, "relay: request body read failed", http.StatusBadRequest)
-		return
-	}
-	for offset := 0; offset < len(body); offset += relayBodyChunkBytes {
-		end := min(offset+relayBodyChunkBytes, len(body))
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		err = dial.Write(ctx, websocket.MessageBinary, body[offset:end])
-		cancel()
-		if err != nil {
+	if err := writeRelayRequestBody(dial, r.Body); err != nil {
+		if errors.Is(err, errRelayRequestBodyTooLarge) {
+			http.Error(w, "relay: request body too large", http.StatusRequestEntityTooLarge)
+		} else {
 			http.Error(w, "relay: request body write failed", http.StatusBadGateway)
-			return
 		}
+		return
 	}
 	if err := writeText(map[string]any{"type": "http:end"}); err != nil {
 		http.Error(w, "relay: request end write failed", http.StatusBadGateway)
@@ -446,6 +505,7 @@ func (s *Server) handleRelayHostHTTP(w http.ResponseWriter, r *http.Request, hos
 	// the relayed body until http:end as well; otherwise a tunnel drop after the
 	// status frame is indistinguishable from a successful empty HTTP 200.
 	bufferResponseBody := strings.HasSuffix(rest, "/trpc") || strings.Contains(rest, "/trpc/")
+	mayBufferResponseBody := bufferResponseBody
 	responseReceived := false
 	responseStatus := http.StatusBadGateway
 	var responseHeaders map[string]string
@@ -502,6 +562,16 @@ func (s *Server) handleRelayHostHTTP(w http.ResponseWriter, r *http.Request, hos
 			responseReceived = true
 			responseStatus = frame.Status
 			responseHeaders = frame.Headers
+			if !mayBufferResponseBody {
+				contentType := ""
+				for key, value := range frame.Headers {
+					if strings.EqualFold(key, "content-type") {
+						contentType = strings.ToLower(value)
+						break
+					}
+				}
+				bufferResponseBody = strings.Contains(contentType, "application/json") || strings.Contains(contentType, "+json")
+			}
 			if !bufferResponseBody {
 				writeResponseHeaders(frame.Status, frame.Headers)
 			}
@@ -577,10 +647,14 @@ func (s *Server) handleRelayHosts(w http.ResponseWriter, r *http.Request) {
 	s.handleRelayHostHTTP(w, r, hostID, rest, claims)
 }
 
+func relayHostOnline(host *relayHost, nowMillis int64) bool {
+	return host != nil && nowMillis-host.lastSeen.Load() <= 90_000
+}
+
 func (s *Server) IsRelayHostOnline(organizationID, machineID string) bool {
 	s.relay.mu.Lock()
 	defer s.relay.mu.Unlock()
-	return s.relay.hosts[organizationID+":"+machineID] != nil
+	return relayHostOnline(s.relay.hosts[organizationID+":"+machineID], time.Now().UnixMilli())
 }
 
 func (s *Server) StartRelayJanitor(ctx context.Context) {
@@ -610,7 +684,7 @@ func (s *Server) StartRelayJanitor(ctx context.Context) {
 				s.relay.mu.Unlock()
 				for _, entry := range stale {
 					_ = entry.host.conn.Close(relayCloseStaleHost, "no keepalive from host")
-					s.failHostStreams(entry.hostID, errors.New("host keepalive timed out"))
+					s.failHostStreams(entry.host, errors.New("host keepalive timed out"))
 					logRequest("relay host stale %s", entry.hostID)
 				}
 			}
@@ -640,8 +714,8 @@ func (s *Server) handleRelayPresence(w http.ResponseWriter, r *http.Request) {
 		var lastSeen any
 		online := false
 		if host != nil {
-			online = true
 			lastSeen = host.lastSeen.Load()
+			online = relayHostOnline(host, time.Now().UnixMilli())
 		}
 		hosts[hostID] = map[string]any{"online": online, "lastSeenAt": lastSeen}
 	}

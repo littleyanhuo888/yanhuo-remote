@@ -146,6 +146,40 @@ func (s *Server) agentActivityAPI(ctx context.Context, userID, agentID string, c
 	return map[string]any{"turns": turns, "nextCursor": nextCursor}, nil
 }
 
+func (s *Server) cancelHostWorkspaceTurnsForInterrupt(ctx context.Context, sessionID, fallbackUserID, turnID string) {
+	query := `SELECT id,organization_id,COALESCE(acting_user_id,''),COALESCE(execution_machine_id,''),COALESCE(executor_metadata,'') FROM agent_turns WHERE session_id=? AND status IN ('queued','running','interrupted') AND execution_kind=? AND (status IN ('queued','running') OR host_cancel_settled_at IS NULL)`
+	args := []any{sessionID, botExecutionTargetHostWorkspace}
+	if turnID != "" {
+		query += ` AND id=?`
+		args = append(args, turnID)
+	}
+	rows, err := s.auth.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return
+	}
+	type cancelRow struct {
+		id          string
+		orgID       string
+		actingUser  string
+		machineID   string
+		metadataRaw string
+	}
+	pending := []cancelRow{}
+	for rows.Next() {
+		var row cancelRow
+		if rows.Scan(&row.id, &row.orgID, &row.actingUser, &row.machineID, &row.metadataRaw) == nil {
+			pending = append(pending, row)
+		}
+	}
+	_ = rows.Close()
+	for _, row := range pending {
+		if row.actingUser == "" {
+			row.actingUser = fallbackUserID
+		}
+		s.cancelRecoveredHostWorkspaceTurn(ctx, row.id, row.orgID, row.actingUser, row.machineID, row.metadataRaw)
+	}
+}
+
 func (s *Server) interruptAgentTurnAPI(ctx context.Context, userID, agentID, sessionID, turnID string) (map[string]any, error) {
 	if sessionID != "" {
 		session, err := s.sessionForUser(ctx, userID, sessionID)
@@ -192,9 +226,23 @@ func (s *Server) interruptAgentTurnAPI(ctx context.Context, userID, agentID, ses
 	}
 	now := nowMillis()
 	for sid := range sessionIDs {
-		_ = s.botTurns.interrupt(sid)
-		if _, err := s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status='interrupted',finished_at=?,updated_at=? WHERE session_id=? AND status IN ('queued','running')`, now, now, sid); err != nil {
+		runnerInterrupted := false
+		if turnID != "" {
+			runnerInterrupted = s.botTurns.interruptTurn(sid, turnID)
+		} else {
+			runnerInterrupted = s.botTurns.interrupt(sid)
+		}
+		query := `UPDATE agent_turns SET status='interrupted',finished_at=?,updated_at=?,host_cancel_requested_at=CASE WHEN execution_kind=? AND status='running' THEN COALESCE(host_cancel_requested_at,?) ELSE host_cancel_requested_at END,host_cancel_settled_at=CASE WHEN execution_kind=? AND status='running' THEN NULL ELSE host_cancel_settled_at END WHERE session_id=? AND status IN ('queued','running')`
+		args := []any{now, now, botExecutionTargetHostWorkspace, now, botExecutionTargetHostWorkspace, sid}
+		if turnID != "" {
+			query += ` AND id=?`
+			args = append(args, turnID)
+		}
+		if _, err := s.auth.db.ExecContext(ctx, query, args...); err != nil {
 			return nil, err
+		}
+		if !runnerInterrupted {
+			s.cancelHostWorkspaceTurnsForInterrupt(ctx, sid, userID, turnID)
 		}
 	}
 	return map[string]any{"interrupted": true}, nil
