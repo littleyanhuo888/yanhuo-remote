@@ -1,0 +1,92 @@
+{
+ "schemaVersion": 1,
+ "generatedAt": "2026-12-21T23:59:00+08:00",
+ "oracle": {
+  "command": "bun test --pass-with-no-tests --parallel=2",
+  "package": "packages/host-service",
+  "platform": "win32",
+  "pass": 3228,
+  "skip": 89,
+  "fail": 1,
+  "total": 3318,
+  "files": 333,
+  "durationSec": 660.94,
+  "log": "rc-b-final-evidence/host-service-test-win-full-b1-2x.log",
+  "comparison": {
+   "authoritative38Fixed": 38,
+   "authoritative38Still": 0,
+   "newFailures": 1,
+   "artifact": "rc-b-final-evidence/integration-verify/win-full-b1-2x-analysis.json"
+  }
+ },
+ "categories": {
+  "A_pathIdentity": {
+   "items": 12,
+   "nature": "production",
+   "verify": "project-import 18/18, deleted-project-visibility 29/29"
+  },
+  "B_terminalConpty": {
+   "items": 5,
+   "nature": "production-critical",
+   "verify": "terminal.integration 10p/3s/0f x3",
+   "notables": [
+    "ConPTY async pid binding broke process-tree cleanup",
+    "open-ok premature ack",
+    "SUPERSET_TERMINAL_SHELL stripped"
+   ]
+  },
+  "C_gitStatusPartial": {
+   "items": 4,
+   "nature": "production",
+   "verify": "git-status-partial 14/14"
+  },
+  "D_workspacePrIntegration": {
+   "items": 15,
+   "nature": "production-perf",
+   "verify": "PR checkout 48/48 x6 runs, create-delete 15/15, cleanup 17/17, adopt 6/6"
+  },
+  "E_busyCleanupRace": {
+   "items": "grouped",
+   "nature": "test-infra+production-adjacent"
+  },
+  "F_assertionDefects": {
+   "items": 2,
+   "nature": "test-only",
+   "verify": "branch-search 2/2"
+  }
+ },
+ "residualSingleFailure": {
+  "test": "background-naming > worktree: creation returns before naming and keeps its folder when AI names arrive",
+  "oracleMs": 5000.57,
+  "isolatedMs": 2778.34,
+  "classification": "environmental-timing-noise",
+  "correctnessEvidence": "12s-budget full-file rerun 56/56 PASS; sibling test variance 5000ms vs 3206ms same code same machine"
+ },
+ "machineFactors": {
+  "spawnCostMs": 105,
+  "antivirus": "QQPCTray hooks process creation",
+  "parallel18Cascade": {
+   "fail": 222,
+   "errors": 132,
+   "note": "not a regression oracle; authoritative runs use --parallel=2"
+  }
+ },
+ "verdict": "38/38 fixed, zero weakening, residual single item environmental-timing",
+ "finalRootOracle": {
+  "pass": 3229,
+  "fail": 0,
+  "tests": 3318,
+  "files": 333,
+  "exit": 0,
+  "durationS": 608.5,
+  "log": "rc-b-final-evidence/host-service-test-win-FINAL-ROOT.log",
+  "comparison": {
+   "FIXED": 38,
+   "STILL": 0,
+   "NEW": 0
+  },
+  "precision": "35 exact-pass + 3 POSIX-gated skip with non-empty Windows replacement coverage",
+  "analyzerVersion": 2
+ },
+ "updatedAt": "2026-12-22T02:58:33.995060+08:00"
+}

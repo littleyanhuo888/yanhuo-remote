@@ -1,0 +1,246 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-20T05:15:00Z",
+  "overallVerdict": "PASS",
+  "target": {
+    "sshAlias": "yanhuo001.boxd",
+    "os": "Ubuntu 24.04.5 x64",
+    "kernel": "6.18.0+",
+    "user": "boxd",
+    "loopbackOnly": true
+  },
+  "readOnlyAudit": {
+    "legacyRoot": "/tmp/yanhuo-level3-linux",
+    "legacyPort": 14879,
+    "legacyMachineId": "linux-l4-dev-01",
+    "legacyMockPort": 33679,
+    "legacyPidsObserved": {
+      "hostService": 1137897,
+      "ptyDaemon": 1137934,
+      "mockProvider": 1137987
+    },
+    "legacyCliPresent": false,
+    "legacyCliMissingBinDirMtimeUtc": "2026-12-19T15:00:03.721651533Z",
+    "legacyProcessesAltered": false,
+    "desktopScopedCliPath": "/home/boxd/.yanhuo-ide/bin/yanhuo",
+    "desktopScopedCliPresent": true
+  },
+  "disappearingCliInvestigation": {
+    "verifiedFacts": [
+      "/tmp is mounted as tmpfs (rw,relatime); systemd-tmpfiles-clean age policy is 30d and cannot explain removal hours after staging.",
+      "Legacy Host logs recorded yanhuo acp exits at 2026-12-19T14:00:03.857Z and 14:00:03.966Z; /tmp/yanhuo-level3-linux/bin/ recorded removals at 14:00:03.888Z and 15:00:03.721Z (~3.7-3.9s past the hour).",
+      "Node host-service/pty-daemon/mock-provider processes were unaffected, and /home/boxd/.yanhuo-ide/bin/yanhuo remained intact.",
+      "Repository and worktree audit found no scheduled teardown or cleanup hook matching HH:00:03Z.",
+      "Systemd timer ir-hourly-check.timer (enabled, OnCalendar=*:00:00) triggers root-owned /usr/local/sbin/ir-hourly-check.sh every hour on the hour (~1.5-3.1s CPU runtime).",
+      "Live survival test across 2026-12-20T05:00:00Z..05:00:08Z (ir-hourly-check.service PID 1229226 exited 0/SUCCESS): /home/boxd/.yanhuo-managed-test/current/bin/yanhuo and running yanhuo acp child PID 1226644 survived completely untouched."
+    ],
+    "unprovenInference": "Because /usr/local/sbin/ir-hourly-check.sh is root-owned mode 0700 and unreadable by non-root boxd (no sudo), its internal /tmp executable quarantine/kill filter could not be directly inspected in source; correlation is high-confidence based on exact HH:00:03Z timing and empirical survival outside /tmp."
+  },
+  "managedDeployment": {
+    "rootDir": "/home/boxd/.yanhuo-managed-test",
+    "rootMode": "0700",
+    "ownershipMarkerPath": "/home/boxd/.yanhuo-managed-test/.yanhuo-test-root.json",
+    "ownershipMarkerMagic": "yanhuo-linux-test-root",
+    "releaseName": "v2.0.12-24e9a670-cli6b6aa917",
+    "releaseDir": "/home/boxd/.yanhuo-managed-test/releases/v2.0.12-24e9a670-cli6b6aa917",
+    "currentSymlink": "/home/boxd/.yanhuo-managed-test/current",
+    "cliPath": "/home/boxd/.yanhuo-managed-test/releases/v2.0.12-24e9a670-cli6b6aa917/bin/yanhuo",
+    "cliVersion": "yanhuo 0.2.0",
+    "cliSizeBytes": 91236320,
+    "hostBind": "127.0.0.1",
+    "hostPort": 14889,
+    "machineId": "linux-rc-unified-01",
+    "organizationId": "00000000-0000-4000-8000-000000000404",
+    "mockBind": "127.0.0.1",
+    "mockPort": 33689,
+    "workspacePath": "/home/boxd/.yanhuo-managed-test/workspaces/unified-project",
+    "workspaceId": "0fc703a7-d897-4b36-95f6-c61a7f58fce5",
+    "envFilePath": "/home/boxd/.yanhuo-managed-test/state/host.env",
+    "envFileMode": "0600",
+    "hostDbPath": "/home/boxd/.yanhuo-managed-test/state/db/host.db",
+    "chatDbPath": "/home/boxd/.yanhuo-managed-test/state/db/chat.db",
+    "coderHomePath": "/home/boxd/.yanhuo-managed-test/state/coder-home",
+    "ptySocketPath": "/tmp/superset-ptyd-69f0d386371e.sock",
+    "persistentStartupItemsInstalled": false,
+    "livePids": {
+      "hostService": 1233968,
+      "ptyDaemon": 1234064,
+      "mockProvider": 1234146
+    },
+    "sha256": {
+      "yanhuoCli": "6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961",
+      "hostServiceJs": "24e9a670e3b7b93edd07cd498234408875e5c9695296d5acb65578d8a656f04e",
+      "hostWorkerJs": "d22c2bbf3039a51d7fe219551bb8f539243dd3b5aa0b334ee25b7f21cebb4196",
+      "ptyDaemonJs": "f4be1725ea3dcb31f4e0f671d7a70dad88a58a2e16b4f0ce147b92875505b199",
+      "buildManifestJson": "512893351cf62e94bb3711a99cf779e2153ead8c6253b578b0f0592739412619",
+      "stageManifestJson": "2685ea35da7bc4fbd59c92b151440f5b269493ac2cfb75ee217d681477883072"
+    },
+    "connectionRecipe": {
+      "sshTunnelCommand": "ssh -4 -N -o BatchMode=yes -o ExitOnForwardFailure=yes -L 127.0.0.1:14889:127.0.0.1:14889 yanhuo001.boxd",
+      "localPskRetrievalCommand": "ssh -4 -o BatchMode=yes yanhuo001.boxd \"grep '^HOST_SERVICE_SECRET=' /home/boxd/.yanhuo-managed-test/state/host.env | cut -d= -f2-\"",
+      "hostBaseUrl": "http://127.0.0.1:14889"
+    }
+  },
+  "suites": {
+    "preflightSelftest": {
+      "verdict": "PASS",
+      "passed": 10,
+      "failed": 0,
+      "remoteReportPath": "/home/boxd/.yanhuo-managed-test/work/preflight-selftest-report.json"
+    },
+    "level3LinuxRealIntegration": {
+      "verdict": "PASS",
+      "passed": 46,
+      "failed": 0,
+      "targetMockRequests": 42,
+      "decoyMockRequests": 0,
+      "remoteReportPath": "/home/boxd/.yanhuo-managed-test/work/level3-linux-report.json"
+    },
+    "ptyTerminalAcceptance": {
+      "verdict": "PASS",
+      "passed": 8,
+      "failed": 0,
+      "leakedOwnedProcesses": 0,
+      "remoteReportPath": "/home/boxd/.yanhuo-managed-test/work/pty-terminal-report.json"
+    },
+    "hourlyTimerSurvivalObservation": {
+      "verdict": "PASS",
+      "timerUnit": "ir-hourly-check.timer",
+      "serviceUnit": "ir-hourly-check.service",
+      "observedServicePid": 1229226,
+      "completedAtUtc": "2026-12-20T05:00:08Z",
+      "managedHostPidSurvived": 1225513,
+      "managedAcpPidSurvived": 1226644,
+      "cliBinaryIntactAfterTick": true
+    },
+    "backgroundLifecycleAndFaultResilience": {
+      "verdict": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "remoteReportPath": "/home/boxd/.yanhuo-managed-test/work/background-lifecycle-report.json",
+      "cases": {
+        "BG-LONG-RUNNING-12-STEP": {
+          "status": "PASS",
+          "durationMs": 16718,
+          "chatSessionId": "e7f102dd-2989-4445-9ee0-c9906a999cfd",
+          "harnessSessionId": "yc-7936cc363217291d",
+          "turnId": "2d879f13-c733-484a-9b32-56d3952e57e5",
+          "approvalId": "approval:call_mock_1",
+          "timeoutMsRequested": 300000,
+          "linuxPids": {
+            "SHELL": 1233569,
+            "CHILD": 1233571,
+            "GRANDCHILD": 1233572
+          },
+          "counterBeforeDisconnect": 2,
+          "offlineSamples": [
+            { "at": "2026-12-20T05:10:18.230Z", "counter": 5, "allPidsAlive": true },
+            { "at": "2026-12-20T05:10:21.233Z", "counter": 8, "allPidsAlive": true },
+            { "at": "2026-12-20T05:10:24.237Z", "counter": 11, "allPidsAlive": true },
+            { "at": "2026-12-20T05:10:27.238Z", "counter": 14, "allPidsAlive": true }
+          ],
+          "counterAtReconnect": 14,
+          "clientBObservedMatchingTurn": true,
+          "clientAReconnectedWhileRunning": true,
+          "residualPidsAfterCancel": [],
+          "counterFrozenAt": { "lines": 14, "bytes": 327 },
+          "clientAFinalTurnStatus": "interrupted",
+          "clientBFinalTurnStatus": "interrupted",
+          "sawInterruptedOnStreamA": true,
+          "sawInterruptedOnStreamB": true,
+          "followUpTurnId": "6f661c56-0ffa-4161-b39c-5b954aeff01a",
+          "followUpStatus": "completed",
+          "followUpHarnessSessionId": "yc-7936cc363217291d"
+        },
+        "FR-02-WS-JITTER-CURSOR-RECONNECT": {
+          "status": "PASS",
+          "durationMs": 3849,
+          "sessionId": "35788b08-82c6-4406-b3f3-57d63caf0f14",
+          "cursorAtDrop": "3b65c10d-0ba6-4270-8dad-23cae2e57538:8",
+          "minSeqAfterCursor": 9,
+          "finalReplyMatches": true
+        },
+        "FR-03-PENDING-APPROVAL-ACROSS-DISCONNECT": {
+          "status": "PASS",
+          "durationMs": 2815,
+          "sessionId": "d61717d0-e929-462b-ba6a-66f42649ef62",
+          "approvalId": "approval:call_mock_4",
+          "survivedDisconnect": true,
+          "verifiedContentSha256": "f994b9663b6b07d94d1ddabae095152aec360f04fed393ecaf1872c6be7deaec"
+        },
+        "FR-04-CLI-SIGKILL-CRASH-RECOVERY": {
+          "status": "PASS",
+          "durationMs": 1369,
+          "killedAcpPid": 1233641,
+          "toolPids": { "SHELL": 1233652, "CHILD": 1233654, "GRANDCHILD": 1233655 },
+          "sessionStatusAfterKill": "dead",
+          "residualToolPids": [],
+          "hostPidUnchanged": true,
+          "harnessSessionId": "yc-c2dc477994b2ad9e",
+          "resumedChatSessionId": "ca8eda6e-cdcd-4d08-8707-6b073df90f0c",
+          "recalledHistory": "MOCK_RECALLED:CRASH_MEM_630a4b7d"
+        },
+        "FR-05-HOST-RESTART-CREDS-PRESERVED-NO-RERUN-RESUME": {
+          "status": "PASS",
+          "durationMs": 5069,
+          "oldHostPid": 1233115,
+          "newHostPid": 1233968,
+          "credentialsPreserved": true,
+          "machineId": "linux-rc-unified-01",
+          "sideEffectExecutionsBeforeRestart": 1,
+          "sideEffectExecutionsAfterRestart": 1,
+          "sideEffectExecutionsAfterResume": 1,
+          "originalHarnessSessionId": "yc-ef17b5f6fcf8e977",
+          "resumedChatSessionId": "907138f9-8530-4b9b-a07c-96edcb34dd2a",
+          "recalledHistory": "MOCK_RECALLED:HOST_RESTART_MEM_630a4b7d",
+          "hostNotReplacedOnReconnect": true
+        },
+        "FR-06-MISSING-CLI-NO-SILENT-FALLBACK": {
+          "status": "PASS",
+          "durationMs": 109,
+          "setRejected": true,
+          "restoredProbeOk": true
+        }
+      }
+    },
+    "sshTunnelResilienceAndUnreachable": {
+      "verdict": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "cases": {
+        "TUN-01-SSH-DROP-AND-RECONNECT": {
+          "status": "PASS",
+          "hostPidBefore": 1233968,
+          "hostPidAfter": 1233968,
+          "hostNotReplaced": true,
+          "chatSessionId": "f346f72b-518d-4064-b782-02704527cf40",
+          "harnessSessionId": "yc-164422af0475766f",
+          "turnId": "68af9ca2-6af2-49d0-9b86-0a8726870c4d",
+          "tunnel1FailedAfterDrop": true,
+          "countBeforeDrop": 4,
+          "countWhileDown": 13,
+          "countFrozenAt": 19,
+          "remoteShellPidExited": true
+        },
+        "TUN-02-REMOTE-UNREACHABLE-NO-LOCAL-FALLBACK": {
+          "status": "PASS",
+          "closedPort": 50951,
+          "localFallbackOccurred": false,
+          "explicitError": "fetch failed (ECONNREFUSED)"
+        }
+      }
+    }
+  },
+  "filesChanged": [
+    "paradev-build/packages/host-service/scripts/level3-linux-deploy.ps1",
+    "paradev-build/packages/host-service/scripts/level3-linux-preflight.sh",
+    "paradev-build/packages/host-service/scripts/level3-linux-mock-provider.mjs",
+    "paradev-build/packages/host-service/scripts/level3-linux-real-integration.sh",
+    "paradev-build/packages/host-service/scripts/level3-linux-real-integration.mjs",
+    "paradev-build/packages/host-service/scripts/level3-linux-pty-terminal.mjs",
+    "paradev-build/packages/host-service/scripts/linux-background-lifecycle.mjs",
+    "paradev-build/packages/host-service/scripts/linux-ssh-tunnel-resilience.mjs",
+    "docs/yanhuo-linux-runtime-stability.md",
+    "docs/yanhuo-linux-runtime-stability.json"
+  ]
+}

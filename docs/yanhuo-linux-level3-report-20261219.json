@@ -1,0 +1,674 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-19T13:24:28.525Z",
+  "overallVerdict": "PASS",
+  "counts": {
+    "PASS": 46,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "SKIPPED": 0,
+    "NOT TESTED": 0
+  },
+  "environment": {
+    "osRelease": [
+      "PRETTY_NAME=\"Ubuntu 24.04.5 LTS\"",
+      "VERSION_ID=\"24.04\""
+    ],
+    "kernel": "Linux 6.18.0+ x86_64",
+    "glibc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39",
+    "nodeVersion": "v24.22.2",
+    "gitVersion": "git version 2.43.0",
+    "sqlite3Version": "3.45.1",
+    "platform": "linux",
+    "arch": "x64",
+    "uid": 1000
+  },
+  "candidateCli": {
+    "path": "/tmp/yanhuo-level3-linux/bin/yanhuo",
+    "expectedSha256": "6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961",
+    "expectedSourceHash": "ac18182f0d8d20a7f0df06ece7c1ad09a8bfad9bce1a1bd62b68c8a89d13990d",
+    "expectedSize": 91236320,
+    "expectedVersion": "0.2.0"
+  },
+  "hostService": {
+    "runtimeDir": "/tmp/yanhuo-level3-linux/host-runtime",
+    "bundleSha256": "24e9a670e3b7b93edd07cd498234408875e5c9695296d5acb65578d8a656f04e",
+    "workerSha256": "d22c2bbf3039a51d7fe219551bb8f539243dd3b5aa0b334ee25b7f21cebb4196",
+    "machineId": "linux-l3-host-929d9183",
+    "processHistory": [
+      {
+        "phase": "initial",
+        "pid": 1136035,
+        "port": 36403
+      },
+      {
+        "phase": "after-A8-restart",
+        "pid": 1136176,
+        "port": 43369
+      },
+      {
+        "phase": "after-E-restart",
+        "pid": 1136460,
+        "port": 38441
+      },
+      {
+        "phase": "after-E-NEG-2-restart",
+        "pid": 1136710,
+        "port": 39243
+      },
+      {
+        "phase": "E-NEG-3-broken-coder-home",
+        "pid": 1136921,
+        "port": 38647
+      },
+      {
+        "phase": "after-E-NEG-3-restore",
+        "pid": 1137153,
+        "port": 33967
+      }
+    ]
+  },
+  "mockIsolation": {
+    "targetMockBaseUrl": "http://127.0.0.1:42069/v1",
+    "targetMockRequestCount": 42,
+    "decoyMockBaseUrl": "http://127.0.0.1:34693/v1",
+    "decoyMockRequestCount": 0
+  },
+  "externalMarker": {
+    "relPath": "external-verify-marker.txt",
+    "sha256": "a92b5cd6e379f442ceae8b189ee8570f03f229219428d2aad7bbd346975ee9ca"
+  },
+  "ptyDaemonCleanup": {
+    "stoppedPids": [
+      1136073
+    ]
+  },
+  "cases": [
+    {
+      "id": "ENV-CLI-VERIFY",
+      "title": "Verify staged candidate Linux x64 CLI binary & manifest",
+      "status": "PASS",
+      "durationMs": 171,
+      "detail": {
+        "version": "yanhuo 0.2.0",
+        "size": 91236320,
+        "sha256": "6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961",
+        "sourceHash": "ac18182f0d8d20a7f0df06ece7c1ad09a8bfad9bce1a1bd62b68c8a89d13990d",
+        "elf": "ELF 64-bit LSB executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, BuildID[sha1]=a9ea3707c32f242dc5ec7fee3c5fdd9bc99893b3, not stripped"
+      }
+    },
+    {
+      "id": "ISO-ENV-WHITELIST",
+      "title": "Strict env whitelist isolates Host+CLI from all 4 polluted provider vars + API keys; decoy request count === 0",
+      "status": "PASS",
+      "durationMs": 0,
+      "detail": {
+        "parentPollutedVars": [
+          "YANHUO_CODER_PROVIDERS",
+          "YANHUO_CODER_PROVIDERS_PATH",
+          "YANHUO_MODEL_PROXY_PROVIDERS",
+          "YANHUO_MODEL_PROXY_PROVIDERS_PATH",
+          "OPENAI_API_KEY",
+          "ANTHROPIC_API_KEY",
+          "OPENAI_BASE_URL"
+        ],
+        "targetMockRequests": 42,
+        "decoyMockRequests": 0
+      }
+    },
+    {
+      "id": "A1-HOST-PROCESS-LOOPBACK",
+      "title": "Real Linux node host-service.js startup & loopback-only socket",
+      "status": "PASS",
+      "durationMs": 558,
+      "detail": {
+        "pid": 1136035,
+        "port": 36403,
+        "cmdline": "/usr/local/bin/node /tmp/yanhuo-level3-linux/host-runtime/host-service.js",
+        "sockets": [
+          "LISTEN 0      511        127.0.0.1:36403      0.0.0.0:*    users:((\"MainThread\",pid=1136035,fd=28))"
+        ]
+      }
+    },
+    {
+      "id": "A2-SQLITE-MIGRATIONS",
+      "title": "Both host.db and chat.db Drizzle migrations applied cleanly on Linux SQLite",
+      "status": "PASS",
+      "durationMs": 11,
+      "detail": {
+        "hostMigrations": 39,
+        "chatMigrations": 6,
+        "hostTablesCount": 13,
+        "chatTables": [
+          "__drizzle_migrations",
+          "chat_selections",
+          "chat_sync_state",
+          "chat_journal",
+          "chat_sessions_local"
+        ]
+      }
+    },
+    {
+      "id": "A3-HEALTH-CHECK",
+      "title": "Host Service /trpc/health.check reports ok + matching Linux PID",
+      "status": "PASS",
+      "durationMs": 4,
+      "detail": {
+        "status": "ok",
+        "pid": 1136035,
+        "version": "2.0.12",
+        "installSource": "unknown",
+        "cloudRegistered": false,
+        "registrationError": null,
+        "tunnelConnected": false,
+        "tunnelConnectedAt": null,
+        "tunnelLastCloseCode": null,
+        "tunnelLastCloseReason": null,
+        "sandboxBoot": null
+      }
+    },
+    {
+      "id": "A4-IDENTITY-WORKSPACE",
+      "title": "Machine identity & real Git workspaces registered via Host Service tRPC",
+      "status": "PASS",
+      "durationMs": 360,
+      "detail": {
+        "machineId": "linux-l3-host-929d9183",
+        "workspaceA": {
+          "projectId": "f228d073-315f-4abc-9cfd-9e7a85afb8ac",
+          "workspaceId": "991d3437-110e-45b9-9179-b5e39335a83c"
+        },
+        "workspaceB": {
+          "projectId": "6e081386-fc3d-4da3-a149-59e419f91709",
+          "workspaceId": "e92e9692-ea06-405f-8164-3688a71f9917"
+        },
+        "workspaceC": {
+          "projectId": "401f992e-3d6c-4260-844f-f988fa1b55aa",
+          "workspaceId": "389a9c9d-fd39-433b-83f3-e00845aab14a"
+        }
+      }
+    },
+    {
+      "id": "A5-AUTH-UNAUTH-REJECTED",
+      "title": "Unauthenticated HTTP tRPC, Chat v3 tRPC, and WS rejected with 401",
+      "status": "PASS",
+      "durationMs": 13,
+      "detail": {
+        "trpcEngineGet": 401,
+        "trpcProjectList": 401,
+        "chatV3List": 401,
+        "wsRejected": true
+      }
+    },
+    {
+      "id": "A6-AUTH-WRONG-TOKEN-REJECTED",
+      "title": "Wrong Bearer token rejected with 401 on Host & Chat v3",
+      "status": "PASS",
+      "durationMs": 5,
+      "detail": {
+        "trpcStatus": 401,
+        "chatV3Status": 401
+      }
+    },
+    {
+      "id": "A7-AUTH-VALID-TOKEN-OK",
+      "title": "Valid random PSK Bearer token succeeds on Host & Chat v3",
+      "status": "PASS",
+      "durationMs": 12,
+      "detail": {
+        "engineMode": "builtin",
+        "machineId": "linux-l3-host-929d9183",
+        "sessionsCount": 0
+      }
+    },
+    {
+      "id": "A8-HOST-RESTART-RECOVERY",
+      "title": "Host Service stop & restart preserves DB workspaces and CLI engine config",
+      "status": "PASS",
+      "durationMs": 8787,
+      "detail": {
+        "oldPid": 1136035,
+        "newPid": 1136176,
+        "preservedMode": "cli",
+        "projectCount": 3
+      }
+    },
+    {
+      "id": "B1-CLI-CONFIG-EXPLICIT",
+      "title": "Explicitly configure candidate CLI engine via Host Service",
+      "status": "PASS",
+      "durationMs": 18,
+      "detail": {
+        "mode": "cli",
+        "customCliPath": "/tmp/yanhuo-level3-linux/bin/yanhuo",
+        "machineId": "linux-l3-host-929d9183"
+      }
+    },
+    {
+      "id": "B2-CLI-PATH-VERSION",
+      "title": "Probe validates exact staged candidate CLI path and version 0.2.0",
+      "status": "PASS",
+      "durationMs": 96,
+      "detail": {
+        "resolvedPath": "/tmp/yanhuo-level3-linux/bin/yanhuo",
+        "version": "0.2.0",
+        "platform": "linux",
+        "models": [
+          {
+            "id": "linux-l3-mock::linux-l3-m1",
+            "name": "linux-l3-m1",
+            "group": "Linux Level3 Target Mock",
+            "description": "128k context"
+          },
+          {
+            "id": "linux-l3-mock::linux-l3-m2",
+            "name": "linux-l3-m2",
+            "group": "Linux Level3 Target Mock",
+            "description": "128k context"
+          }
+        ]
+      }
+    },
+    {
+      "id": "B3-PROBE-7-DIAGNOSTICS",
+      "title": "All 7 probe diagnostics pass (cliExists/version/doctor/acpInitialize/provider/models/sessionCreate)",
+      "status": "PASS",
+      "durationMs": 0,
+      "detail": {
+        "cliExists": "pass",
+        "version": "pass",
+        "doctor": "pass",
+        "acpInitialize": "pass",
+        "provider": "pass",
+        "models": "pass",
+        "sessionCreate": "pass"
+      }
+    },
+    {
+      "id": "B4-PROBE-ZERO-HISTORY",
+      "title": "Consecutive probes leave zero sessions in persistent YANHUO_CODER_HOME",
+      "status": "PASS",
+      "durationMs": 78,
+      "detail": {
+        "probe1Delta": 0,
+        "probe2Delta": 0
+      }
+    },
+    {
+      "id": "B5-DUAL-ENGINE-TOGGLE",
+      "title": "Builtin vs CLI engine modes cleanly switchable and distinguishable",
+      "status": "PASS",
+      "durationMs": 8,
+      "detail": {
+        "builtinState": {
+          "mode": "builtin",
+          "builtinAvailable": false
+        },
+        "cliState": {
+          "mode": "cli",
+          "customCliPath": "/tmp/yanhuo-level3-linux/bin/yanhuo"
+        }
+      }
+    },
+    {
+      "id": "B6-CREATE-CLI-SESSION",
+      "title": "Create standalone CLI session through Host Service /chat-v3/trpc/createSession",
+      "status": "PASS",
+      "durationMs": 176,
+      "detail": {
+        "chatSessionId": "7fe09e19-b72f-4f5c-ac8e-85ac146490b1",
+        "harnessSessionId": "yc-7b3a1bccfef06624"
+      }
+    },
+    {
+      "id": "B7-VERIFY-REAL-CLI-SUBPROCESS",
+      "title": "Independently verify live Linux yanhuo acp child process under Host Service PID",
+      "status": "PASS",
+      "durationMs": 8,
+      "detail": {
+        "hostPid": 1136176,
+        "cliPid": 1136401,
+        "exe": "/tmp/yanhuo-level3-linux/bin/yanhuo",
+        "cmdline": "/tmp/yanhuo-level3-linux/bin/yanhuo acp"
+      }
+    },
+    {
+      "id": "B8-ACP-INIT-SESSION-NEW",
+      "title": "ACP initialize & session/new persisted in chat.db, YANHUO_CODER_HOME, and ownership store",
+      "status": "PASS",
+      "durationMs": 1,
+      "detail": {
+        "harnessSessionId": "yc-7b3a1bccfef06624",
+        "metaCwd": "/tmp/yanhuo-level3-linux/run-1797686603502-df023a/workspaces/repo-alpha",
+        "metaVersion": null,
+        "ownershipRecorded": true
+      }
+    },
+    {
+      "id": "B9-MODEL-PROVIDER-EFFORT-WIRE",
+      "title": "Verify actual model (linux-l3-m2), provider (linux-l3-mock), and reasoning_effort (high) on the wire",
+      "status": "PASS",
+      "durationMs": 91,
+      "detail": {
+        "wireModel": "linux-l3-m2",
+        "wireEffort": "high",
+        "reply": "WIRE_ACK:fe3586abfc18:model=linux-l3-m2:effort=high"
+      }
+    },
+    {
+      "id": "B10-REAL-WS-STREAMING",
+      "title": "Real WebSocket /chat-v3/sessions/:id/stream delivers progressive streaming deltas over time",
+      "status": "PASS",
+      "durationMs": 474,
+      "detail": {
+        "totalFrames": 40,
+        "textDeltaFrames": 5,
+        "streamingSpanMs": 288
+      }
+    },
+    {
+      "id": "C1-FILE-CREATE",
+      "title": "Create file in Linux workspace via Host -> Chat Runtime -> ACP -> CLI",
+      "status": "PASS",
+      "durationMs": 77,
+      "detail": {
+        "file": "hello-l3.txt",
+        "content": "HELLO_L3_610c3616d4c82f68"
+      }
+    },
+    {
+      "id": "C2-FILE-READ",
+      "title": "Read real Linux disk file content and pass to model tool result",
+      "status": "PASS",
+      "durationMs": 80,
+      "detail": {
+        "verifiedSecretInToolResult": true
+      }
+    },
+    {
+      "id": "C3-FILE-EDIT",
+      "title": "Edit existing file in Linux workspace and verify updated bytes on disk",
+      "status": "PASS",
+      "durationMs": 80,
+      "detail": {
+        "file": "hello-l3.txt",
+        "content": "EDITED_L3_610c3616d4c82f68"
+      }
+    },
+    {
+      "id": "C4-MULTI-FILE-OPS",
+      "title": "Multi-file create & edit sequence inside single turn",
+      "status": "PASS",
+      "durationMs": 75,
+      "detail": {
+        "fileA": "A_EDITED_bd8fc9b3a9ef",
+        "fileB": "B_INIT_bd8fc9b3a9ef"
+      }
+    },
+    {
+      "id": "C5-CHINESE-SPACE-PATHS",
+      "title": "Chinese directory & space-containing filename create/edit/read on Linux",
+      "status": "PASS",
+      "durationMs": 80,
+      "detail": {
+        "relPath": "中文 工作区目录/子目录 测试/验收 笔记.txt",
+        "diskContent": "已更新中文内容_cff492b0885d"
+      }
+    },
+    {
+      "id": "C6-LINUX-SHELL-IDENTITY",
+      "title": "Shell uname -s, pwd -P, hostname match actual Linux host and workspace",
+      "status": "PASS",
+      "durationMs": 82,
+      "detail": {
+        "uname": "Linux",
+        "pwdMatched": true,
+        "hostnameMatched": true
+      }
+    },
+    {
+      "id": "C7-GIT-STATUS-REMOTE",
+      "title": "Real Git status reflects Linux workspace mutations via CLI & Host",
+      "status": "PASS",
+      "durationMs": 85,
+      "detail": {
+        "cliGitStatusLines": 8
+      }
+    },
+    {
+      "id": "C8-EXTERNAL-CROSS-CHECK",
+      "title": "Write random marker via Host/CLI and cross-verify outside Host via independent Linux command",
+      "status": "PASS",
+      "durationMs": 90,
+      "detail": {
+        "markerPath": "external-verify-marker.txt",
+        "sha256": "a92b5cd6e379f442ceae8b189ee8570f03f229219428d2aad7bbd346975ee9ca",
+        "matched": true
+      }
+    },
+    {
+      "id": "D1-APPROVAL-WRITE-ALLOW",
+      "title": "Allow single write approval creates file on Linux workspace",
+      "status": "PASS",
+      "durationMs": 215,
+      "detail": {
+        "approvalsSeen": 1,
+        "fileCreated": true
+      }
+    },
+    {
+      "id": "D2-APPROVAL-WRITE-DENY",
+      "title": "Declining write approval prevents file creation on Linux disk",
+      "status": "PASS",
+      "durationMs": 194,
+      "detail": {
+        "approvalsSeen": 1,
+        "fileAbsent": true
+      }
+    },
+    {
+      "id": "D3-APPROVAL-SAFE-SHELL",
+      "title": "Safe shell command triggers real approval and executes on allow",
+      "status": "PASS",
+      "durationMs": 170,
+      "detail": {
+        "approvalsSeen": 1,
+        "markerVerified": true
+      }
+    },
+    {
+      "id": "D4-CANCEL-DURING-APPROVAL",
+      "title": "cancelTurn while waiting for approval cancels cleanly and writes no file",
+      "status": "PASS",
+      "durationMs": 96,
+      "detail": {
+        "turnId": "aecb485b-1401-4480-9937-0a56eb44f6a1",
+        "pendingApprovalId": "approval:call_write_28",
+        "fileAbsent": true
+      }
+    },
+    {
+      "id": "D5-CANCEL-DURING-MODEL-STREAM",
+      "title": "cancelTurn during active model SSE streaming aborts stream & returns idle",
+      "status": "PASS",
+      "durationMs": 465,
+      "detail": {
+        "turnId": "89c8bafe-6569-4271-9687-711b5d4811fb",
+        "streamAbortedAtMock": true
+      }
+    },
+    {
+      "id": "D6-CANCEL-DURING-LONG-CMD",
+      "title": "cancelTurn during 3-level shell->child->grandchild command kills entire process tree",
+      "status": "PASS",
+      "durationMs": 1374,
+      "detail": {
+        "pids": {
+          "SHELL": 1136443,
+          "CHILD": 1136445,
+          "GRANDCHILD": 1136446
+        },
+        "survivorsBeforeHarnessCleanup": [],
+        "tickBytesFrozenAt": 14
+      }
+    },
+    {
+      "id": "D7-USABLE-AFTER-CANCEL",
+      "title": "Session continues processing new prompts cleanly after cancellation",
+      "status": "PASS",
+      "durationMs": 75,
+      "detail": {
+        "recoveredPromptAck": "00286ae162ce"
+      }
+    },
+    {
+      "id": "D8-PROCESS-TREE-CLEANUP",
+      "title": "Zero leaked tool child/grandchild PIDs remain in /proc",
+      "status": "PASS",
+      "durationMs": 0,
+      "detail": {
+        "auditedPids": 3,
+        "aliveCount": 0
+      }
+    },
+    {
+      "id": "E-POS-GENUINE-RESUME",
+      "title": "Genuine post-restart CLI resume under builtin default: original ID, real history recall in model payload, 0 new sessions, 0 tool re-run",
+      "status": "PASS",
+      "durationMs": 9158,
+      "detail": {
+        "originalHarnessSessionId": "yc-92427e19c004885d",
+        "resumedHarnessSessionId": "yc-92427e19c004885d",
+        "defaultEngineDuringResume": "builtin",
+        "resumedCliPid": 1136684,
+        "modelReceivedHistoricalNonce": true,
+        "sessionsCountBefore": 2,
+        "sessionsCountAfter": 2,
+        "wireModel": "linux-l3-m2",
+        "wireEffort": "high",
+        "toolExecutionCountAfterResume": 1
+      }
+    },
+    {
+      "id": "E-NEG-1-CROSS-WORKSPACE",
+      "title": "Negative: same machine different workspace (workspaceB) refuses resuming workspaceA session with 0 new sessions",
+      "status": "PASS",
+      "durationMs": 12,
+      "detail": {
+        "rejected": true,
+        "via": "session_dead",
+        "errorExcerpt": "Cannot resume Yanhuo Coder session \"yc-92427e19c004885d\" in workspace \"e92e9692-ea06-405f-8164-3688a71f9917\" because it belongs to workspace \"991d3437-110e-45b9-9179-b5e39335a83c\" on host \"linux-l3-host-929d9183\". Return to the original workspace, explicitly m",
+        "sessionsDelta": 0
+      }
+    },
+    {
+      "id": "E-NEG-2-MISSING-WORKDIR",
+      "title": "Negative: deleted original workspace directory (workspaceC) refuses resume",
+      "status": "PASS",
+      "durationMs": 8841,
+      "detail": {
+        "rejected": true,
+        "via": "tRPC_error",
+        "errorExcerpt": "{\"error\":{\"message\":\"Workspace not found: 389a9c9d-fd39-433b-83f3-e00845aab14a\",\"code\":-32603,\"data\":{\"code\":\"INTERNAL_SERVER_ERROR\",\"httpStatus\":500,\"path\":\"createSession\"}}}",
+        "sessionsDelta": 0
+      }
+    },
+    {
+      "id": "E-NEG-3-CLI-HOME-UNAVAILABLE",
+      "title": "Negative: temporarily unavailable YANHUO_CODER_HOME refuses resume without silent fallback",
+      "status": "PASS",
+      "durationMs": 17727,
+      "detail": {
+        "rejected": true,
+        "via": "session_dead",
+        "errorExcerpt": "acp agent exited (code 1)\n\nerror: EEXIST: file already exists, mkdir '/tmp/yanhuo-level3-linux/run-1797686603502-df023a/broken-coder-home-not-a-dir'",
+        "sessionsDelta": 0
+      }
+    },
+    {
+      "id": "E-NEG-4-MISSING-SESSION",
+      "title": "Negative: nonexistent old harnessSessionId refuses resume with 0 new sessions",
+      "status": "PASS",
+      "durationMs": 51,
+      "detail": {
+        "rejected": true,
+        "via": "session_dead",
+        "errorExcerpt": "Cannot resume Yanhuo Coder session \"yc-nonexistent-5a3ecabbaff4\" on host \"linux-l3-host-929d9183\" because its engine ownership is unknown (no persisted ownership record and no session data found under the current HOME directory). If your HOME/state directory w",
+        "sessionsDelta": 0
+      }
+    },
+    {
+      "id": "E-NEG-5-OTHER-MACHINE-OWNERSHIP",
+      "title": "Negative: session ownership belonging to another machine rejected (machine_mismatch)",
+      "status": "PASS",
+      "durationMs": 28,
+      "detail": {
+        "rejected": true,
+        "via": "session_dead",
+        "errorExcerpt": "Cannot resume Yanhuo Coder session \"yc-foreign-d2e1f256b324\" on host \"linux-l3-host-929d9183\" because it belongs to machine \"remote-other-machine-9999\". Reconnect to the original machine or start a new session; no silent fallback to the built-in engine is perf",
+        "sessionsDelta": 0
+      }
+    },
+    {
+      "id": "E-NEG-6-PROCESS-OR-NETWORK-ERROR",
+      "title": "Negative: CLI process launch error during resume & HTTP 500 during resumed turn surface cleanly without zombies",
+      "status": "PASS",
+      "durationMs": 589,
+      "detail": {
+        "brokenCliResume": {
+          "rejected": true,
+          "via": "session_dead",
+          "errorExcerpt": "acp agent exited (code 42)\n\nstdin: write EPIPE\nSIMULATED_CLI_CRASH",
+          "sessionsDelta": 0
+        },
+        "upstreamHttp500Surfaced": true
+      }
+    },
+    {
+      "id": "F1-F8-CLIENT-DISCONNECT-LIFECYCLE",
+      "title": "Task continues running on Linux Host after client disconnects; new client reconnects, inspects state, and explicitly cancels with full tree cleanup",
+      "status": "PASS",
+      "durationMs": 3615,
+      "detail": {
+        "hostPid": 1137153,
+        "cliPid": 1137381,
+        "ticksAtDisconnect": 3,
+        "ticksAfter2sOffline": 16,
+        "taskContinuedWhileDisconnected": true,
+        "reconnectedStatus": "running",
+        "reconnectedEnvelopeCount": 24,
+        "survivorsAfterExplicitCancel": [],
+        "tickBytesFrozenAt": 119
+      }
+    },
+    {
+      "id": "F-APPROVAL-ACROSS-DISCONNECT",
+      "title": "Pending approval survives Client 1 disconnect and is resolved by reconnected Client 2",
+      "status": "PASS",
+      "durationMs": 1094,
+      "detail": {
+        "approvalId": "approval:call_write_39",
+        "survivedDisconnect": true,
+        "fileVerified": true
+      }
+    },
+    {
+      "id": "F-CONTRAST-CLI-SIGKILL-VS-DISCONNECT",
+      "title": "Contrast: SIGKILL on Linux yanhuo acp child immediately self-reaps 3-level tool tree while Host Service remains healthy",
+      "status": "PASS",
+      "durationMs": 1411,
+      "detail": {
+        "killedCliPid": 1137439,
+        "toolPids": {
+          "SHELL": 1137450,
+          "CHILD": 1137452,
+          "GRANDCHILD": 1137453
+        },
+        "survivorsBeforeHarnessCleanup": [],
+        "tickBytesFrozenAt": 14,
+        "hostStillHealthy": true,
+        "sessionStatusAfterCliSigkill": "dead"
+      }
+    }
+  ]
+}

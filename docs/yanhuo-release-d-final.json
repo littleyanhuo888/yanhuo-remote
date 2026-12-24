@@ -1,0 +1,620 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-23T19:53:20.865Z",
+  "release": "Release-D",
+  "verdict": "CONDITIONAL",
+  "verdictMeaning": "适合本机 Windows 受控正式安装/灰度验证；不建议在未接受性能、平台与测试债条件的情况下作为广泛生产正式版推送。",
+  "scope": [
+    "Windows packaged desktop IDE",
+    "standalone Yanhuo CLI engine",
+    "builtin ACP engine",
+    "Linux remote host yanhuo001.boxd",
+    "Bot takeover of the same host session"
+  ],
+  "notInScope": [
+    "real paid model calls",
+    "real external messaging platform posts",
+    "production browser OAuth account flow",
+    "macOS release validation",
+    "broad multi-user rollout"
+  ],
+  "headlineAnswers": {
+    "priority19Fixed": "19/19 FIXED",
+    "c2Historical77": {
+      "FIXED": 19,
+      "TEST-FIXTURE-FIXED": 43,
+      "PLATFORM-SPECIFIC": 6,
+      "REPLACED-WITH-EQUIVALENT-COVERAGE": 9,
+      "STILL-FAILING": 0,
+      "NOT-RUN": 0
+    },
+    "desktopFullRegression": {
+      "pass": 9712,
+      "skip": 8,
+      "fail": 0,
+      "error": 0,
+      "tests": 9720,
+      "files": 923,
+      "wallSeconds": 201.73,
+      "expectCalls": 74790
+    },
+    "mainProcessBlocking": "本轮明确违规清零；生产 main 非测试 TS 独立扫描无 execSync/spawnSync/execFileSync/rmSync/cpSync 非注释命中；代表性 runtime packaging workload event-loop max median 2745.172ms -> 31.277ms。残余小型 preference JSON 同步 IO 为低危非阻断项。",
+    "windowsShellAndLogin": "scoped Windows/Linux shell 语义可靠：本地 argv 与远端 POSIX 序列化分离，cmd/PowerShell exit code 传导，posix commandKind fail-closed/显式 bash；真实 echo/exec-chain/ConPTY 证据通过。残余：UNC leading double-backslash 在 Windows→MSYS argv 边界损失一个反斜杠；无 click-level CDP shell chain acceptance。",
+    "extensionDependencyPatch": "一致；electron-chrome-extensions@4.10.0 CJS/ESM/preload 在最终 asar 与工作区 patched install 字节一致，patch tag .bun-tag-30b211dadd3711c7，独立审计复核通过。",
+    "thirdPartyAgentRouting": "已统一 effective preset 解析；omp-on-pi fail-closed 到 terminal，claude/codex/vibe custom command 可归入对应 ACP chat，未知/wrapper 命令不误判；session-first harness 防止配置编辑后搁浅。定向套件全绿。",
+    "windowsDualEngine": {
+      "cli": "11/11 PASS",
+      "builtin": "11/11 PASS"
+    },
+    "linuxCloudBot": "14/14 PASS；桌面关闭后远端任务继续运行，重开接管同一 running session，Bot 取消后远端 counter 进程死亡且计数冻结，重复 cancel 幂等拒绝。",
+    "performance": "热切换达标；冷启动未达 5 秒。Electron 重启后首次云端文件访问 18114.7ms；首次部署 P50 41546.6ms，升级部署 P50 31578.4ms。",
+    "installer": {
+      "path": "paradev-build/apps/desktop/.cache/yanhuo-electron-rc-d2-20261223/release/YanhuoRemote-2.0.12-x64.exe",
+      "sha256": "0523b44b7ecbf5bb29d349db1a1a064a2ca501b029aeb7045427bbd4ac351803",
+      "bytes": 226492631
+    },
+    "installationRecommendation": "建议仅在完成外部备份后对本机执行受控安装；不建议广泛推送。"
+  },
+  "regression": {
+    "reportMd": "docs/yanhuo-release-d-desktop-regression.md",
+    "reportJson": "docs/yanhuo-release-d-desktop-regression.json",
+    "finalRun": {
+      "cwd": "/d/我下载的/vibe coding/远程访问Windows临时魔改版/yanhuo remote/paradev-build/apps/desktop",
+      "command": "bun test",
+      "log": "/d/我下载的/vibe coding/远程访问Windows临时魔改版/yanhuo remote/docs/rc-d-final-evidence/run-d1-20261223/desktop-full-windows-d1-final.log",
+      "startedUtc": "2026-12-23T17:16:43Z",
+      "finishedUtc": "2026-12-23T17:20:07Z",
+      "durationSeconds": 204,
+      "exitCode": 0,
+      "gitHead": "9de33c96e7ded78a35d64b7120466a99ec6b1004",
+      "gitBranch": "HEAD",
+      "totals": {
+        "pass": 9712,
+        "skip": 8,
+        "fail": 0,
+        "error": 0,
+        "tests": 9720,
+        "files": 923,
+        "wallSeconds": 201.73,
+        "expectCalls": 74790
+      }
+    },
+    "attempts": [
+      {
+        "attempt": 1,
+        "result": "9703 pass / 8 skip / 1 fail / 1 error; RendererRouter fault-injection child timeout",
+        "preservedRawLog": false,
+        "note": "iteration summary preserved in desktop-full-windows-d1-attempt1-summary.md"
+      },
+      {
+        "attempt": 2,
+        "result": "9708 pass / 8 skip / 1 fail / 1 error; renderer architecture scan timeout",
+        "rawLog": "docs/rc-d-final-evidence/run-d1-20261223/desktop-full-windows-d1-attempt2.log"
+      },
+      {
+        "attempt": 3,
+        "result": "9709 pass / 8 skip / 0 fail / 1 error; obsolete node-pty source patch guard ENOENT",
+        "rawLog": "docs/rc-d-final-evidence/run-d1-20261223/desktop-full-windows-d1-attempt3.log"
+      },
+      {
+        "attempt": 4,
+        "result": "9712 pass / 8 skip / 0 fail / 0 error; exit=0",
+        "rawLog": "docs/rc-d-final-evidence/run-d1-20261223/desktop-full-windows-d1-final.log"
+      }
+    ],
+    "priority19": {
+      "FIXED": 19
+    },
+    "c2MapSummary": {
+      "REPLACED-WITH-EQUIVALENT-COVERAGE": 9,
+      "FIXED": 19,
+      "PLATFORM-SPECIFIC": 6,
+      "TEST-FIXTURE-FIXED": 43
+    },
+    "scopeLimitations": {
+      "desktopSuiteOnly": true,
+      "agentSetupShellWrappers": {
+        "command": "cd paradev-build/packages/agent-setup && bun test src/shell-wrappers.test.ts",
+        "observedOnWindows": {
+          "pass": 22,
+          "fail": 11,
+          "total": 33,
+          "exitCode": 1
+        },
+        "classificationFile": "docs/rc-d-final-evidence/run-d1-20261223/shell-wrappers-windows-classification.json",
+        "impact": "not part of apps/desktop bun test; classified as stale managed-binary fixtures, POSIX-platform integration boundaries, and two fixture bugs; not a Release-D Windows regression but follow-up test debt"
+      }
+    }
+  },
+  "priorityIssues": {
+    "reportMd": "docs/yanhuo-release-d-19-issues.md",
+    "reportJson": "docs/yanhuo-release-d-19-issues.json",
+    "verdict": "19/19 FIXED"
+  },
+  "candidate": {
+    "root": "paradev-build/apps/desktop/.cache/yanhuo-electron-rc-d2-20261223",
+    "builtAt": "2026-12-23T17:40:51.036Z",
+    "version": "2.0.12",
+    "verification": "58/58 PASS; 6699 SHA256SUMS files verified; no resources/app; no yanhuo-v2-install.json",
+    "installer": {
+      "path": "D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\paradev-build\\apps\\desktop\\.cache\\yanhuo-electron-rc-d2-20261223\\release\\YanhuoRemote-2.0.12-x64.exe",
+      "sha256": "0523b44b7ecbf5bb29d349db1a1a064a2ca501b029aeb7045427bbd4ac351803",
+      "bytes": 226492631
+    },
+    "appAsar": {
+      "path": "D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\paradev-build\\apps\\desktop\\.cache\\yanhuo-electron-rc-d2-20261223\\release\\win-unpacked\\resources\\app.asar",
+      "sha256": "1a44cf98eff5fc875b7993150501945c820b0e3c5f40adfb120b0c5d973d51c6",
+      "bytes": 148307025
+    },
+    "winUnpackedExeSha256": "b03997d0e3e6e53af7f6dddbc4c524f483d30d759a5ce5e9389435728100392f",
+    "controldSha256": "ac5ef2b604afa119e54fdc4c5bbeddd9056c6377dae1e26af1867a1247177a1f",
+    "remoteRuntimeHash": "5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+    "hostServiceJsSha256": "42881e8c7504323f7b184725d855099c461bf57ea9ad6fd9025284efa2b64268",
+    "ptyDaemonJsSha256": "b134c82aa83e1621b4a85d80fe4aece032f3085d300cc77f2b3a02c55fd6094f",
+    "buildFreshness": {
+      "reusedDist": false,
+      "reusedControlPlane": false,
+      "skippedBundles": false
+    },
+    "manifest": "paradev-build/apps/desktop/.cache/yanhuo-electron-rc-d2-20261223/BUILD-MANIFEST.json",
+    "verificationReport": "docs/rc-d-final-evidence/run-d1-20261223/build/release-d2-candidate-verification.json"
+  },
+  "acceptanceEvidence": {
+    "summary": "docs/rc-d-final-evidence/run-d1-20261223/acceptance-summary.json",
+    "windowsCli": {
+      "report": "docs/rc-d-final-evidence/run-d1-20261223/wlu-cli/wlu-report.json",
+      "overall": "PASS",
+      "passCount": 11,
+      "session": {
+        "chatSessionId": "9050b977-febd-4071-8a0a-5c74ecadfd63",
+        "harnessSessionId": "yc-fed11b79b2e81ea3",
+        "harness": "yanhuo-coder-acp",
+        "agentConfigId": "720d41ed-c469-4529-b492-f6f7c2002a22",
+        "status": "running"
+      },
+      "relaunch": {
+        "sessionsBeforeRelaunch": 6,
+        "closedCleanly": true,
+        "relaunchShellReached": true,
+        "persistence": {
+          "projectCount": 6,
+          "workspaceCount": 6,
+          "plainWorkspacePresent": true
+        },
+        "sessionsAfterRelaunch": 7,
+        "sessionsPersisted": true,
+        "transcriptRestoredImmediately": false,
+        "transcriptTabActivated": "REMEMBER HIST_64312d66696e616c",
+        "transcriptVisible": true
+      },
+      "engineIdentity": {
+        "engineMode": "cli",
+        "processes": [
+          {
+            "pid": 23052,
+            "path": "C:\\Users\\华为\\AppData\\Local\\YanhuoRcDWindowsUI-cli\\home\\.yanhuo-coder\\bin\\yanhuo.exe"
+          }
+        ],
+        "installedCliRunning": true,
+        "runningPid": 23052,
+        "runningCliPidIsHostServiceChild": true,
+        "hostServicePid": 33848,
+        "hostServiceChildren": [
+          {
+            "pid": 36544,
+            "name": "YanhuoRemote.exe",
+            "path": "D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\paradev-build\\apps\\desktop\\.cache\\yanhuo-electron-rc-d2-20261223\\release\\win-unpacked\\YanhuoRemote.exe",
+            "cmd": "\"D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\paradev-build\\apps\\desktop\\.cache\\yanhuo-electron-rc-d2-20261223\\release\\win-unpacked\\YanhuoRemote.exe\" \"D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\paradev-build\\apps\\desktop\\.cache\\yanhuo-electron-rc-d2-20261223\\release\\win-unpacked\\resources\\app.asar\\dist\\main\\pty-daemon.js\" --socket=\\\\.\\pipe\\superset-ptyd-f415bbb771fe --buffer-bytes=524288"
+          },
+          {
+            "pid": 23052,
+            "name": "yanhuo.exe",
+            "path": "C:\\Users\\华为\\AppData\\Local\\YanhuoRcDWindowsUI-cli\\home\\.yanhuo-coder\\bin\\yanhuo.exe",
+            "cmd": "C:\\Users\\华为\\AppData\\Local\\YanhuoRcDWindowsUI-cli\\home\\.yanhuo-coder\\bin\\yanhuo.exe acp"
+          }
+        ],
+        "standaloneAgentProcess": {
+          "pid": 23052,
+          "path": "C:\\Users\\华为\\AppData\\Local\\YanhuoRcDWindowsUI-cli\\home\\.yanhuo-coder\\bin\\yanhuo.exe",
+          "hostedByHostService": true,
+          "cmdIncludesAcpMode": true
+        },
+        "builtinAgentProcess": null,
+        "identityPass": true,
+        "engineNote": "engine mode is 'cli': the desktop must spawn the installed standalone yanhuo.exe in ACP mode as a child of the packaged host-service"
+      },
+      "approval": {
+        "allowFileExists": true,
+        "allowContentMatches": true,
+        "denyFileExists": false,
+        "denyConfirmed": true,
+        "cancelStreamStopped": true
+      },
+      "note": "transcriptRestoredImmediately=false but sessionsPersisted=true; activating the historical tab shows the transcript. Do not describe this as immediate transcript restore."
+    },
+    "windowsBuiltin": {
+      "report": "docs/rc-d-final-evidence/run-d1-20261223/wlu-builtin/wlu-report.json",
+      "overall": "PASS",
+      "passCount": 11,
+      "session": {
+        "chatSessionId": "32fab7cb-924d-4bce-9d9c-56acfceaefbf",
+        "harnessSessionId": "yc-a1661bd6d3315793",
+        "harness": "yanhuo-coder-acp",
+        "agentConfigId": "6c32c203-1c91-4b93-b5d2-4e04b2ba5f2a",
+        "status": "running"
+      },
+      "relaunch": {
+        "sessionsBeforeRelaunch": 6,
+        "closedCleanly": true,
+        "relaunchShellReached": true,
+        "persistence": {
+          "projectCount": 6,
+          "workspaceCount": 6,
+          "plainWorkspacePresent": true
+        },
+        "sessionsAfterRelaunch": 6,
+        "sessionsPersisted": true,
+        "transcriptRestoredImmediately": true,
+        "transcriptVisible": true
+      },
+      "engineIdentity": {
+        "engineMode": "builtin",
+        "processes": [],
+        "installedCliRunning": false,
+        "runningPid": null,
+        "runningCliPidIsHostServiceChild": false,
+        "hostServicePid": 9744,
+        "hostServiceChildren": [
+          {
+            "pid": 5912,
+            "name": "YanhuoRemote.exe",
+            "path": "D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\paradev-build\\apps\\desktop\\.cache\\yanhuo-electron-rc-d2-20261223\\release\\win-unpacked\\YanhuoRemote.exe",
+            "cmd": "\"D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\paradev-build\\apps\\desktop\\.cache\\yanhuo-electron-rc-d2-20261223\\release\\win-unpacked\\YanhuoRemote.exe\" \"D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\paradev-build\\apps\\desktop\\.cache\\yanhuo-electron-rc-d2-20261223\\release\\win-unpacked\\resources\\app.asar\\dist\\main\\pty-daemon.js\" --socket=\\\\.\\pipe\\superset-ptyd-ee0d2ab2f4a8 --buffer-bytes=524288"
+          },
+          {
+            "pid": 22584,
+            "name": "YanhuoRemote.exe",
+            "path": "D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\paradev-build\\apps\\desktop\\.cache\\yanhuo-electron-rc-d2-20261223\\release\\win-unpacked\\YanhuoRemote.exe",
+            "cmd": "\"D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\paradev-build\\apps\\desktop\\.cache\\yanhuo-electron-rc-d2-20261223\\release\\win-unpacked\\YanhuoRemote.exe\" \"D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\paradev-build\\apps\\desktop\\.cache\\yanhuo-electron-rc-d2-20261223\\release\\win-unpacked\\resources\\resources\\bin\\yanhuo-coder-acp.mjs\""
+          }
+        ],
+        "standaloneAgentProcess": null,
+        "builtinAgentProcess": {
+          "pid": 22584,
+          "runsBundledAcpBundle": true,
+          "hostedByPackagedElectronBinary": true,
+          "cmdIncludesAcpBundle": true
+        },
+        "identityPass": true,
+        "engineNote": "engine mode is 'builtin': the desktop launches resources/bin/yanhuo-coder-acp.mjs with the Electron binary as Node — no external yanhuo.exe is expected"
+      },
+      "approval": {
+        "allowFileExists": true,
+        "allowContentMatches": true,
+        "denyFileExists": false,
+        "denyConfirmed": true,
+        "cancelStreamStopped": true
+      }
+    },
+    "linuxCloudBot": {
+      "report": "docs/rc-d-final-evidence/run-d1-20261223/linux-e2e/rc-final-e2e-report.json",
+      "runId": "d2-final-linux-r2",
+      "overallVerdict": "PASS",
+      "stepCount": 14,
+      "passCount": 14,
+      "machineId": "ef99a23beb8f0c656e728a459e1d82bd",
+      "projectId": "f1a0c964-8c4a-4b4e-974e-33ab29b14e04",
+      "workspaceId": "b0a2281b-7986-4936-9dbf-527c5e88087a",
+      "chatSessionId": "593e4e44-f5c0-48f7-93e7-287970f8e90c",
+      "harnessSessionId": "yc-4f7772370a0d9eeb",
+      "agentConfigId": "63fc8212-a92d-432d-a019-dc9ed892a752",
+      "hostPid": 2246352,
+      "cliPid": 2251017,
+      "counterPid": 2251233,
+      "runningTurnId": "6c297203-a278-402d-8688-0fd6337b4c50",
+      "pendingApprovalId": "approval:call-counter-2",
+      "sameHarnessSessionIdThroughout": true,
+      "desktopClosedContinues": true,
+      "remoteHostPidUnchangedOnRelaunch": true,
+      "sessionStatusAtRelaunch": "running",
+      "counterAliveAfterBotCancel": "DEAD",
+      "counterFrozenAfterCancel": {
+        "t0": 114,
+        "t3s": 114,
+        "frozen": true
+      },
+      "duplicateInboundDeduplicated": true,
+      "duplicateCancelReply": "No active turn to cancel.",
+      "attempt1Classification": "docs/rc-d-final-evidence/run-d1-20261223/linux-e2e-attempt1-agent-config-assertion/attempt1-classification.json",
+      "attempt1Disclosure": "First Linux attempt failed yanhuoCoderIdentity because the harness still required pre-P1-1 null agentConfigId. Classification: ACCEPTANCE-HARNESS-FIXTURE-FIXED; final r2 validates the seeded config row identity instead. Not a hidden product failure."
+    },
+    "rendererForensics": {
+      "evidenceIndex": "docs/rc-d-final-evidence/run-d1-20261223/linux-e2e/renderer-evidence-index.json",
+      "crossRestartPreserved": true,
+      "totalEvents": 8664,
+      "phases": [
+        "launch1",
+        "launch2"
+      ],
+      "countsByPhase": {
+        "launch1": {
+          "harness": 9,
+          "network": 4440,
+          "input": 151,
+          "automation": 117
+        },
+        "launch2": {
+          "harness": 5,
+          "network": 3194,
+          "automation": 273,
+          "input": 475
+        }
+      },
+      "note": "Bot-approved run has approvalRequestCount=0 in desktop renderer capture because renderer did not answer the approval; input/automation timeline is still preserved across restart."
+    }
+  },
+  "performance": {
+    "reportMd": "docs/yanhuo-release-d-performance.md",
+    "reportJson": "docs/yanhuo-release-d-performance.json",
+    "hotSwitch": {
+      "localToCloud": {
+        "fileTreeP50Ms": 372,
+        "actionableP50Ms": 681,
+        "actionableP95Ms": 2509,
+        "actionableMaxMs": 3949
+      },
+      "cloudToLocal": {
+        "fileTreeP50Ms": 270,
+        "actionableP50Ms": 530,
+        "actionableP95Ms": 620,
+        "actionableMaxMs": 654
+      },
+      "crossMachineLeaks": 0,
+      "panelRestorationDisclosure": {
+        "terminal": "terminalUsableSinceClickMs was null in all 20 hot-switch cycles because no terminal surface restored within the probe window; absence was not counted as zero.",
+        "agent": "agentUsableSinceClickMs was null in all 10 cloud-to-local cycles; absence was not counted as zero.",
+        "implication": "The passing actionable P50 proves editor interactivity, not restoration of every panel."
+      }
+    },
+    "coldStartAfterRelaunch": {
+      "routeMs": 50.7,
+      "fileTreeMs": null,
+      "explicitFileAccessMs": 18114.7,
+      "explicitFileAccessCorrectTree": true,
+      "traceDeltasMs": {
+        "click": 0,
+        "menuSelect": 0.1,
+        "routeNavStart": 0.5,
+        "workspaceRowReady": 14.5
+      },
+      "rendererHydrationTrace": {
+        "id": 2,
+        "source": "environment-switcher",
+        "trigger": null,
+        "cancelled": false,
+        "staleCommitsBlocked": 0,
+        "deltasMs": {
+          "click": 0,
+          "menuSelect": 0.1,
+          "routeNavStart": 0.5,
+          "workspaceRowReady": 14.5,
+          "hostTargetReady": 11301.8,
+          "liveHostConfirmed": 13207,
+          "hostServiceQueryReady": 15743.3,
+          "chatReady": 15900.5,
+          "gitReady": 17335.3,
+          "fileTreeReady": 17931.4
+        },
+        "stagesMs": {
+          "clickToRouteCommit": null,
+          "routeCommitToWorkspaceRow": null,
+          "workspaceRowToHostTarget": 11287.3,
+          "hostTargetToLiveHostConfirmation": 1905.2,
+          "liveHostToHostServiceQuery": 2536.3,
+          "hostServiceQueryToFileTree": 2188.1,
+          "fileTreeToGitReady": -596.1,
+          "gitReadyToFirstActionable": null
+        },
+        "meta": {
+          "hostUrl": "http://127.0.0.1:4881/hosts/2debfa9c-5781-47b6-afad-458f2ed874e6:ef99a23beb8f0c656e728a459e1d82bd",
+          "chatSessionStatus": "ready",
+          "chatConnection": "open",
+          "gitBranch": "rc-cloud-ws-b",
+          "fileTreeEntryCount": 6,
+          "fromCache": false
+        }
+      },
+      "crossMachineLeaks": 0,
+      "leakWindows": []
+    },
+    "isolatedDeployment": {
+      "firstRuntimeP50Ms": 41546.648699998856,
+      "upgradeRuntimeP50Ms": 31578.42910003662,
+      "evidenceFile": "docs/rc-d-final-evidence/run-d1-20261223/coldstart-isolated-d-final.json",
+      "formalUnchanged": true
+    },
+    "warmPathFloorP50Ms": 4285.5,
+    "eventLoop": {
+      "evidenceFile": "docs/rc-d-final-evidence/run-d1-20261223/agent-a-evidence/event-loop-runtime-workload-runs-summary.json",
+      "workload": "remote runtime fingerprint + package preparation in plain Node, not packaged Electron main",
+      "legacyMaxMedianMs": 2745.172,
+      "convertedMaxMedianMs": 31.277,
+      "legacyMaxRangeMs": [
+        2510.291,
+        3286.237
+      ],
+      "convertedMaxRangeMs": [
+        29,
+        39.453
+      ],
+      "timerLatenessLegacyMedianMs": 2743.269,
+      "timerLatenessConvertedMedianMs": 30.259,
+      "reverseOrderControl": "legacy 2533.360ms vs converted 42.500ms histogram max",
+      "identicalRuntimeHash": "afb278067f64b0ea9e67289e6f784127c364608af7b8d8f7812a61177acd2db3",
+      "limitation": "This is plain Node, not the real Electron main process; it validates libuv/JS event-loop behavior of these implementations but excludes Electron/Chromium/IPC load and production machine noise."
+    }
+  },
+  "independentAudit": {
+    "reportJson": "docs/yanhuo-release-d-independent-audit.json",
+    "reportMd": "docs/yanhuo-release-d-independent-audit.md",
+    "rawEvidence": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/independent-audit-report.json",
+    "verdict": "CONCERNS",
+    "blockingFindings": [],
+    "nonBlockingConcernIds": [
+      "NBC-1",
+      "NBC-2",
+      "NBC-3",
+      "NBC-4",
+      "NBC-5",
+      "NBC-6",
+      "NBC-7",
+      "NBC-8",
+      "NBC-9",
+      "NBC-10"
+    ],
+    "postAuditMainAgentRemediation": [
+      "NBC-7 fixed: regression markdown/json now record 74790 expect() calls.",
+      "NBC-1 disclosure added to desktop regression report plus shell-wrappers-windows-classification.json; tests were not altered after acceptance.",
+      "NBC-9 disclosure carried into release performance/final reports: terminal and agent probe nulls are explicit and acceptance-summary limitations are not treated as measured restoration.",
+      "NBC-10 disclosure carried into final report; no host-service full-suite green claim is made.",
+      "Deep-audit findings L-3/L-5/L-8/L-9/L-10/L-13 and dirty-CLI detail were incorporated into final risk disclosures; no production source was changed after acceptance."
+    ],
+    "completedAtEvidence": "audit report mtime 2026-12-24 03:53:47 +0800; subagent completion reported 10 non-blocking concerns",
+    "deepAudit": {
+      "report": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/deep-independent-audit-report.json",
+      "verdict": "CONCERNS",
+      "recommendation": "conditional-go for the declared scope: Windows packaged desktop + Linux cloud host remote access",
+      "blockingFindings": [],
+      "externalLinuxCorroboration": true,
+      "harnessAttempt1DiffJustified": true,
+      "concernIds": [
+        "M-1",
+        "M-2",
+        "M-3",
+        "L-1",
+        "L-2",
+        "L-3",
+        "L-4",
+        "L-5",
+        "L-6",
+        "L-7",
+        "L-8",
+        "L-9",
+        "L-10",
+        "L-11",
+        "L-12",
+        "L-13",
+        "L-14"
+      ]
+    }
+  },
+  "sourceFreeze": {
+    "summary": "docs/rc-d-final-evidence/run-d1-20261223/source-freeze/source-freeze-summary.json",
+    "rootMerkleSha256": "c696f187d21742ffb839111b5d93444867782b5d0cce23c396d807b7fa080368",
+    "paradevBuildMerkleSha256": "898ecf4a7deed45e5aea03da8b643876e691a479e51ace59ab421dfd697d481b",
+    "trackedDeletions": [
+      "apps/desktop/src/renderer/react-query/projects/useHostProjectIds/index.ts",
+      "apps/desktop/src/renderer/react-query/projects/useHostProjectIds/useHostProjectIds.ts"
+    ],
+    "postFreezeCaveat": "tools/perf-switch/coldstart-isolated-sshd.mjs (untracked acceptance harness) was hardened after the freeze with nested SSH reconnect/partial report support; it is not part of the rc-d2 production package. Release docs/classification JSON were updated after the freeze and do not affect product bytes.",
+    "finalRecheck": {
+      "evidence": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/post-final-source-freeze-delta.json",
+      "paradevBuild": "unchanged=16573 changed=0 missing=0 errors=0 of 16573",
+      "root": "unchanged=669 changed=1 missing=0 errors=0 of 670",
+      "soleRootDelta": "tools/perf-switch/coldstart-isolated-sshd.mjs measurement harness only, not shipped in rc-d2",
+      "paradevBuildLog": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-source-freeze-final-recheck.txt",
+      "rootLog": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-source-freeze-root-final-recheck.txt"
+    }
+  },
+  "residualRisks": [
+    "Cold start remains far above 5s: 18114.7ms first cloud file access after Electron relaunch; largest hydration segment workspaceRowToHostTarget 11287.3ms.",
+    "Terminal restoration latency is unmeasured in hot switching (20/20 null probe cycles); agent input probe null in all 10 cloud-to-local cycles. Editor actionable passes, but not every panel is proven restored.",
+    "macOS crash-port protection is absent in the current @lydell/node-pty slim prebuilt distribution; Windows/Linux evidence does not cover macOS.",
+    "packages/agent-setup shell-wrappers.test.ts has 11 standalone Windows failures classified as stale managed-binary fixtures, POSIX-platform boundaries, and fixture bugs; outside desktop suite but real test debt.",
+    "packages/host-service full unit suite is red on Windows due pre-existing platform/fork debt: Dec-15 turbo log already had 535 fail/163 errors; Release-D probe failures are largely cross-file SUPERSET_HOME_DIR pollution plus slow-machine 5s timeouts, not evidence of a Release-D production regression, but Windows-side regression detection is limited.",
+    "WLU sign-in did not exercise production external browser OAuth click-through; it used controld password sign-in plus persistToken.",
+    "CLI-mode acceptance used yanhuo.exe built 2026-12-19; standalone CLI was not rebuilt as a Release-D artifact.",
+    "UNC leading double-backslash loses one backslash across the Windows→MSYS argv boundary; no click-level CDP acceptance for shell chain.",
+    "Single in-flight SSH/scp commands do not have hard AbortController cancellation; cancellation is enforced at generation/stage boundaries.",
+    "Small synchronous preference-file IO remains on Electron main; low severity and outside ratchet scope.",
+    "Heaviest split RendererRouter test uses about 84% of the 5s timeout budget on this Windows machine.",
+    "A 10-minute test-to-build window is not cryptographically sealed, though timeline and post-freeze verification found no tampering evidence.",
+    "Git working trees remain dirty and paradev-build is detached HEAD; release baseline is not yet a committed tag.",
+    "remote-ide-connectors.json stores bridgeToken/hostServiceSecret without restrictive file mode; Windows profile ACL mitigates but this should be patched.",
+    "workspace-client STALE_TIME_MS 5000->20000 and slow-procedure batching lane separation lack end-to-end stale-window evidence.",
+    "Bounded transitive sync/blocking blind spots remain: machine-id execFileSync probe, legacy home migration cold path, agent-setup plugin sync-fs, ratchet text-scan scope, and yanhuoCoderEngine file-lock spin up to about 1s.",
+    "host-service tests can leave packages/host-service/undefined/worktrees residue; external tests were active during audit, though tracked release diff remained unchanged.",
+    "standalone CLI Dec-19 build manifest records gitDirty:true.",
+    "supply-chain notes: relay-node adds superjson 2.2.6; pty-daemon 0.3.8->0.3.10."
+  ],
+  "gitPlan": {
+    "report": "docs/yanhuo-git-commit-plan.md",
+    "noCommitOrPushPerformed": true,
+    "recommendedMinimumCommits": 9,
+    "detailedCommits": "18 logical groups (Commit 01-17 plus 06A)",
+    "finalWorkspaceStatus": {
+      "root": {
+        "statusLines": 2794,
+        "trackedModified": 35,
+        "trackedDeleted": 0,
+        "untracked": 2759,
+        "textDiff": "21 files, +4299/-428"
+      },
+      "paradevBuild": {
+        "statusLines": 836,
+        "trackedModified": 460,
+        "trackedDeleted": 2,
+        "untracked": 374,
+        "textDiff": "451 files, +24635/-5181"
+      },
+      "note": "counts captured after final docs/evidence generation; refresh immediately before any future authorized commit"
+    }
+  },
+  "installReadiness": {
+    "report": "docs/yanhuo-release-d-install-readiness.md",
+    "formalInstallNotModified": true,
+    "controlledInstallRecommendedAfterBackup": true,
+    "broadRolloutRecommended": false
+  },
+  "redLineCompliance": {
+    "gitCommit": false,
+    "gitPush": false,
+    "formalInstallOverwritten": false,
+    "mobileWebPayloadInstalled": false,
+    "paidModelCalls": 0,
+    "realExternalMessagingPlatform": "not tested/forbidden"
+  },
+  "otherRegression": {
+    "typescript": {
+      "desktop": "exit 0",
+      "hostService": "exit 0",
+      "shared": "exit 0",
+      "agentSetup": "exit 0",
+      "ptyDaemon": "exit 0"
+    },
+    "i18n": "18 locales / 8291 messages each / missing=0 / strict compile pass",
+    "goControlPlane": {
+      "reuseJustified": true,
+      "sourceHash": "2e5f5f722b86645ea61d3247928782b280335f45347a6e8ddb7bcda6b2127ea2",
+      "controldSha256": "ac5ef2b604afa119e54fdc4c5bbeddd9056c6377dae1e26af1867a1247177a1f",
+      "evidence": "identical Go source hash and byte-identical controld.exe to Release-C3; Release-C internal/control PASS 58.974s exit=0 and Bot approval stress PASS 100 races/5.47s remain applicable",
+      "releaseDAdditionalValidation": "rc-d2 packaged Linux e2e exercised the same controld in cloud/Bot/approval/cancel/offline paths"
+    },
+    "hostServiceSuiteLimitation": "NBC-10/M-2: full Windows unit suite remains red from pre-existing platform/fork debt; no full-suite green claim"
+  },
+  "finalCloseoutVerification": {
+    "script": "docs/rc-d-final-evidence/run-d1-20261223/final-closeout-verify.mjs",
+    "report": "docs/rc-d-final-evidence/run-d1-20261223/final-closeout-verification.json",
+    "passCount": 38,
+    "failCount": 0,
+    "scope": [
+      "required deliverables exist",
+      "JSON parse",
+      "markdown local evidence paths",
+      "installer/app.asar/controld hashes rehashed",
+      "no resources/app or mobile payload marker",
+      "headline counts consistent",
+      "deep audit integrated"
+    ]
+  }
+}

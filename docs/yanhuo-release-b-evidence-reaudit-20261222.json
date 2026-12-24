@@ -1,0 +1,249 @@
+{
+  "report": "yanhuo-release-b-evidence-reaudit",
+  "generated_at": "2026-12-22T01:15:00+08:00",
+  "overall_verdict": "partially_substantiated_but_release_evidence_not_ready",
+  "release_recommendation": "HOLD",
+  "recommendation_reason": "核心产品行为多数经本轮独立补证通过，但原 release-b 证据链存在缺失、终态数字冲突、源码不可复现/持续漂移，且 b1 已被 pty-daemon 0.3.10 对应的 b2 工作取代。",
+  "scope_notes": [
+    "未编辑产品源码，未执行 git commit 或 git push。",
+    "未重新运行完整 host-service 3318 测试 oracle；本轮以原始 oracle 复核加关键定向重跑为主。",
+    "未复核阶段五反向 SSH 转发、b2 端到端 UI、安装器安装结果或云端真实环境行为。"
+  ],
+  "independent_artifacts": {
+    "windows_oracle": "docs/rc-b-independent-evidence-audit/windows-oracle-rereview.json",
+    "build_manifest": "docs/rc-b-independent-evidence-audit/build-manifest-rereview.json",
+    "control_plane_drift": "docs/rc-b-independent-evidence-audit/control-plane-source-drift-note.json",
+    "git_safety": "docs/rc-b-independent-evidence-audit/git-safety-rereview.json",
+    "workspace_status_final_snapshot": "docs/rc-b-independent-evidence-audit/workspace-status-final-snapshot.txt",
+    "numeric_summaries": "docs/rc-b-independent-evidence-audit/report-numeric-source-summaries.json",
+    "background_isolated": "docs/rc-b-independent-evidence-audit/background-naming-isolated-default-timeout-rerun.log",
+    "background_full_file": "docs/rc-b-independent-evidence-audit/background-naming-full-file-12s-rerun.log",
+    "go_approval_race": "docs/rc-b-independent-evidence-audit/go-control-host-approval-stress-race-rerun-work.log",
+    "offline_rejection": "docs/rc-b-independent-evidence-audit/workspace-client-offline-rejection-rerun.log",
+    "chat_resume_x3": "docs/rc-b-independent-evidence-audit/chat-runtime-resume-background-isolated-x3-rerun.log"
+  },
+  "questions": [
+    {
+      "id": 1,
+      "topic": "38项清零与FIXED/STILL计数",
+      "verdict": "partial",
+      "finding": "STILL=0 成立：38 个 baseline 测试名无一继续失败。严格分解为 35 个 exact-pass 加 3 个 exact-skip-only；3 个 skip-only 均有 Windows 专用替代测试通过。因此 FIXED=38/38/38全部修复属于过度聚合。",
+      "evidence": [
+        "docs/rc-final-evidence/host-service-test-win-full-a11-era.log:8292-8297",
+        "docs/rc-b-final-evidence/host-service-test-win-full-b1-2x.log:7592-7596",
+        "docs/rc-b-independent-evidence-audit/windows-oracle-rereview.json:3-7",
+        "docs/rc-b-independent-evidence-audit/windows-oracle-rereview.json:469-498"
+      ],
+      "additional_issue": "win-full-b1-2x-analysis.json 将 recap 重复行计入 skip/failure，且把重复 failure 错归到 migration-0019 文件。"
+    },
+    {
+      "id": 2,
+      "topic": "测试削弱迹象",
+      "verdict": "partial_no_direct_weakening_found",
+      "finding": "测试总数增加，a11 的85个唯一skip在b1全部保留；b1新增4个skip均有平台门禁解释，3个POSIX terminal测试有实质Windows替代断言。未发现明确硬skip或删除断言迹象。",
+      "limitations": "release源码不是不可变快照，paradev-build为大尺度脏工作树，无法完整复核a11到release-b的权威源码diff，故不能证明绝对的零削弱。",
+      "evidence": [
+        "docs/rc-b-independent-evidence-audit/windows-oracle-rereview.json:515-532",
+        "paradev-build/packages/host-service/test/integration/terminal.integration.test.ts:238-300",
+        "paradev-build/packages/host-service/test/integration/terminal.integration.test.ts:315-374",
+        "paradev-build/packages/host-service/test/integration/terminal.integration.test.ts:535-613"
+      ]
+    },
+    {
+      "id": 3,
+      "topic": "background-naming唯一失败定性",
+      "verdict": "substantiated_after_independent_rerun_original_chain_incomplete",
+      "finding": "oracle确有唯一5000.57ms超时；原报告的2778ms/3206ms/56of56无原始归档日志。本轮独立重跑：默认预算单项4285.44ms通过，12s全文件56/56通过且目标项3937.48ms通过，支持时序噪声定性。",
+      "evidence": [
+        "docs/rc-b-final-evidence/host-service-test-win-full-b1-2x.log:3860",
+        "docs/rc-b-independent-evidence-audit/background-naming-isolated-default-timeout-rerun.log:13-20",
+        "docs/rc-b-independent-evidence-audit/background-naming-full-file-12s-rerun.log:35",
+        "docs/rc-b-independent-evidence-audit/background-naming-full-file-12s-rerun.log:350-354"
+      ],
+      "residual_risk": "目标测试默认预算下只剩约715ms余量，Windows flake风险仍存在。"
+    },
+    {
+      "id": 4,
+      "topic": "构建清单字段与SHA256抽样",
+      "verdict": "pass_for_b1_integrity_with_scope_limits",
+      "finding": "manifest关键字段正确：controlPlane.reused=false、sourceStale=false、sourceHash=currentSourceHash、sourceFileCount=102、reusedDist=false、reusedControlPlane=false、builtInstaller=true。固定种子20条SHA256抽样全部匹配，既有全量校验6699/6699。",
+      "evidence": [
+        "docs/rc-b-independent-evidence-audit/build-manifest-rereview.json:2-5",
+        "docs/rc-b-independent-evidence-audit/build-manifest-rereview.json:128-169",
+        "docs/rc-b-final-evidence/build-b1.log:2425-2430",
+        "docs/rc-b-final-evidence/integration-verify/sha256-verify-b1.json"
+      ],
+      "limitations": [
+        "yanhuo-remote-v2在审计期间因并行b2工作继续漂移，事后无法从当前工作树复算b1输入hash。",
+        "b1 runtime内pty-daemon为0.3.9，而当前源码为0.3.10，b1不是最终候选。"
+      ]
+    },
+    {
+      "id": 5,
+      "topic": "审批竞态100轮race压测",
+      "verdict": "substantiated_after_independent_rerun_original_chain_incomplete",
+      "finding": "源码确有rounds:=100与严格不变量；原归档没有该测试最终版本的verbose/race输出。本轮使用-race -v -count=1 -work定向重跑，33.53s PASS，package ok 39.889s，EXIT=0，无race输出。",
+      "evidence": [
+        "yanhuo-remote-v2/internal/control/host_approval_stress_test.go:60-86",
+        "yanhuo-remote-v2/internal/control/host_approval_stress_test.go:210-244",
+        "docs/rc-b-independent-evidence-audit/go-control-host-approval-stress-race-rerun-work.log:1-9"
+      ],
+      "caveat": "一次100轮运行是回归证据，不是零竞态的全称证明。"
+    },
+    {
+      "id": 6,
+      "topic": "离线16/16与honeypot零命中",
+      "verdict": "pass_with_minor_numeric_error",
+      "finding": "本轮直接重跑16/16通过，honeypot测试明确通过。原始workspace-client归档只有50/50总摘要，offline部分为间接推导。报告所谓9类操作不准确，源码OPERATIONS数组实际为8个tRPC操作。",
+      "evidence": [
+        "docs/rc-b-independent-evidence-audit/workspace-client-offline-rejection-rerun.log:4-25",
+        "paradev-build/packages/workspace-client/src/lib/offline-rejection.integration.test.ts:253-328",
+        "paradev-build/packages/workspace-client/src/lib/offline-rejection.integration.test.ts:423-426"
+      ]
+    },
+    {
+      "id": 7,
+      "topic": "Git HEAD、异常init提交与四点加固",
+      "verdict": "pass_narrow_with_residual_issues",
+      "finding": "当前HEAD仍为9de33c96e且detached，未出现晚于2026-12-21 08:25的新init提交；13个rogue init总数成立；四点加固源码存在。",
+      "evidence": [
+        "docs/rc-b-independent-evidence-audit/git-safety-rereview.json:2-5",
+        "docs/rc-b-independent-evidence-audit/git-safety-rereview.json:125-126",
+        "paradev-build/packages/host-service/src/runtime/git/simple-git.ts:22-25",
+        "paradev-build/packages/host-service/src/trpc/router/project/utils/resolve-repo.ts:53-61",
+        "paradev-build/packages/host-service/test/setup-env.ts:39-55",
+        "paradev-build/scripts/test-preload.ts:34-57"
+      ],
+      "residual_issues": [
+        "git报告关于所有tree均为73dbeaa3且为空tree的说法错误；首个rogue commit tree为4d0e9718，且这些是空diff而非空tree。",
+        "project-import固件仍对revparse输出直接resolve，空字符串会先变成cwd，见project-import.test.ts:55。",
+        "feature分支和UUID遗留worktree仍存在。"
+      ]
+    },
+    {
+      "id": 8,
+      "topic": "两份报告数字一致性",
+      "verdict": "fail_multiple_inconsistencies",
+      "finding": "host-service oracle、resolve-repo等部分数字一致；但chat-runtime与yanhuo-coder终态数字明显不一致，background和Go race的原始归档缺失，offline的9类表述错误。",
+      "examples": [
+        {
+          "claim": "chat-runtime 575/0",
+          "actual": "574 pass / 4 skip / 1 fail / EXIT=1",
+          "evidence": "docs/rc-b-final-evidence/integration-verify/chat-runtime-win-b1.log:806-811"
+        },
+        {
+          "claim": "yanhuo-coder 408/0",
+          "actual": "归档终态为406 pass / 0 fail",
+          "evidence": "yanhuo-coder-test-final.log:465-468"
+        },
+        {
+          "claim": "offline 9类操作",
+          "actual": "8个tRPC OPERATIONS加presence/WS/control/drop场景",
+          "evidence": "paradev-build/packages/workspace-client/src/lib/offline-rejection.integration.test.ts:253-328"
+        }
+      ]
+    }
+  ],
+  "numeric_consistency": [
+    {
+      "claim": "host-service a11 3167/85/38/3290 and b1 3228/89/1/3318",
+      "status": "accurate",
+      "evidence": "docs/rc-b-independent-evidence-audit/windows-oracle-rereview.json:501-513"
+    },
+    {
+      "claim": "FIXED=38/STILL=0",
+      "status": "partially_accurate",
+      "actual": "STILL=0; strict FIXED evidence is 35 exact-pass plus 3 skip-only with Windows replacements"
+    },
+    {
+      "claim": "terminal 10/3/0 x3",
+      "status": "partially_supported",
+      "actual": "oracle confirms one 10/3/0; x3 raw logs absent"
+    },
+    {
+      "claim": "background isolated 2778ms and 12s 56/56",
+      "status": "original_evidence_missing_but_behavior_reproduced",
+      "actual": "independent 12s run 56/56; target 3937.48ms in full file and 4285.44ms isolated"
+    },
+    {
+      "claim": "13 rogue commits all tree 73dbeaa3",
+      "status": "partially_inaccurate",
+      "actual": "count 13 accurate; tree uniformity claim false"
+    },
+    {
+      "claim": "chat-runtime 575/0",
+      "status": "inaccurate_or_stale",
+      "actual": "574/4/1 EXIT=1 in archived final log; failing test passed 3/3 isolated reruns"
+    },
+    {
+      "claim": "yanhuo-coder 408/0",
+      "status": "unsupported_or_inaccurate",
+      "actual": "archived final log is 406/0"
+    },
+    {
+      "claim": "offline 16/16 and 9 classes",
+      "status": "mixed",
+      "actual": "16/16 accurate; operation classes are 8, not 9"
+    }
+  ],
+  "new_findings": [
+    {
+      "id": "S1",
+      "severity": "high",
+      "title": "发布源码与证据链不可复现",
+      "details": "paradev-build最终快照有464条porcelain状态；根仓库最终快照有110条（含本报告和复核产物）；yanhuo-remote-v2在审计期间继续被b2修改。缺少不可变源码快照。"
+    },
+    {
+      "id": "S2",
+      "severity": "high",
+      "title": "最终报告数字与终态原始日志冲突",
+      "details": "chat-runtime终态EXIT=1被写成575/0；yanhuo-coder归档406/0而报告写408/0。"
+    },
+    {
+      "id": "S3",
+      "severity": "medium",
+      "title": "自动化分析件重复计数并错误归因",
+      "details": "skip物理行178不代表唯一skip；同一failure重复计数；recap伪影被归到migration-0019。"
+    },
+    {
+      "id": "S4",
+      "severity": "medium",
+      "title": "Windows 5s预算附近仍有flaky风险",
+      "details": "background目标测试隔离4285ms通过，余量约715ms；chat压线项隔离约1.7-2.4s。"
+    },
+    {
+      "id": "S5",
+      "severity": "medium",
+      "title": "Git固件空根最内层断言缺失",
+      "details": "project-import.test.ts:55直接resolve(revparse输出)，空字符串会变cwd；目前依赖ceiling兜底。"
+    },
+    {
+      "id": "S6",
+      "severity": "medium",
+      "title": "b1已经不是最终候选",
+      "details": "b1 runtime内pty-daemon 0.3.9，当前源码0.3.10；必须以b2/final重新闭合证据。"
+    },
+    {
+      "id": "S7",
+      "severity": "low",
+      "title": "git安全报告tree措辞错误",
+      "details": "rogue提交是相对父提交零diff，不是Git空tree；首个tree也不是73dbeaa3。"
+    }
+  ],
+  "required_before_release": [
+    "冻结源码输入：授权提交或生成只读源码包加完整SHA256 manifest，并记录两个仓库的HEAD/status/diff hash。",
+    "以冻结源码重建b2/final，确认pty-daemon 0.3.10进入runtime manifest。",
+    "重跑并归档host-service、chat-runtime、yanhuo-coder、Go control/race、offline与必要e2e的原始命令输出和exit code。",
+    "修正报告数字，区分初轮、终态、隔离复跑，所有精确数字必须有文件和行号。",
+    "修复测试分析器的重复计数和文件归因。",
+    "补project-import固件revparse非空断言。",
+    "正式处理Windows 5s预算flaky风险或将其复证流程纳入发布门。"
+  ],
+  "positive_independent_results": {
+    "background_naming_full_file": "56 pass / 0 fail / EXIT=0",
+    "go_approval_stress_race": "PASS 33.53s; package ok 39.889s; EXIT=0; no race output",
+    "offline_rejection": "16 pass / 0 fail / EXIT=0",
+    "chat_resume_failure_isolated_x3": "3/3 pass, about 1.72-1.74s each, EXIT=0",
+    "sha256_sample": "20/20 matched from 6699 entries"
+  }
+}

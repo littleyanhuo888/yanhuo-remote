@@ -1,0 +1,169 @@
+{
+  "task": "Subagent 1 (Priority P0): Bot Worktree Integration & Level 5 Full Takeover",
+  "status": "PASS_LOCAL_AND_PHASE4_READY",
+  "sourceWorktree": {
+    "path": ".worktrees/t-ab7166d4",
+    "branch": "task/t-ab7166d4",
+    "baselineCommit": "8ddb284",
+    "modifiedByThisTask": false
+  },
+  "targetPackage": "yanhuo-remote-v2/internal/control",
+  "filesChanged": {
+    "modified": [
+      "yanhuo-remote-v2/internal/control/auth.go",
+      "yanhuo-remote-v2/internal/control/bot_llm.go",
+      "yanhuo-remote-v2/internal/control/hostagent_client.go",
+      "yanhuo-remote-v2/internal/control/trpc.go",
+      "yanhuo-remote-v2/internal/control/host_workspace_runtime.go",
+      "yanhuo-remote-v2/internal/control/agents.go",
+      "yanhuo-remote-v2/internal/control/host_workspace_test.go"
+    ],
+    "added": [
+      "yanhuo-remote-v2/internal/control/host_session_takeover.go",
+      "yanhuo-remote-v2/internal/control/bot_inbound_commands.go",
+      "yanhuo-remote-v2/internal/control/host_session_takeover_test.go",
+      "yanhuo-remote-v2/internal/control/host_session_takeover_extended_test.go",
+      "yanhuo-remote-v2/internal/control/host_session_takeover_real_test.go",
+      "yanhuo-remote-v2/internal/control/host_session_takeover_probe_test.go",
+      "docs/yanhuo-bot-main-integration.md",
+      "docs/yanhuo-bot-main-integration.json"
+    ]
+  },
+  "preservedMainWIP": [
+    "agent_turns pre-send HostPromptStarted marker and reliable persistence",
+    "stableHostCommandID idempotent command IDs for createSession, prompt, cancelTurn, removeQueuedPrompt, respondToApproval",
+    "agent_session_events.dedupe_key and hostMirrorDedupeKey deduplication",
+    "race-free INSERT-before-channel-message turn deduplication on agent_turns(session_id, prompt_id)",
+    "queued-turn per-session FIFO execution and host cancellation janitor retries",
+    "post-restart host prompt recovery and listSessions harness recovery"
+  ],
+  "sessionIdentityAndDrift": {
+    "tuple": [
+      "organizationId",
+      "machineId",
+      "projectId",
+      "workspaceId",
+      "chatSessionId",
+      "harnessSessionId",
+      "engine",
+      "epoch"
+    ],
+    "resolver": "resolveHostChatSession",
+    "uniqueLiveSuccessorBehavior": "re-resolves strictly within same (organizationId, machineId, workspaceId) sharing harnessSessionId and engine; returns reResolved=true with requestedChatSessionId and resolvedChatSessionId",
+    "ambiguousLiveSuccessorsBehavior": "fails explicitly with HTTP 409 CONFLICT, reason=ambiguous_successor_sessions, and structured candidates array",
+    "crossWorkspaceSuccessorBehavior": "never selected; fails closed",
+    "explicitSessionNoSilentReplacement": true,
+    "hostRestartBehavior": "attach returns 409 CONFLICT; explicit continuation resumes via createSession(resume={harnessSessionId, replacesSessionId})"
+  },
+  "inboundBotRouting": {
+    "entryPoints": [
+      "channelMessage.send -> triggerBotsForChannelMessage -> handleBotInboundMessage (DM and @bot channel mentions)",
+      "agent.inboundMessage -> handleBotInboundMessageAPI",
+      "agent.promptSession -> parseBotCommand -> handleBotInboundMessageAPI (slash takeover commands)"
+    ],
+    "durableBindingColumn": "agent_sessions.host_target_binding",
+    "commands": [
+      "/help",
+      "/machines",
+      "/machine <machineId>",
+      "/workspaces [machineId]",
+      "/workspace <workspaceId> [machineId]",
+      "/catalog [workspaceId]",
+      "/engine <harness> [agentConfigId]",
+      "/model <modelId> [effortId]",
+      "/sessions [workspaceId]",
+      "/attach <chatSessionId>",
+      "/continue [chatSessionId] <prompt>",
+      "/status [chatSessionId]",
+      "/approvals [chatSessionId]",
+      "/approve <approvalId> [session|option <optionId>]",
+      "/reject <approvalId>",
+      "/cancel [turnId]",
+      "/results [chatSessionId]",
+      "/unbind"
+    ],
+    "duplicateInboundDeliveryDeduplicated": true
+  },
+  "verification": {
+    "goVet": {
+      "command": "/c/Go/bin/go.exe vet ./...",
+      "workdir": "yanhuo-remote-v2",
+      "exitCode": 0,
+      "status": "PASS"
+    },
+    "goTestAll": {
+      "command": "/c/Go/bin/go.exe test ./... -count=1",
+      "workdir": "yanhuo-remote-v2",
+      "exitCode": 0,
+      "status": "PASS",
+      "packagesPassed": [
+        "yanhuo-remote-v2/cmd/hostd",
+        "yanhuo-remote-v2/internal/control",
+        "yanhuo-remote-v2/internal/drivers/acp",
+        "yanhuo-remote-v2/internal/drivers/oneshot",
+        "yanhuo-remote-v2/internal/islo",
+        "yanhuo-remote-v2/internal/notify",
+        "yanhuo-remote-v2/internal/providers",
+        "yanhuo-remote-v2/internal/relay",
+        "yanhuo-remote-v2/internal/runtime",
+        "yanhuo-remote-v2/internal/store",
+        "yanhuo-remote-v2/internal/subagent",
+        "yanhuo-remote-v2/internal/supervisor",
+        "yanhuo-remote-v2/internal/tunnel"
+      ]
+    },
+    "goTestLevel5": {
+      "command": "/c/Go/bin/go.exe test ./internal/control/ -run TestLevel5 -count=1 -v",
+      "workdir": "yanhuo-remote-v2",
+      "exitCode": 0,
+      "status": "PASS",
+      "passedCount": 17,
+      "skippedCount": 2,
+      "scenarios": {
+        "A": "PASS",
+        "B": "PASS",
+        "C": "PASS",
+        "D": "PASS",
+        "E": "PASS",
+        "F": "PASS",
+        "G_driftReResolution": "PASS",
+        "G_ambiguousRefusal": "PASS",
+        "G_crossWorkspaceIsolation": "PASS",
+        "H_inboundBotDMAndChannelE2E": "PASS",
+        "I_hostRestartResume": "PASS",
+        "I_controldRestartAttachReconciliation": "PASS",
+        "I_approvalIdempotencyAndConflict": "PASS",
+        "realLinuxHostSharedSession": "SKIPPED_GATED_FOR_PHASE_4",
+        "realProbeDebug": "SKIPPED_GATED_FOR_PHASE_4"
+      }
+    },
+    "goBuildControld": {
+      "command": "/c/Go/bin/go.exe build ./cmd/controld",
+      "workdir": "yanhuo-remote-v2",
+      "exitCode": 0,
+      "status": "PASS"
+    }
+  },
+  "constraintsHonored": {
+    "yanhuo001BoxdModified": false,
+    "paidModelCalls": 0,
+    "realExternalMessagingPlatform": "NOT TESTED",
+    "paradevBuildModified": false,
+    "gitCommitOrPushRun": false
+  },
+  "phase4Readiness": {
+    "testName": "TestLevel5RealLinuxHostSharedSession",
+    "requiredEnvVars": [
+      "YH_LEVEL5_REAL_MACHINE_ID",
+      "YH_LEVEL5_REAL_SSH_ALIAS"
+    ],
+    "optionalEnvVars": [
+      "YH_LEVEL5_REAL_HOST_URL",
+      "YH_LEVEL5_REAL_EVIDENCE",
+      "YH_LEVEL5_REAL_SKIP_SETUP",
+      "YH_LEVEL5_REAL_PROJECT_ID",
+      "YH_LEVEL5_REAL_WORKSPACE_ID",
+      "YH_LEVEL5_REAL_PROBE"
+    ]
+  }
+}

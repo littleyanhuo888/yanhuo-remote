@@ -1,0 +1,47 @@
+{
+  "probedAt": "2026-12-19T14:25:34.899Z",
+  "hostPid": 1137897,
+  "port": "14879",
+  "machineId": "linux-l4-dev-01",
+  "engineBefore": {
+    "status": 200,
+    "mode": "cli",
+    "customCliPath": "/tmp/yanhuo-level3-linux/bin/yanhuo",
+    "machineId": "linux-l4-dev-01",
+    "cli": null
+  },
+  "probe": {
+    "status": 200,
+    "ok": true,
+    "resolvedPath": "/tmp/yanhuo-level3-linux/bin/yanhuo",
+    "version": "0.2.0",
+    "platform": "linux",
+    "modelCount": 2,
+    "diagnostics": {
+      "cliExists": "pass",
+      "version": "pass",
+      "doctor": "pass",
+      "acpInitialize": "pass",
+      "provider": "pass",
+      "models": "pass",
+      "sessionCreate": "pass"
+    }
+  },
+  "workspace": {
+    "projectId": "12fa3128-9f19-452f-838e-98f467a77e6f",
+    "workspaceId": "edf9614b-2ed7-447d-aa60-2bcb9e142415",
+    "repoDir": "/tmp/yanhuo-level3-linux/state/probe-restore-7edee3da/repo"
+  },
+  "session": {
+    "chatSessionId": "3a00ae75-10eb-4213-aaef-cd4385e36126",
+    "harnessSessionId": "yc-01187c8430ff0441",
+    "statusAfterPrompt": "idle",
+    "cliPid": 1142463,
+    "cliCmdline": "/tmp/yanhuo-level3-linux/bin/yanhuo acp",
+    "cliExe": "/tmp/yanhuo-level3-linux/bin/yanhuo",
+    "sawRunning": true,
+    "assistantTextSample": "MOCK_REPLY:RESTORE_PROBE_7edee3da hello-cli-restored",
+    "eventCount": 19
+  },
+  "ok": true
+}

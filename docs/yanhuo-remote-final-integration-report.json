@@ -1,0 +1,1593 @@
+{
+  "schemaVersion": 1,
+  "kind": "yanhuo-remote-final-integration-report",
+  "task": "t-034cfb82",
+  "role": "集成报告助手 / 主 Agent 最终集成与交付汇总",
+  "generatedAt": "2026-12-20T00:50:00+08:00",
+  "timezone": "Asia/Shanghai",
+  "language": "zh-CN",
+  "workspaceRoot": "D:/我下载的/vibe coding/远程访问Windows临时魔改版/yanhuo remote",
+  "worktree": ".worktrees/t-034cfb82",
+  "branch": "task/t-034cfb82",
+  "baseCommit": "8ddb2849",
+  "markdownReport": "docs/yanhuo-remote-final-integration-report.md",
+  "mainDocsSync": {
+    "syncedAt": "2026-12-20T00:52:00+08:00",
+    "copiedEntries": [
+      { "path": "docs/yanhuo-remote-final-integration-report.md", "source": ".worktrees/t-034cfb82/docs/yanhuo-remote-final-integration-report.md", "type": "file", "note": "主检出副本仅调整相对链接与路径说明；worktree 副本保留原 worktree 相对链接" },
+      { "path": "docs/yanhuo-remote-final-integration-report.json", "source": ".worktrees/t-034cfb82/docs/yanhuo-remote-final-integration-report.json", "type": "file" },
+      { "path": "docs/yanhuo-level4-desktop-real.md", "source": ".worktrees/t-e8eb8439/docs/yanhuo-level4-desktop-real.md", "type": "file" },
+      { "path": "docs/yanhuo-level4-desktop-real.json", "source": ".worktrees/t-e8eb8439/docs/yanhuo-level4-desktop-real.json", "type": "file" },
+      { "path": "docs/level4-desktop-evidence/", "source": ".worktrees/t-e8eb8439/docs/level4-desktop-evidence/", "type": "directory", "files": 97, "screenshots": 88, "logs": 9 },
+      { "path": "docs/yanhuo-level5-bot-takeover.md", "source": ".worktrees/t-ab7166d4/docs/yanhuo-level5-bot-takeover.md", "type": "file" },
+      { "path": "docs/yanhuo-level5-bot-takeover-evidence-20261219.json", "source": ".worktrees/t-ab7166d4/docs/yanhuo-level5-bot-takeover-evidence-20261219.json", "type": "file" }
+    ],
+    "preCopyConflictCheck": "主工作区 docs/ 下 7 个目标路径均不存在，无同名不同版本被覆盖",
+    "copyVerification": "复制时 103 个文件逐一计算 SHA-256，源/目标 103/103 一致；随后主检出报告 MD 仅调整相对链接与路径说明，其余 102 个文件保持逐字节一致",
+    "mainReportLinkCheck": { "checkedFrom": "docs/", "totalLinks": 50, "resolvedLinks": 50, "uniqueTargets": 37, "missingLinks": 0 }
+  },
+  "redLinesObserved": {
+    "gitCommitOrPushOrReset": "未执行",
+    "installOrOverwriteFormalClient": "未执行",
+    "realPaidModelCalls": "未调用（全部为回环 mock）",
+    "modifyOtherAgentBusinessCode": "未修改；本任务仅新增两份报告",
+    "realContactMessaging": "未发送",
+    "productionServerConfig": "未修改",
+    "publicPortsExposed": "未开放"
+  },
+  "overallVerdict": {
+    "summary": "Level 1/2/3 PASS；Level 4 PASS（25/25，含说明）；Level 5 PARTIAL；有条件达到准备正式桌面更新的条件，未达到直接发布/正式安装条件。",
+    "readyToPrepareFormalDesktopUpdate": true,
+    "readyToReleaseOrInstall": false,
+    "newFindingsThisRun": [
+      "Electron 隔离测试版（builtAt 2026-12-19T13:38:08.040Z，app.asar 21:37:59）早于 Level 4 的 hostLiveQuery React Compiler P0 修复（22:45:30），测试版不含该修复。",
+      "共享 Linux 测试机 /tmp/yanhuo-level3-linux/bin/yanhuo 在 22:00:03 首次缺失并恢复后，又于 2026-12-19 15:00:03.721Z（23:00:03 上海）再次缺失；当前仍未恢复。Host/Worker/PTY 哈希与进程、回环监听仍正常；桌面自有 ~/.yanhuo-ide/bin/yanhuo 存在且哈希正确。",
+      "独立验收报告完成于 21:54，未覆盖其后 Level 4/5 交付、hostLiveQuery P0 修复与 Agent 6 测试卫生修复。"
+    ]
+  },
+  "deliverableChecklist": [
+    {
+      "id": 1,
+      "requirement": "最终真实系统架构图",
+      "markdownSection": "§1",
+      "jsonKey": "architecture",
+      "status": "covered"
+    },
+    {
+      "id": 2,
+      "requirement": "各子 Agent 任务完成情况",
+      "markdownSection": "§2",
+      "jsonKey": "subAgents",
+      "status": "covered"
+    },
+    {
+      "id": 3,
+      "requirement": "修改/新增文件清单",
+      "markdownSection": "§3",
+      "jsonKey": "fileChanges",
+      "status": "covered"
+    },
+    {
+      "id": 4,
+      "requirement": "本地/云端/Bot 真实调用链",
+      "markdownSection": "§4",
+      "jsonKey": "callChains",
+      "status": "covered"
+    },
+    {
+      "id": 5,
+      "requirement": "完整 Electron 测试版路径",
+      "markdownSection": "§5",
+      "jsonKey": "artifacts.electronTestEdition",
+      "status": "covered"
+    },
+    {
+      "id": 6,
+      "requirement": "Linux 完整运行包路径",
+      "markdownSection": "§6",
+      "jsonKey": "artifacts.linuxRuntimePackage",
+      "status": "covered"
+    },
+    {
+      "id": 7,
+      "requirement": "CLI/Host/Worker SHA-256",
+      "markdownSection": "§7",
+      "jsonKey": "hashes",
+      "status": "covered"
+    },
+    {
+      "id": 8,
+      "requirement": "真实桌面截图与跨机证据索引",
+      "markdownSection": "§8",
+      "jsonKey": "evidenceIndex",
+      "status": "covered"
+    },
+    {
+      "id": 9,
+      "requirement": "文件与工作区隔离验证",
+      "markdownSection": "§9",
+      "jsonKey": "isolation",
+      "status": "covered"
+    },
+    {
+      "id": 10,
+      "requirement": "任务后台持续运行验证",
+      "markdownSection": "§10",
+      "jsonKey": "backgroundContinuity",
+      "status": "covered"
+    },
+    {
+      "id": 11,
+      "requirement": "桌面与 Bot 双向接管验证",
+      "markdownSection": "§11",
+      "jsonKey": "bidirectionalTakeover",
+      "status": "covered"
+    },
+    {
+      "id": 12,
+      "requirement": "审批/取消/断线恢复验证",
+      "markdownSection": "§12",
+      "jsonKey": "approvalCancelReconnect",
+      "status": "covered"
+    },
+    {
+      "id": 13,
+      "requirement": "TypeScript/Go/i18n/自动化测试结果",
+      "markdownSection": "§13",
+      "jsonKey": "tests",
+      "status": "covered"
+    },
+    {
+      "id": 14,
+      "requirement": "各级别 PASS/PARTIAL/FAIL/BLOCKED/NOT TESTED 状态",
+      "markdownSection": "§14",
+      "jsonKey": "levelStatuses",
+      "status": "covered"
+    },
+    {
+      "id": 15,
+      "requirement": "未解决问题与实际复现方法",
+      "markdownSection": "§15",
+      "jsonKey": "unresolvedIssues",
+      "status": "covered"
+    },
+    {
+      "id": 16,
+      "requirement": "是否达到准备正式桌面更新的条件",
+      "markdownSection": "§16",
+      "jsonKey": "formalDesktopUpdateReadiness",
+      "status": "covered"
+    },
+    {
+      "id": 17,
+      "requirement": "正式发布、升级及回滚建议",
+      "markdownSection": "§17",
+      "jsonKey": "releaseUpgradeRollbackRecommendations",
+      "status": "covered"
+    }
+  ],
+  "architecture": {
+    "asciiDiagram": "Windows Electron Renderer -> Electron Main (RemoteIdeConnector / 完整性校验 / 模型反向代理) -> 内置 controld(127.0.0.1:4881) + 本机 Host Service -> 本机 Chat Runtime/ACP -> Project A；RemoteIdeConnector 经真实 SSH 隧道连接 Linux Host Service(仅回环) -> chat-v3/Chat Runtime/PTY -> ACP -> yanhuo acp -> Project B/B2；模型经桌面反向代理回本机回环 mock 127.0.0.1:47891。Bot 客户端 -> controld agent.* -> 内置 relay /v2/control -> 真实 Linux Host Service(共享环境 127.0.0.1:14879) -> 同一 Chat Runtime -> 同一 CLI 会话；模型为 Linux 回环 mock 127.0.0.1:33679。",
+    "verifiedInstances": [
+      {
+        "name": "Windows 本地 Host",
+        "location": "桌面内嵌/托管，隔离 home %LOCALAPPDATA%/YanhuoLevel4Test",
+        "purpose": "Level 4 本机 Project A 与本机会话"
+      },
+      {
+        "name": "Level 4 桌面部署的 Linux Host",
+        "location": "Linux 测试机 /home/boxd/.yanhuo-ide/releases/5d4397d3dde46de401e3f1135bd70a85bf3aeb05c9af98de803555a4d476123e",
+        "machineId": "ef99a23beb8f0c656e728a459e1d82bd",
+        "listener": "仅回环 + SSH 通道",
+        "cli": "/home/boxd/.yanhuo-ide/bin/yanhuo",
+        "purpose": "Level 4 真实 Electron 桌面跨机验收"
+      },
+      {
+        "name": "共享 Linux 联调 Host",
+        "location": "Linux 测试机 /tmp/yanhuo-level3-linux",
+        "machineId": "linux-l4-dev-01",
+        "listener": "127.0.0.1:14879（SSH 本地端口转发）",
+        "mockModel": "127.0.0.1:33679",
+        "purpose": "Level 3 46/46、PTY 8/8、Level 5 场景 A-F 真实 Host 验收"
+      },
+      {
+        "name": "Level 5 Bot 控制面",
+        "location": "本机进程内真实 controld + loopback relay + 测试侧 /v2/control 协议转发桥",
+        "purpose": "真实 Bot 后端 agent.* 调用链；测试侧桥逐帧转发至真实 Linux Host，未使用模拟 clientId 冒充 Bot"
+      }
+    ],
+    "modelPolicy": "所有验收模型调用均走本机或 Linux 回环 OpenAI-compatible SSE mock；未调用真实付费模型。",
+    "unverifiedInArchitecture": [
+      "真实外部消息平台通道（Telegram/Discord/飞书等）未部署、未验证",
+      "真实付费模型/真实外部供应商未调用",
+      "linux-arm64 无实机"
+    ]
+  },
+  "subAgents": [
+    {
+      "taskId": "t-d63eea86",
+      "role": "子 Agent 1：构建、桌面发行包与资源一致性",
+      "status": "DONE",
+      "highlights": [
+        "定位并修复 P0-1：dist 陈旧且复制无门禁、构建无 manifest/版本校验",
+        "新增 runtime-build-manifest、yanhuo-linux-runtime-pack、check-remote-host-runtime、copy-remote-host-service.test、build-isolated-test-edition、remote-host-runtime-manifest",
+        "产出完整 Electron 隔离测试版与 Linux Remote Host 运行包",
+        "构建一致性测试 10 pass / 0 fail / 16 expect",
+        "新 Host/Worker/PTY 哈希 24e9a670... / d22c2bbf... / f4be1725..."
+      ],
+      "deliverables": [
+        "docs/yanhuo-build-runtime-audit.md",
+        "paradev-build/apps/desktop/.cache/yanhuo-electron-test-20261219/release/win-unpacked/YanhuoRemote.exe",
+        "paradev-build/.yanhuo-build/yanhuo-linux-stage-20261219/",
+        "paradev-build/.yanhuo-build/yanhuo-linux-stage-20261219.tgz"
+      ],
+      "notes": "测试版构建早于后续 hostLiveQuery P0 修复；正式发布前需重建。"
+    },
+    {
+      "taskId": "t-91d57e3d",
+      "role": "子 Agent 2：Linux 真机部署与远程基础设施",
+      "status": "DONE / 环境 READY（当前共享 CLI 缺失，见 unresolvedIssues）",
+      "highlights": [
+        "真实 Linux Level 3 46/46 PASS；真实 PTY 8/8 PASS；P1-2 清理/停止自测 8/8 PASS",
+        "隔离根 /tmp/yanhuo-level3-linux 带归属标识；仅回环监听；未开放公网端口",
+        "部署脚本/预检脚本/PTY 验收/mock provider 工具齐全",
+        "记录 22:00:03 外部删除 CLI 事件并于 22:24-22:25 恢复（本任务另发现 23:00:03 再次缺失）"
+      ],
+      "deliverables": [
+        "docs/yanhuo-linux-host-integration.md",
+        "docs/yanhuo-linux-real-test-report-20261219.md",
+        "docs/yanhuo-linux-level3-report-20261219.json",
+        "docs/yanhuo-linux-pty-report-20261219.json",
+        "docs/yanhuo-linux-preflight-selftest-20261219.json",
+        "docs/yanhuo-linux-restore-probe-20261219.json"
+      ]
+    },
+    {
+      "taskId": "t-e8eb8439",
+      "role": "子 Agent 3：桌面双工作区与 Level 4 真实验收",
+      "status": "DONE / Level 4 PASS 25/25（含说明）",
+      "highlights": [
+        "真实完整 Electron IDE（electron-vite dev + CDP 9229 + 隔离 home）经真实 RemoteIdeConnector SSH 通道连接真实 Linux 测试机",
+        "25 项 UI 实操全部 PASS：本地/云端工作区与同名文件隔离、编辑保存与独立读回、Git、独立终端、远端独立 CLI、流式输出、审批拒绝/允许、长命令取消、断网重连恢复原会话、关闭桌面任务继续、重启接管、切回本机、离线禁回退、三目标隔离、跨工作区恢复拒绝",
+        "发现并修复 React Compiler 导致 hostLiveQuery 快照永不更新的 P0；新增 2 条回归测试；hostLiveQuery 12 pass / 0 fail",
+        "本地 controld 数据目录与 connector 偏好按 YANHUO_DESKTOP_HOME 隔离",
+        "88 张真实窗口截图 + 9 份脱敏日志"
+      ],
+      "deliverables": [
+        ".worktrees/t-e8eb8439/docs/yanhuo-level4-desktop-real.md",
+        ".worktrees/t-e8eb8439/docs/yanhuo-level4-desktop-real.json",
+        ".worktrees/t-e8eb8439/docs/level4-desktop-evidence/",
+        ".worktrees/t-e8eb8439/tools/level4-desktop/"
+      ],
+      "notes": "P0 代码修复落于主检出 paradev-build；报告、证据与工具仅在 worktree。第 25 项在真实渲染进程内用 chatTransportFor 触发，非 UI 鼠标入口。"
+    },
+    {
+      "taskId": "t-ab7166d4",
+      "role": "子 Agent 4：Bot 共享云端会话与 Level 5 接管",
+      "status": "DONE / Level 5 PARTIAL",
+      "highlights": [
+        "真实 controld Bot 后端 + 真实 Linux Host，场景 A-F 全部 PASS（TestLevel5RealLinuxHostSharedSession 193.74s）",
+        "新增 agent.listHostSessions / hostSessionState / hostCatalog / attachHostSession / hostTurnState 与 promptSession 的 chatSessionId 续聊",
+        "审批仲裁/去重/幂等/跨用户跨机器跨工作区拒绝，身份链一致",
+        "真实消息平台 NOT TESTED；测试桌面 actor 非 Electron UI",
+        "改动仍在 worktree，未合入主工作区"
+      ],
+      "deliverables": [
+        ".worktrees/t-ab7166d4/docs/yanhuo-level5-bot-takeover.md",
+        ".worktrees/t-ab7166d4/docs/yanhuo-level5-bot-takeover-evidence-20261219.json",
+        ".worktrees/t-ab7166d4/yanhuo-remote-v2/internal/control/host_session_takeover.go",
+        ".worktrees/t-ab7166d4/yanhuo-remote-v2/internal/control/host_session_takeover_test.go",
+        ".worktrees/t-ab7166d4/yanhuo-remote-v2/internal/control/host_session_takeover_real_test.go"
+      ]
+    },
+    {
+      "taskId": "t-54a4d6be",
+      "role": "子 Agent 5：独立质量验收与工程收尾",
+      "status": "DONE（截至 2026-12-19 21:54 时点）",
+      "highlights": [
+        "修复 5 处已知 TypeScript 测试夹具错误，未删测试/未放宽断言/未用 any 或 ts-ignore",
+        "4 个 typecheck、12 项检查全部 PASS",
+        "独立核验 Agent 1/2 交付（Electron 测试版、Linux 运行包、远端哈希、46/46、8/8、8/8）",
+        "发现并列出测试临时目录泄漏、ConPTY 5s 过紧、旧正式安装 Host、陈旧发布缓存、文档计数小误差等问题",
+        "在 Agent 4 worktree 独立跑 Go 测试 114 PASS / 0 FAIL / 6 SKIP"
+      ],
+      "deliverables": [
+        "docs/yanhuo-final-independent-audit.md",
+        ".worktrees/t-54a4d6be/.audit-tmp/"
+      ],
+      "notes": "报告完成时 Level 4/5 尚在进行；后续 Level 4/5 交付、hostLiveQuery P0 修复与 Agent 6 测试卫生修复均未回写进该独立验收。"
+    },
+    {
+      "taskId": "t-55e58dae",
+      "role": "子 Agent 6：测试工程收尾",
+      "status": "DONE",
+      "highlights": [
+        "CLI 406 项、chat-runtime commandsRecovery 15 项、Host 121 回归、ConPTY 修复后单轮临时目录增量均为 0",
+        "ConPTY 首屏等待 5s->15s、清理重试与进程终止健壮化；中文路径/中文 TEMP 下连续 3 轮 6/6 PASS",
+        "3 个 typecheck 通过；修正主检出文档 3 处计数",
+        "历史临时目录仅统计未删除"
+      ],
+      "deliverables": [
+        ".worktrees/t-55e58dae/docs/yanhuo-test-hygiene-conpty-recheck-20261219.md",
+        ".worktrees/t-55e58dae/docs/evidence-test-hygiene-20261219/"
+      ]
+    },
+    {
+      "taskId": "t-034cfb82",
+      "role": "集成报告助手（本任务）",
+      "status": "DONE",
+      "highlights": [
+        "读取各子 Agent 交付件与原始 JSON/日志，重新计算关键 SHA-256 并核对路径/数量",
+        "只读 SSH 复核 Linux 测试环境当前状态，发现共享 CLI 第二次缺失",
+        "新增 docs/yanhuo-remote-final-integration-report.md 与 .json",
+        "未改其他 Agent 代码"
+      ],
+      "deliverables": [
+        "docs/yanhuo-remote-final-integration-report.md",
+        "docs/yanhuo-remote-final-integration-report.json"
+      ]
+    }
+  ],
+  "fileChanges": [
+    {
+      "agent": "t-d63eea86",
+      "repo": "paradev-build",
+      "modified": [
+        "packages/host-service/build.ts",
+        "packages/pty-daemon/build.ts",
+        "packages/host-service/scripts/level3-linux-stage.ts",
+        "apps/desktop/scripts/copy-remote-host-service.ts",
+        "apps/desktop/scripts/check-runtime-dependencies.ts",
+        "apps/desktop/scripts/validate-native-runtime.ts",
+        "apps/desktop/src/main/lib/remote-ide-connector.ts (仅资源解析/导入部分)",
+        "apps/desktop/package.json (scripts)"
+      ],
+      "added": [
+        "packages/host-service/scripts/runtime-build-manifest.ts",
+        "packages/host-service/scripts/yanhuo-linux-runtime-pack.ts",
+        "apps/desktop/scripts/check-remote-host-runtime.ts",
+        "apps/desktop/scripts/copy-remote-host-service.test.ts",
+        "apps/desktop/scripts/build-isolated-test-edition.ts",
+        "apps/desktop/src/main/lib/remote-host-runtime-manifest.ts",
+        "docs/yanhuo-build-runtime-audit.md"
+      ],
+      "buildOutputs": [
+        "paradev-build/packages/host-service/dist/",
+        "paradev-build/packages/pty-daemon/dist/",
+        "paradev-build/apps/desktop/dist/resources/remote-host/",
+        "paradev-build/.yanhuo-build/yanhuo-linux-stage-20261219/",
+        "paradev-build/.yanhuo-build/yanhuo-linux-stage-20261219.tgz",
+        "paradev-build/apps/desktop/.cache/yanhuo-electron-test-20261219/"
+      ]
+    },
+    {
+      "agent": "t-91d57e3d",
+      "repo": "paradev-build + docs",
+      "modified": [
+        "paradev-build/packages/host-service/scripts/level3-linux-stage.ts (--out-dir 防护)",
+        "paradev-build/packages/host-service/scripts/level3-linux-preflight.sh",
+        "paradev-build/packages/host-service/scripts/level3-linux-real-integration.mjs"
+      ],
+      "added": [
+        "paradev-build/packages/host-service/scripts/level3-linux-deploy.ps1",
+        "paradev-build/packages/host-service/scripts/level3-linux-pty-terminal.mjs",
+        "paradev-build/packages/host-service/scripts/level3-linux-mock-provider.mjs",
+        "docs/yanhuo-linux-host-integration.md",
+        "docs/yanhuo-linux-real-test-report-20261219.md",
+        "docs/yanhuo-linux-level3-report-20261219.json",
+        "docs/yanhuo-linux-pty-report-20261219.json",
+        "docs/yanhuo-linux-preflight-selftest-20261219.json",
+        "docs/yanhuo-linux-restore-probe-20261219.json"
+      ]
+    },
+    {
+      "agent": "t-e8eb8439",
+      "repo": "paradev-build + worktree t-e8eb8439",
+      "modified": [
+        "paradev-build/apps/desktop/src/renderer/hooks/host-service/hostLiveQuery/hostLiveQuery.ts (P0 修复)",
+        "paradev-build/apps/desktop/src/renderer/hooks/host-service/hostLiveQuery/hostLiveQuery.test.ts (+2 回归测试)",
+        "paradev-build/apps/desktop/src/main/lib/local-control-plane.ts",
+        "paradev-build/apps/desktop/src/main/lib/remote-ide-connector.ts (2 行隔离 home)"
+      ],
+      "added": [
+        ".worktrees/t-e8eb8439/tools/level4-desktop/ (18 个脚本)",
+        ".worktrees/t-e8eb8439/docs/yanhuo-level4-desktop-real.md",
+        ".worktrees/t-e8eb8439/docs/yanhuo-level4-desktop-real.json",
+        ".worktrees/t-e8eb8439/docs/level4-desktop-evidence/screenshots/ (88 张)",
+        ".worktrees/t-e8eb8439/docs/level4-desktop-evidence/logs/ (9 份)"
+      ]
+    },
+    {
+      "agent": "t-ab7166d4",
+      "repo": "yanhuo-remote-v2 + worktree t-ab7166d4",
+      "modified": [
+        "yanhuo-remote-v2/internal/control/agents.go",
+        "yanhuo-remote-v2/internal/control/bot_llm.go",
+        "yanhuo-remote-v2/internal/control/host_workspace_runtime.go",
+        "yanhuo-remote-v2/internal/control/hostagent_client.go",
+        "yanhuo-remote-v2/internal/control/trpc.go",
+        "yanhuo-remote-v2/internal/control/host_workspace_test.go"
+      ],
+      "added": [
+        "yanhuo-remote-v2/internal/control/host_session_takeover.go",
+        "yanhuo-remote-v2/internal/control/host_session_takeover_test.go",
+        "yanhuo-remote-v2/internal/control/host_session_takeover_real_test.go",
+        "yanhuo-remote-v2/internal/control/host_session_takeover_probe_test.go",
+        "docs/yanhuo-level5-bot-takeover.md",
+        "docs/yanhuo-level5-bot-takeover-evidence-20261219.json"
+      ],
+      "mergeStatus": "仅在 worktree t-ab7166d4，未合入主工作区"
+    },
+    {
+      "agent": "t-54a4d6be",
+      "repo": "paradev-build + worktree t-54a4d6be",
+      "modified": [
+        "paradev-build/packages/chat-runtime/src/commands/commands/commandsRecovery.test.ts",
+        "paradev-build/apps/desktop/src/renderer/hooks/host-service/hostLiveQuery/hostLiveQuery.hook.test.tsx",
+        "paradev-build/apps/desktop/src/renderer/hooks/host-service/useDiffStats/useDiffStats.test.tsx",
+        "paradev-build/apps/desktop/src/renderer/hooks/host-service/useGitStatus/useGitStatus.test.tsx",
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/_dashboard/workspace/$workspaceId/components/StoredChatTranscript/StoredChatTranscript.test.tsx"
+      ],
+      "added": [
+        "docs/yanhuo-final-independent-audit.md",
+        ".worktrees/t-54a4d6be/.audit-tmp/ (未跟踪原始日志)"
+      ]
+    },
+    {
+      "agent": "t-55e58dae",
+      "repo": "yanhuo-coder + paradev-build + worktree t-55e58dae",
+      "modified": [
+        "yanhuo-coder/tests/helpers/mockAcpAgent.ts",
+        "yanhuo-coder/ 23 个测试/压力/基准脚本文件（unit 11、integration 10、stress/context-stress.ts、benchmarks/harness.test.ts；另有 helpers/tempDirs.ts）",
+        "yanhuo-coder/scripts/windows-pty-acceptance.py",
+        "paradev-build/packages/chat-runtime/src/testing/testRuntime/testRuntime.ts",
+        "paradev-build/packages/chat-runtime/src/testing/testRuntime/index.ts",
+        "paradev-build/packages/chat-runtime/src/commands/commands/commandsRecovery.test.ts",
+        "paradev-build/packages/host-service/src/chat-v3/acpLaunch.test.ts",
+        "paradev-build/packages/host-service/src/trpc/router/agents/agents.test.ts",
+        "paradev-build/packages/host-service/test/helpers/createTestHost.ts",
+        "paradev-build/packages/host-service/test/helpers/git-fixture.ts",
+        "docs/yanhuo-build-runtime-audit.md (计数修正)",
+        "docs/yanhuo-linux-real-test-report-20261219.md (计数修正)"
+      ],
+      "added": [
+        "yanhuo-coder/tests/helpers/tempDirs.ts",
+        "docs/yanhuo-test-hygiene-conpty-recheck-20261219.md",
+        "docs/evidence-test-hygiene-20261219/ (13 份日志)"
+      ]
+    },
+    {
+      "agent": "t-034cfb82",
+      "repo": "worktree t-034cfb82",
+      "modified": [],
+      "added": [
+        "docs/yanhuo-remote-final-integration-report.md",
+        "docs/yanhuo-remote-final-integration-report.json"
+      ]
+    }
+  ],
+  "callChains": {
+    "local": {
+      "flow": "Electron Renderer -> IPC/tRPC -> Electron Main/内置 controld(127.0.0.1:4881) -> 本机 Host Service -> Chat Runtime -> ACP Adapter -> 本机 builtin/Yanhuo CLI/其他 ACP -> 本机 Project A -> 回环 mock 127.0.0.1:47891",
+      "verifiedFacts": [
+        "Level 4 本机 Project A 工作区 d49464cf-... 创建成功，流式回复正常（mock seq=1）",
+        "本机 Project A 与云端 Project B 文件/Git/会话/工作区状态隔离"
+      ]
+    },
+    "cloudDesktop": {
+      "flow": "Electron Renderer（真实 UI，CDP 9229）-> Electron Main RemoteIdeConnector（SSH 探针/部署/完整性校验/反向隧道/模型反向代理）-> 真实 Linux Host Service（~/.yanhuo-ide/releases/5d4397d3...）-> chat-v3 HTTP/WS -> Chat Runtime -> ACP Adapter -> /home/boxd/.yanhuo-ide/bin/yanhuo acp -> /tmp/yanhuo-level4-desktop/project-b -> 模型回本机回环 mock 127.0.0.1:47891",
+      "verifiedFacts": [
+        "远端桌面部署运行包哈希与构建产物逐字节一致：host 24e9a670...、worker d22c2bbf...、pty f4be1725...",
+        "桌面独立 CLI 6b6aa917...，版本 yanhuo 0.2.0",
+        "RemoteIdeConnector 首次部署 99.4s，复用既有 Host 9.2s，断网自动重连 32.3s"
+      ]
+    },
+    "bot": {
+      "flow": "Bot 客户端（隔离测试入口）-> HTTP/tRPC controld agent.* -> runBotTurn/attachHostWorkspaceTurn -> 内置 relay /hosts/{org}:{machine}/... (/v2/control stream:dial) -> 测试侧 relay 转发桥（实现 Host 端 /v2/control 协议，逐帧转发）-> SSH 隧道 -> 真实 Linux Host Service（共享环境 127.0.0.1:14879）-> chat-v3 -> 同一 Chat Runtime -> 同一 ACP 会话 -> 同一 yanhuo acp -> /tmp/yanhuo-level5-bot/project-b -> Linux 回环 mock 127.0.0.1:33679",
+      "verifiedFacts": [
+        "TestLevel5RealLinuxHostSharedSession 193.74s PASS；status=PASS",
+        "bridgeRequests: createSession=1, prompt=2, respondToApproval=5, cancelTurn=6, streams=7",
+        "isolation: homeIsolated=true, operatorProvidersRead=false, localModelSelectionAvailable=false, seedKind=host-workspace, seedMachineId=linux-l4-dev-01, failFastVerified=true",
+        "paidModelCalls=0；hostRestarts=0；无 Bot 直连 Host 旁路"
+      ],
+      "boundaries": [
+        "真实消息平台 NOT TESTED（测试机未部署远程消息通道）",
+        "桌面 actor 为同协议/同隧道客户端，不是 Electron UI",
+        "模型为回环 mock"
+      ]
+    }
+  },
+  "artifacts": {
+    "electronTestEdition": {
+      "name": "Yanhuo Remote 隔离 Electron 测试版",
+      "relativePath": "paradev-build/apps/desktop/.cache/yanhuo-electron-test-20261219/release/win-unpacked/YanhuoRemote.exe",
+      "absolutePath": "D:/我下载的/vibe coding/远程访问Windows临时魔改版/yanhuo remote/paradev-build/apps/desktop/.cache/yanhuo-electron-test-20261219/release/win-unpacked/YanhuoRemote.exe",
+      "rootDir": "paradev-build/apps/desktop/.cache/yanhuo-electron-test-20261219",
+      "platform": "win32-x64",
+      "desktopVersion": "2.0.12",
+      "form": "解包目录测试版（--dir win-unpacked），未生成 NSIS 安装包",
+      "builtAt": "2026-12-19T13:38:08.040Z",
+      "asarLastWriteTimeLocal": "2026-12-19 21:37:59 +08:00",
+      "hashes": {
+        "YanhuoRemote.exe": "b03997d0e3e6e53af7f6dddbc4c524f483d30d759a5ce5e9389435728100392f",
+        "app.asar": "6a9aeb7498c17ed0da4ee26c154d2c7bdf026f8f1f99bd2d5d9587b66299c400",
+        "BUILD-MANIFEST.json": "ac376b20b033bcc90050aa468bd9572c8752cb8ce5aa8b6b1693f4d75dec3772",
+        "SHA256SUMS.txt": "c15382691883e1ce3747d1940abbe14cf01f34a87a8b72333736d02bc693a09c",
+        "remote-host/host-service.js": "24e9a670e3b7b93edd07cd498234408875e5c9695296d5acb65578d8a656f04e",
+        "remote-host/runtime-manifest.json": "96f774ccf4226002081afa8a4331cc623d9ef9ba45565ef57ebcefc9b353db23"
+      },
+      "sizes": {
+        "YanhuoRemote.exe": 246024192,
+        "app.asar": 148203799,
+        "BUILD-MANIFEST.json": 3424,
+        "SHA256SUMS.txt": 790361
+      },
+      "checks": {
+        "resourcesAppAbsent": true,
+        "remoteHostFiles": 144,
+        "remoteHostMatchesDist": true,
+        "appAsarOver50MB": true,
+        "smokeLaunchTitle": "烟火Remote",
+        "smokeCleanExitNoResidual": true
+      },
+      "caveats": [
+        "早于 Level 4 hostLiveQuery P0 修复构建（builtAt 13:38Z / asar 21:37:59 vs 修复 22:45:30），不包含该 P0 修复",
+        "Level 4 25 项验收在 electron-vite dev 上完成，不是在此打包件上完成",
+        "未生成 NSIS 安装包/自动更新清单；正式发布前必须重建并复验"
+      ],
+      "failedLegacyDirNotDeliverable": "paradev-build/.yanhuo-build/electron-test-20261219"
+    },
+    "linuxRuntimePackage": {
+      "stageDir": "paradev-build/.yanhuo-build/yanhuo-linux-stage-20261219/",
+      "tarball": "paradev-build/.yanhuo-build/yanhuo-linux-stage-20261219.tgz",
+      "tarballAbsolutePath": "D:/我下载的/vibe coding/远程访问Windows临时魔改版/yanhuo remote/paradev-build/.yanhuo-build/yanhuo-linux-stage-20261219.tgz",
+      "tarballBytes": 44144865,
+      "tarballSha256": "63df780c47981f896d2f8ceaae9c78b5d509c0db65748c4f640b200037d56276",
+      "tarEntries": 196,
+      "sha256sumsItems": 149,
+      "agentTemplatesFiles": 49,
+      "forbiddenLinuxArtifacts": [],
+      "contents": [
+        "bin/yanhuo",
+        "bin/build-manifest.json",
+        "host-runtime/host-service.js",
+        "host-runtime/host-worker.js",
+        "host-runtime/pty-daemon.js",
+        "host-runtime/package.json",
+        "host-runtime/build-manifest.json",
+        "host-runtime/drizzle/",
+        "host-runtime/chat-migrations/",
+        "host-runtime/agent-templates/",
+        ".yanhuo-stage-root.json",
+        "stage-manifest.json",
+        "SHA256SUMS.txt"
+      ],
+      "dependencyPolicy": "不包含 node_modules/.node/.dll/.exe/.pdb；host-runtime/package.json 声明 8 项依赖，由目标机 npm install --omit=dev 拉取 Linux x64 预构建",
+      "deployment": {
+        "sharedTestRoot": "/tmp/yanhuo-level3-linux",
+        "machineId": "linux-l4-dev-01",
+        "hostListener": "127.0.0.1:14879",
+        "mockListener": "127.0.0.1:33679",
+        "currentSharedCliPresent": false,
+        "currentSharedCliNote": "2026-12-19 15:00:03.721Z（23:00:03 上海）再次缺失，仅剩 bin/build-manifest.json；Host/Worker/PTY 哈希与进程仍正常",
+        "desktopOwnRuntime": {
+          "path": "/home/boxd/.yanhuo-ide/releases/5d4397d3dde46de401e3f1135bd70a85bf3aeb05c9af98de803555a4d476123e",
+          "cliPath": "/home/boxd/.yanhuo-ide/bin/yanhuo",
+          "cliSha256": "6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961",
+          "cliPresent": true
+        }
+      },
+      "stageManifestHighlights": {
+        "hostBuildBuiltAt": "2026-12-19T13:07:47.692Z",
+        "hostBuildSourceHash": "fde41831754869ce8228662a54ef065a750f6c92a1effa8dedb938c711512b78",
+        "hostBuildSourceCount": 2052,
+        "markers": {
+          "yanhuoCoderEngineProbe": true,
+          "yanhuoCoderEngineSet": true,
+          "strictResume": true
+        },
+        "ptyDaemonSourceHash": "9f0cc4c62505efd92e210b4666477402853b585b7fa7221b1ed321ac3d2f57ba",
+        "runtimePackageJsonSha256": "1f15339950fc5f41d105129419bb69fd012422cb1831c3deb4435105911d513a",
+        "agentTemplatesSha256": "d715a768093470c44591d794e7358452d9b8a26c01b85ef8e8e160fa698a6fb6",
+        "candidateCliSourceHash": "ac18182f0d8d20a7f0df06ece7c1ad09a8bfad9bce1a1bd62b68c8a89d13990d"
+      }
+    },
+    "oldVersions": {
+      "formalInstallHost": "%LOCALAPPDATA%/Programs/YanhuoRemote/resources/resources/remote-host/host-service.js",
+      "formalInstallHostSha256": "1f667f6f8d34dbaccf6629419f8188f131e478f070ff80336d9760c8a35ca4ab",
+      "formalInstallHostBytes": 7198405,
+      "staleCacheHost": "paradev-build/apps/desktop/release/latest/win-unpacked/resources/resources/remote-host/host-service.js",
+      "staleCacheHostSha256": "1f667f6f8d34dbaccf6629419f8188f131e478f070ff80336d9760c8a35ca4ab",
+      "oldMarkers": {
+        "yanhuoCoderEngineProbe": false,
+        "yanhuoCoderEngineSet": false,
+        "strictResume": false
+      },
+      "formalInstallNote": "按红线未覆盖；check-remote-host-runtime.ts 对正式安装目录预期 exit 1；正式发布前必须更新"
+    }
+  },
+  "hashes": {
+    "cli": {
+      "sourceHash": "ac18182f0d8d20a7f0df06ece7c1ad09a8bfad9bce1a1bd62b68c8a89d13990d",
+      "linuxX64": {
+        "path": "yanhuo-coder/dist-candidate-20261219/linux-x64/yanhuo",
+        "bytes": 91236320,
+        "sha256": "6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961"
+      },
+      "windowsX64": {
+        "path": "yanhuo-coder/dist-candidate-20261219/windows-x64/yanhuo.exe",
+        "bytes": 96820224,
+        "sha256": "26e1c83aaf788232aa34c82daaea68568ad710abbae4666f0496ad1e636040e6"
+      },
+      "linuxArm64": {
+        "path": "yanhuo-coder/dist-candidate-20261219/linux-arm64/yanhuo",
+        "bytes": 90753832,
+        "sha256": "8912c80f37fb5e916ba44a77e99b26106adb869ec65e95e001d4cd1fc3b099d3",
+        "testedOnHardware": false
+      },
+      "bundle": {
+        "path": "yanhuo-coder/dist-candidate-20261219/bundle/yanhuo.mjs",
+        "bytes": 787984,
+        "sha256": "6396265859430f11f97eda831fccbf84aeafb0f2f9bd1962bcdbbfc1aab4f6c9"
+      }
+    },
+    "hostRuntime": {
+      "hostService": {
+        "sha256": "24e9a670e3b7b93edd07cd498234408875e5c9695296d5acb65578d8a656f04e",
+        "bytes": 7282234
+      },
+      "hostWorker": {
+        "sha256": "d22c2bbf3039a51d7fe219551bb8f539243dd3b5aa0b334ee25b7f21cebb4196",
+        "bytes": 751111
+      },
+      "ptyDaemon": {
+        "sha256": "f4be1725ea3dcb31f4e0f671d7a70dad88a58a2e16b4f0ce147b92875505b199",
+        "bytes": 235341
+      },
+      "runtimeManifest": {
+        "sha256": "96f774ccf4226002081afa8a4331cc623d9ef9ba45565ef57ebcefc9b353db23",
+        "bytes": 29524
+      },
+      "hostBuildManifest": {
+        "sha256": "512893351cf62e94bb3711a99cf779e2153ead8c6253b578b0f0592739412619",
+        "bytes": 193862
+      },
+      "ptyBuildManifest": {
+        "sha256": "f450ece1f57ec32b67b7049e211f68c268dd9e3e74e1bbb8bb51e7f2a74be607",
+        "bytes": 8661
+      },
+      "sourceHashes": {
+        "hostService": "fde41831754869ce8228662a54ef065a750f6c92a1effa8dedb938c711512b78",
+        "ptyDaemon": "9f0cc4c62505efd92e210b4666477402853b585b7fa7221b1ed321ac3d2f57ba"
+      }
+    },
+    "linuxStage": {
+      "tarball": "63df780c47981f896d2f8ceaae9c78b5d509c0db65748c4f640b200037d56276",
+      "sha256sumsTxt": "38c86a66478166ad36d14b93788febbd768f5b00207d7116f62a73908c5f72e2",
+      "binYanhuo": "6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961"
+    },
+    "electronTestEdition": {
+      "exe": "b03997d0e3e6e53af7f6dddbc4c524f483d30d759a5ce5e9389435728100392f",
+      "appAsar": "6a9aeb7498c17ed0da4ee26c154d2c7bdf026f8f1f99bd2d5d9587b66299c400",
+      "buildManifest": "ac376b20b033bcc90050aa468bd9572c8752cb8ce5aa8b6b1693f4d75dec3772",
+      "sha256sumsTxt": "c15382691883e1ce3747d1940abbe14cf01f34a87a8b72333736d02bc693a09c"
+    },
+    "oldHost": "1f667f6f8d34dbaccf6629419f8188f131e478f070ff80336d9760c8a35ca4ab",
+    "verificationNote": "本任务 2026-12-20 00:44-00:49 在主检出与构建产物上重新计算，与各交付文档及 manifest 一致；远端共享 Host/Worker/PTY 与桌面自有 CLI 亦经只读 SSH 复核一致（共享 bin/yanhuo 当前缺失）。"
+  },
+  "evidenceIndex": {
+    "level4": {
+      "report": ".worktrees/t-e8eb8439/docs/yanhuo-level4-desktop-real.md",
+      "json": ".worktrees/t-e8eb8439/docs/yanhuo-level4-desktop-real.json",
+      "evidenceRoot": ".worktrees/t-e8eb8439/docs/level4-desktop-evidence",
+      "screenshotsDir": ".worktrees/t-e8eb8439/docs/level4-desktop-evidence/screenshots",
+      "screenshotCount": 88,
+      "logsDir": ".worktrees/t-e8eb8439/docs/level4-desktop-evidence/logs",
+      "logs": [
+        {
+          "name": "results.json",
+          "bytes": 20082,
+          "purpose": "25 项逐条记录（全 PASS）"
+        },
+        {
+          "name": "remote-readbacks.jsonl",
+          "bytes": 82889,
+          "purpose": "53 条独立 SSH 只读核查原始 JSON"
+        },
+        {
+          "name": "mock-model-requests.jsonl",
+          "bytes": 3037,
+          "purpose": "16 条回环 mock 模型请求，无付费模型"
+        },
+        {
+          "name": "cross-workspace-resume.json",
+          "bytes": 1105,
+          "purpose": "第 25 项跨工作区恢复拒绝原文与断言"
+        },
+        {
+          "name": "metrics.json",
+          "bytes": 1697,
+          "purpose": "切换/建立耗时、资源与卡顿记录"
+        },
+        {
+          "name": "main-process-filtered.log",
+          "bytes": 29786,
+          "purpose": "主进程 remote-ide 连接阶段日志（脱敏）"
+        },
+        {
+          "name": "console.jsonl",
+          "bytes": 34086,
+          "purpose": "渲染进程控制台记录"
+        },
+        {
+          "name": "wslog-reload.json",
+          "bytes": 2461,
+          "purpose": "事件总线 WS 握手记录"
+        },
+        {
+          "name": "wslog-reload2.json",
+          "bytes": 1489,
+          "purpose": "事件总线 WS 握手记录"
+        }
+      ],
+      "toolsDir": ".worktrees/t-e8eb8439/tools/level4-desktop",
+      "screenshotFiles": [
+        "01-initial-window.png",
+        "02-after-signin.png",
+        "03-new-workspace.png",
+        "04-project-menu.png",
+        "05-after-folder-click.png",
+        "06-after-folder-click.png",
+        "07-environment-switcher-connected.png",
+        "08-clone-dialog.png",
+        "09-clone-dialog-filled.png",
+        "10-project-a-selected.png",
+        "11-local-original-folder-mode.png",
+        "12-local-prompt-typed.png",
+        "13-local-before-submit.png",
+        "14-workspaces-page.png",
+        "15-workspace-a-opened.png",
+        "16-env-menu-before-cloud-select.png",
+        "17-cloud-machine-selected.png",
+        "18-remote-folder-dialog.png",
+        "18b-remote-folder-dialog.png",
+        "19-after-relaunch.png",
+        "20-after-remote-open.png",
+        "22-cloud-project-selected.png",
+        "23-cloud-workspace-before-create.png",
+        "24-cloud-workspace-b.png",
+        "25-cloud-workspace-b-2.png",
+        "26-cloud-changes-tab.png",
+        "27-cloud-file-tree.png",
+        "28-cloud-file-tree.png",
+        "29-plus-click.png",
+        "30-cloud-files-pane.png",
+        "31-cloud-shared-txt-open.png",
+        "32-cloud-shared-txt-edited-saved.png",
+        "33-cloud-shared-txt-edited-saved.png",
+        "34-cloud-terminal-open.png",
+        "35-cloud-terminal-commands.png",
+        "36-settings-agents.png",
+        "36-settings.png",
+        "37-settings-agents.png",
+        "38-engine-card.png",
+        "39-engine-cli-selected.png",
+        "40-engine-cli-probed.png",
+        "41-engine-cli-probed-ok.png",
+        "41b-current.png",
+        "42-cli-path-typed.png",
+        "43-engine-cli-probed-ok.png",
+        "43b-engine-cli-active-probed.png",
+        "44-back-in-cloud-workspace.png",
+        "45-new-chat-pane.png",
+        "46-new-chat-pane.png",
+        "47-after-chat-click.png",
+        "48-new-chat-yanhuo-mock-model.png",
+        "49-cloud-cli-session-streaming.png",
+        "49a-cli-session-prompt-typed.png",
+        "50-approval-deny-prompt.png",
+        "51-after-deny-prompt.png",
+        "52-approval-denied.png",
+        "52b-approval-denied-result.png",
+        "53-approval-allow-card.png",
+        "54-approval-allowed-result.png",
+        "54b-approval-allowed-result.png",
+        "55-run-long-approval.png",
+        "56-run-long-running.png",
+        "57-run-long-cancelled.png",
+        "57b-run-long-cancelled.png",
+        "58-slow-stream-before-disconnect.png",
+        "58-slow-stream-state.png",
+        "59-network-disconnected.png",
+        "60-after-reconnect.png",
+        "61-reconnected-session.png",
+        "62-history-verified-after-reconnect.png",
+        "63-run-long-2.png",
+        "64-run-long-2-running.png",
+        "65-desktop-relaunched.png",
+        "66-desktop-relaunched-session-running.png",
+        "67-third-runlong.png",
+        "68-current-state.png",
+        "69-pending-approval-after-relaunch.png",
+        "70-runlong-started-before-close.png",
+        "71-relaunch-takeover-running.png",
+        "72-switched-back-local.png",
+        "73-env-menu-cloud-offline.png",
+        "74-offline-cloud-click-no-fallback.png",
+        "75-new-workspace-b2.png",
+        "76-cloud-b2-created.png",
+        "77-cloud-b2-workspace.png",
+        "78-cloud-b2-clean-changes.png",
+        "79-before-measure.png",
+        "80-after-switch-local.png"
+      ],
+      "keyScreenshotsByItem": {
+        "10": [
+          "34-cloud-terminal-open.png",
+          "35-cloud-terminal-commands.png"
+        ],
+        "11": [
+          "38-engine-card.png",
+          "39-engine-cli-selected.png",
+          "40-engine-cli-probed.png",
+          "43b-engine-cli-active-probed.png"
+        ],
+        "12": [
+          "48-new-chat-yanhuo-mock-model.png",
+          "49-cloud-cli-session-streaming.png"
+        ],
+        "13": [
+          "25-cloud-workspace-b-2.png",
+          "49-cloud-cli-session-streaming.png",
+          "58-slow-stream-before-disconnect.png"
+        ],
+        "14": [
+          "53-approval-allow-card.png"
+        ],
+        "15": [
+          "51-after-deny-prompt.png",
+          "52-approval-denied.png",
+          "52b-approval-denied-result.png"
+        ],
+        "16": [
+          "54-approval-allowed-result.png",
+          "54b-approval-allowed-result.png"
+        ],
+        "17": [
+          "55-run-long-approval.png",
+          "56-run-long-running.png",
+          "57-run-long-cancelled.png"
+        ],
+        "18": [
+          "59-network-disconnected.png"
+        ],
+        "19": [
+          "60-after-reconnect.png",
+          "61-reconnected-session.png",
+          "62-history-verified-after-reconnect.png"
+        ],
+        "20": [
+          "remote-readbacks.jsonl (remote ps samples)"
+        ],
+        "21": [
+          "69-pending-approval-after-relaunch.png",
+          "70-runlong-started-before-close.png",
+          "71-relaunch-takeover-running.png"
+        ],
+        "22": [
+          "72-switched-back-local.png",
+          "79-before-measure.png",
+          "80-after-switch-local.png"
+        ],
+        "23": [
+          "73-env-menu-cloud-offline.png",
+          "74-offline-cloud-click-no-fallback.png"
+        ],
+        "24": [
+          "72-switched-back-local.png",
+          "76-cloud-b2-created.png",
+          "77-cloud-b2-workspace.png",
+          "78-cloud-b2-clean-changes.png"
+        ],
+        "25": [
+          "logs/cross-workspace-resume.json",
+          "remote-readbacks.jsonl (cross-ws-session-check)"
+        ],
+        "01": [
+          "15-workspace-a-opened.png"
+        ],
+        "02": [
+          "07-environment-switcher-connected.png",
+          "17-cloud-machine-selected.png"
+        ],
+        "03": [
+          "23-cloud-workspace-before-create.png",
+          "24-cloud-workspace-b.png",
+          "25-cloud-workspace-b-2.png",
+          "30-cloud-files-pane.png"
+        ],
+        "04": [
+          "remote-readbacks.jsonl (host.db projects)"
+        ],
+        "05": [
+          "30-cloud-files-pane.png",
+          "31-cloud-shared-txt-open.png"
+        ],
+        "06": [
+          "31-cloud-shared-txt-open.png",
+          "32-cloud-shared-txt-edited-saved.png",
+          "33-cloud-shared-txt-edited-saved.png"
+        ],
+        "07": [
+          "remote-readbacks.jsonl (shared.txt sha256 c249482a...)"
+        ],
+        "08": [
+          "project-a-src/shared.txt readback"
+        ],
+        "09": [
+          "26-cloud-changes-tab.png",
+          "27-cloud-file-tree.png"
+        ]
+      },
+      "representativeImages": [
+        "screenshots/49-cloud-cli-session-streaming.png",
+        "screenshots/35-cloud-terminal-commands.png",
+        "screenshots/54-approval-allowed-result.png"
+      ],
+      "crossMachineFacts": {
+        "projectA": "%LOCALAPPDATA%/YanhuoLevel4Test/project-a-src (branch local-a, token A_e9c169d3341f4a8c, a-only.txt)",
+        "projectB": "/tmp/yanhuo-level4-desktop/project-b (branch cloud-b, token B_41a6fb3b4ee54487, b-only.txt)",
+        "cloudB1WorkspaceId": "faa4caaa-6859-498e-98ef-fdafa4985dc0",
+        "cloudB1ChatSessionId": "4b13e7b0-1035-42ec-91c2-88cd57111076",
+        "cloudB1HarnessSessionId": "yc-93dd1879832f77ed",
+        "cloudB2WorkspaceId": "0d47a269-bad9-4038-8b3c-964c3d77cea5",
+        "cloudB2HarnessSessionId": "yc-424451ad4776fd95",
+        "localWorkspaceId": "d49464cf-266f-417d-a234-fe311a51c971",
+        "sharedTxtEditedSha256": "c249482ac33c63f3ee8f78704aacfcdb2de190d84728a681c31c3015ad63b5bf",
+        "crossWorkspaceRejectedSessionId": "c9bc2548-9f12-4f78-add8-5e5a6ed92713",
+        "crossWorkspaceErrorSummary": "status=dead, harnessSessionId=null, belongs to workspace faa4caaa..., no silent replacement session, ownership unchanged, mock requests unchanged at 16"
+      },
+      "caveats": [
+        "第 25 项在真实 Electron 渲染进程内经桌面 chatTransportFor(hostUrl) 触发，非鼠标点击入口",
+        "测试为 electron-vite dev 隔离构建，非打包测试版",
+        "测试启动器曾每轮重置 connector 凭据（导致远端 Host 被替换、运行中任务被杀一次），修正后复用既有 Host（reusedHostEnv=true）",
+        "共享 CLI 在 ~15:00 UTC 再次缺失；Level 4 使用自有 ~/.yanhuo-ide/bin/yanhuo 完成独立 CLI 项"
+      ]
+    },
+    "linux": {
+      "integrationDoc": ".worktrees/t-91d57e3d/docs/yanhuo-linux-host-integration.md",
+      "report": ".worktrees/t-91d57e3d/docs/yanhuo-linux-real-test-report-20261219.md",
+      "reports": [
+        {
+          "file": "docs/yanhuo-linux-level3-report-20261219.json",
+          "verdict": "PASS",
+          "cases": 46,
+          "targetMockRequests": 42,
+          "decoyMockRequests": 0
+        },
+        {
+          "file": "docs/yanhuo-linux-pty-report-20261219.json",
+          "verdict": "PASS",
+          "cases": 8,
+          "leakedOwnedProcesses": 0
+        },
+        {
+          "file": "docs/yanhuo-linux-preflight-selftest-20261219.json",
+          "verdict": "PASS",
+          "cases": 8
+        },
+        {
+          "file": "docs/yanhuo-linux-restore-probe-20261219.json",
+          "verdict": "PASS（恢复探测）"
+        }
+      ],
+      "environment": "Ubuntu 24.04.5 LTS / Linux 6.18.0+ x86_64 / Node v24.22.2 / Git 2.43.0 / glibc 2.39；非 root uid=1000",
+      "path": "/tmp/yanhuo-level3-linux"
+    },
+    "level5": {
+      "report": ".worktrees/t-ab7166d4/docs/yanhuo-level5-bot-takeover.md",
+      "evidenceJson": ".worktrees/t-ab7166d4/docs/yanhuo-level5-bot-takeover-evidence-20261219.json",
+      "runDurationSeconds": 193.74,
+      "status": "PASS",
+      "realMessagePlatform": "NOT TESTED",
+      "paidModelCalls": 0,
+      "scenarioResults": {
+        "A": "PASS",
+        "B": "PASS",
+        "C": "PASS",
+        "D": "PASS",
+        "E": "PASS",
+        "F": "PASS"
+      },
+      "bridgeRequests": {
+        "createSession": 1,
+        "prompt": 2,
+        "respondToApproval": 5,
+        "cancelTurn": 6,
+        "streams": 7
+      },
+      "desktopActor": "direct chat-v3 over SSH tunnel with host PSK (Electron chat pane transport semantics); not Electron UI"
+    },
+    "independentAudit": {
+      "report": "docs/yanhuo-final-independent-audit.md",
+      "completedAt": "2026-12-19 21:54 +08:00",
+      "logsDir": ".worktrees/t-54a4d6be/.audit-tmp/",
+      "coverageNote": "完成时 Level 4/5 尚在进行；未覆盖 hostLiveQuery P0 修复与 Agent 6 测试卫生修复"
+    },
+    "testHygiene": {
+      "report": ".worktrees/t-55e58dae/docs/yanhuo-test-hygiene-conpty-recheck-20261219.md",
+      "evidenceDir": ".worktrees/t-55e58dae/docs/evidence-test-hygiene-20261219",
+      "evidenceFiles": [
+        "chat-recovery-1.log",
+        "chat-recovery-2.log",
+        "cli-baseline.log",
+        "cli-fixed-isolated-temp.log",
+        "cli-fixed.log",
+        "conpty-run1.json",
+        "conpty-run1.log",
+        "conpty-run2.json",
+        "conpty-run2.log",
+        "conpty-run3.json",
+        "conpty-run3.log",
+        "host-baseline.log",
+        "host-fixed.log"
+      ]
+    }
+  },
+  "isolation": {
+    "results": [
+      {
+        "check": "本地 Project A 与云端 Project B 同名文件不同内容",
+        "status": "PASS",
+        "evidence": "shared.txt/README.md/src/app.js/notes/中文笔记.md；A_e9c169d3341f4a8c vs B_41a6fb3b4ee54487"
+      },
+      {
+        "check": "编辑云端文件不影响本机同名文件",
+        "status": "PASS",
+        "evidence": "云端 shared.txt 追加编辑行；本机仍为 Project A 内容，无 cloud-marker.txt"
+      },
+      {
+        "check": "本地/云端项目列表独立",
+        "status": "PASS",
+        "evidence": "本机 project-a-srcproject-a；云端 host.db 仅 project-b"
+      },
+      {
+        "check": "云端 A/云端 B/本地三目标状态隔离",
+        "status": "PASS",
+        "evidence": "Level 4 #24：文件、Git、工作区、会话互不串扰"
+      },
+      {
+        "check": "跨工作区恢复/续聊拒绝且不创建替代会话",
+        "status": "PASS",
+        "evidence": "Level 3 E-NEG-1 sessionsDelta=0；Level 4 #25 dead/no harnessSessionId；Level 5 场景 F"
+      },
+      {
+        "check": "跨机器/跨用户/未知会话拒绝",
+        "status": "PASS",
+        "evidence": "Level 5 场景 F 5 类拒绝；Host 会话数前后不变（ws1 15->15, ws2 1->1）"
+      },
+      {
+        "check": "云端离线不静默回退本机",
+        "status": "PASS",
+        "evidence": "Level 4 #23；Desktop 74/74 与 Host 121/121 单测"
+      },
+      {
+        "check": "测试环境/凭据隔离",
+        "status": "PASS（有过程披露）",
+        "evidence": "YANHUO_DESKTOP_HOME 隔离 home/controld/connector；Linux 隔离根带归属标识；但存在 Agent 4 早期 harness provider 偏差与 Agent 5 冒烟真实 profile 偏差，见 disclosures"
+      },
+      {
+        "check": "清理/停止安全与哨兵负向",
+        "status": "PASS",
+        "evidence": "preflight selftest 8/8；无归属非空目录拒绝清理；PID 身份/复用校验；随机 ORGANIZATION_ID"
+      }
+    ]
+  },
+  "backgroundContinuity": {
+    "results": [
+      {
+        "check": "Linux Host 任务在客户端断开后继续",
+        "status": "PASS",
+        "evidence": "Level 3 F1-F8：tick 3->16，taskContinuedWhileDisconnected=true；重连 running + 24 条事件"
+      },
+      {
+        "check": "断线期间审批保留并可重连处理",
+        "status": "PASS",
+        "evidence": "F-APPROVAL-ACROSS-DISCONNECT"
+      },
+      {
+        "check": "关闭桌面后远端任务继续",
+        "status": "PASS",
+        "evidence": "Level 4 #20：23:56:48 关闭全部桌面进程，23:57:04/23:57:19 远端 Host/CLI/supervisor/sleep 仍存活；另一轮 00:17:05 关闭后 00:17:30 仍存活"
+      },
+      {
+        "check": "重启桌面复用既有 Host 并接管原会话/任务",
+        "status": "PASS",
+        "evidence": "Level 4 #21：reusedHostEnv=true, existingHostWaitMs=2023, 无 remoteHostServiceStartMs；待审批卡片与结果恢复"
+      },
+      {
+        "check": "桌面离线期间 Bot 继续控制同一任务",
+        "status": "PASS",
+        "evidence": "Level 5 场景 C：Bot 审批落盘 level5-c-51865.txt，桌面重连看到审批已答/工具完成并继续"
+      },
+      {
+        "check": "CLI 被强杀时进程树自清理且 Host 健康",
+        "status": "PASS",
+        "evidence": "Level 3 F-CONTRAST-CLI-SIGKILL-VS-DISCONNECT"
+      }
+    ],
+    "limitations": [
+      "Host run_command 默认 120s 超时，sleep 420 在 120s 被终止",
+      "Level 5 场景 C 的桌面离线由不打开流/不审批模拟，非 Electron UI 进程级关闭"
+    ]
+  },
+  "bidirectionalTakeover": {
+    "level5Verdict": "PARTIAL",
+    "scenarios": [
+      {
+        "id": "A",
+        "name": "桌面创建任务 -> Bot 查询 -> Bot 审批 -> 桌面查看结果",
+        "status": "PASS",
+        "evidence": "Bot hostSessionState 见 activeTurn/pendingApprovals(4 options)/toolSummary；Bot attach 并 accept；桌面流与 journal 同步；Linux 落盘 LEVEL5-A-51865（sha256 070456c9...）"
+      },
+      {
+        "id": "B",
+        "name": "Bot 创建任务 -> 桌面恢复 -> 桌面继续执行（并验证 Bot 续聊同一会话）",
+        "status": "PASS",
+        "evidence": "Bot 创建 5706f61f-...（yc-9d662c42f6e988b1）；批准后落盘 level5-b-51865.txt；桌面 actor 同会话继续（MOCK_REPLY: desktop continues 51865），harnessSessionId 不变；Bot 点名 chatSessionId 续聊成功"
+      },
+      {
+        "id": "C",
+        "name": "桌面关闭 -> Bot 继续控制 -> 桌面重新连接",
+        "status": "PASS",
+        "evidence": "Bot attach + 批准落盘 LEVEL5-C-51865；桌面重连看到 approval answered/accept、tool completed、live 并继续"
+      },
+      {
+        "id": "D",
+        "name": "桌面和 Bot 同时在线 -> 一方审批 -> 另一方同步",
+        "status": "PASS",
+        "evidence": "D1 Bot 批准桌面同步；D2 桌面先批准、Bot 晚到 decline 被拒（already been answered），只执行一次"
+      },
+      {
+        "id": "E",
+        "name": "Bot 取消任务 -> Linux 进程退出 -> 桌面状态更新",
+        "status": "PASS",
+        "evidence": "工具进程 4 个 -> 0；Bot attach turn 与桌面流/journal 均 interrupted"
+      },
+      {
+        "id": "F",
+        "name": "错误机器/无权限/跨工作区/未知会话明确拒绝",
+        "status": "PASS",
+        "evidence": "5 类拒绝；Host 会话数 15->15、1->1，无替代会话"
+      }
+    ],
+    "identityChain": "machineId / workspaceId / chatSessionId / harnessSessionId / engine 在创建、接管、续聊 turn 中一致；explicitChatSessionId 禁止替换；promptId 幂等去重；attach 只读不重复执行工具。",
+    "limits": [
+      "真实消息平台 NOT TESTED",
+      "测试桌面 actor 不是 Electron UI",
+      "真实 Electron UI 反向接管 Bot 创建的会话未端到端验证；由 Level 4 的真实 UI 能力和 Level 5 的同源协议证据分别覆盖",
+      "模型为回环 mock，paidModelCalls=0"
+    ]
+  },
+  "approvalCancelReconnect": {
+    "results": [
+      {
+        "check": "审批拒绝不修改文件",
+        "status": "PASS",
+        "evidence": "Linux D2 fileAbsent=true；Level 4 #15 denied.txt 不存在；独立脚本通过"
+      },
+      {
+        "check": "审批允许正确写入远端文件",
+        "status": "PASS",
+        "evidence": "Linux D1 fileCreated=true；Level 4 #16 cloud-marker.txt=L4_ALLOW_0cbf1344ab；独立脚本通过"
+      },
+      {
+        "check": "审批仅执行一次/重复审批防护",
+        "status": "PASS",
+        "evidence": "Linux D1/D2 approvalsSeen=1；Level 5 A/D 二次审批被拒；ACP Adapter 应答前 delete；Host 仲裁忽略非 pending"
+      },
+      {
+        "check": "双端在线审批协调",
+        "status": "PASS",
+        "evidence": "Level 5 D1/D2 同步与晚到拒绝"
+      },
+      {
+        "check": "审批期间取消不误写",
+        "status": "PASS",
+        "evidence": "Linux D4"
+      },
+      {
+        "check": "模型流式期间取消",
+        "status": "PASS",
+        "evidence": "Linux D5 mock 侧 abort"
+      },
+      {
+        "check": "长命令取消与进程树清理",
+        "status": "PASS",
+        "evidence": "Linux D6/D8；Level 4 #17；PTY-05；Level 5 E；ConPTY 无孤儿"
+      },
+      {
+        "check": "取消后仍可用",
+        "status": "PASS",
+        "evidence": "Linux D7"
+      },
+      {
+        "check": "同工作区真实恢复原会话",
+        "status": "PASS",
+        "evidence": "Linux E-POS harnessSessionId yc-92427e19c004885d 不变、modelReceivedHistoricalNonce=true、会话数 2->2；Level 4 #19 HISTORY_VERIFIED；独立双 Host 13/13"
+      },
+      {
+        "check": "跨工作区/缺目录/CLI home 不可用/缺会话/跨机/网络错误",
+        "status": "PASS",
+        "evidence": "Linux E-NEG-1..6 全部拒绝且 sessionsDelta=0；Level 4 #25；Level 5 F"
+      },
+      {
+        "check": "网络断开任务继续与重连恢复",
+        "status": "PASS",
+        "evidence": "Linux F1-F8；Level 4 #18/#19"
+      },
+      {
+        "check": "断线期间审批保留",
+        "status": "PASS",
+        "evidence": "Linux F-APPROVAL-ACROSS-DISCONNECT；Level 4 #21"
+      },
+      {
+        "check": "云端离线禁止回退本机",
+        "status": "PASS",
+        "evidence": "Level 4 #23；Desktop 74/74；Host 121/121"
+      }
+    ]
+  },
+  "tests": {
+    "typecheck": {
+      "hostService": "PASS (exit 0)",
+      "chatRuntime": "PASS (exit 0)",
+      "desktop": "PASS (exit 0；独立验收 r4 21:51；Level 4 P0 修复后再次确认)",
+      "cli": "PASS (exit 0)"
+    },
+    "regressions": [
+      {
+        "name": "Host Service 核心回归（6 文件）",
+        "result": "121 pass / 0 fail / 403 expect",
+        "notes": "Agent 6 修复后 44.29s；临时目录增量 0"
+      },
+      {
+        "name": "ACP Adapter 完整回归",
+        "result": "224 pass / 0 fail / 549 expect",
+        "notes": "PATH 需含 Git usr/bin 提供 sleep"
+      },
+      {
+        "name": "Desktop 核心工作区（8 文件）",
+        "result": "74 pass / 0 fail / 254 expect",
+        "notes": "独立验收 r4 21:51"
+      },
+      {
+        "name": "Desktop hostLiveQuery",
+        "result": "12 pass / 0 fail",
+        "notes": "含 P0 修复新增 2 条回归"
+      },
+      {
+        "name": "Desktop 连接/路由/环境",
+        "result": "44 pass / 0 fail",
+        "notes": "remote-ide-connector/useTargetMachine/environmentSwitch.utils"
+      },
+      {
+        "name": "构建一致性",
+        "result": "10 pass / 0 fail / 16 expect",
+        "notes": "copy-remote-host-service.test.ts"
+      },
+      {
+        "name": "CLI 全量",
+        "result": "406 pass / 0 fail / 3707 expect / 28 files",
+        "notes": "基线 150.39s；修复后 148.12s（默认 TEMP）/145.22s（独立 TEMP 条目 0）"
+      },
+      {
+        "name": "chat-runtime commandsRecovery",
+        "result": "15 pass / 0 fail / 43 expect",
+        "notes": "连续 2 次；临时目录增量 0"
+      },
+      {
+        "name": "Windows ConPTY",
+        "result": "6/6 PASS × 3 轮",
+        "notes": "等待 5s->15s；中文路径/TEMP 连续通过；yc-pty-* 增量 0"
+      },
+      {
+        "name": "i18n check:i18n",
+        "result": "PASS (exit 0)",
+        "notes": "18 locales × 8290 条，Missing=0；lingui compile --strict 18/18；557 file builds"
+      },
+      {
+        "name": "Go 主检出",
+        "result": "PASS",
+        "notes": "internal/control 42.601s, internal/runtime 30.016s, internal/store 3.831s"
+      },
+      {
+        "name": "Go Agent 4 worktree",
+        "result": "114 PASS / 0 FAIL / 6 SKIP（独立验收）；最终 TestLevel5* 15 测试+5 子测试 PASS，全模块 ok",
+        "notes": "6 SKIP 为需 YANHUO_E2E_SSH=1 的既有 real-SSH E2E；首次非 -v 运行曾静默挂起 >3.5 分钟，原因未定位"
+      },
+      {
+        "name": "真实 Linux Level 3",
+        "result": "46/46 PASS",
+        "notes": "目标 mock 请求 42，诱饵 0"
+      },
+      {
+        "name": "真实 Linux PTY",
+        "result": "8/8 PASS",
+        "notes": "无泄漏归属进程"
+      },
+      {
+        "name": "P1-2 preflight 自测",
+        "result": "8/8 PASS",
+        "notes": "T1-T8"
+      },
+      {
+        "name": "Level 4 真实 Electron UI",
+        "result": "25/25 PASS",
+        "notes": "第 25 项经渲染进程 chatTransportFor 触发"
+      },
+      {
+        "name": "Level 5 真实 Linux Host A-F",
+        "result": "6/6 PASS",
+        "notes": "TestLevel5RealLinuxHostSharedSession 193.74s"
+      },
+      {
+        "name": "构建产物/清单一致性",
+        "result": "PASS",
+        "notes": "check-remote-host-runtime OK；stage SHA256SUMS 149/149；tarball 196 项无禁用原生产物；Electron remote-host 144 文件全等"
+      },
+      {
+        "name": "测试卫生临时目录",
+        "result": "新增 0",
+        "notes": "历史遗留统计见 unresolvedIssues"
+      }
+    ],
+    "testCommandScopeNote": "packages/host-service 的 bun run test 会扫描依赖外部服务的 test/integration；独立验收曾误启动并中止（2611 pass/543 fail，不是产品结论）。Host 121/121 指明确列出的 6 个核心文件。"
+  },
+  "levelStatuses": {
+    "level1": {
+      "name": "Linux 独立 CLI 运行",
+      "status": "PASS",
+      "evidence": "真实 Linux x64 CLI 0.2.0；CLI 406/406；ConPTY 6/6×3"
+    },
+    "level2": {
+      "name": "Linux ACP v2 原生通信",
+      "status": "PASS",
+      "evidence": "Level 3 B1-B10；真实 yanhuo acp 子进程、session/new、resume、WS 流"
+    },
+    "level3": {
+      "name": "真实 Linux Host Service 接管独立 CLI",
+      "status": "PASS",
+      "evidence": "Level 3 46/46；PTY 8/8；preflight 8/8；诱饵 0"
+    },
+    "level4": {
+      "name": "真实 Windows Electron IDE 接管真实 Linux 工作区与 Agent",
+      "status": "PASS",
+      "subStatus": "PASS (with notes)",
+      "evidence": "25/25 真实 UI 开发版；第 25 项经 chatTransportFor；打包测试版早于 P0 修复"
+    },
+    "level5": {
+      "name": "真实 Bot 后端与桌面接管同一远端 Agent 会话",
+      "status": "PARTIAL",
+      "evidence": "真实后端+真实 Linux Host 场景 A-F PASS；真实消息平台 NOT TESTED；Electron UI 反向接管未作端到端 UI 用例；模型为回环 mock"
+    },
+    "additional": {
+      "linuxArm64Hardware": "NOT TESTED",
+      "realPaidModelOrProvider": "NOT TESTED（红线禁止）",
+      "realMessagePlatform": "NOT TESTED",
+      "formalInstallDirectoryOldHost": "FAIL（现状）/待发布处理",
+      "nsisInstallerAndAutoUpdate": "NOT TESTED / 未产出",
+      "formalReleaseOrInstall": "未执行（任务禁止）"
+    }
+  },
+  "unresolvedIssues": [
+    {
+      "id": "U1",
+      "severity": "P0-release-blocker",
+      "title": "正式安装目录与陈旧发布缓存仍为旧 Host 1f667f...",
+      "status": "open",
+      "description": "正式安装目录 %LOCALAPPDATA%/Programs/YanhuoRemote/resources/resources/remote-host/host-service.js 与 apps/desktop/release/latest/win-unpacked/.../host-service.js 均为 1f667f6f8d34dbaccf6629419f8188f131e478f070ff80336d9760c8a35ca4ab（7,198,405 B），缺少 yanhuoCoderEngineProbe/yanhuoCoderEngineSet/strictResume；按红线未覆盖正式目录。",
+      "reproduction": "Get-FileHash \"$env:LOCALAPPDATA\\Programs\\YanhuoRemote\\resources\\resources\\remote-host\\host-service.js\" -Algorithm SHA256；在 apps/desktop 下运行 bun run scripts/check-remote-host-runtime.ts --dir \"$env:LOCALAPPDATA\\Programs\\YanhuoRemote\\resources\\resources\\remote-host\" 预期 exit 1",
+      "recommendation": "正式发布仅通过 install-original-ui-localmode.ps1 安装经校验的新包；清理/隔离 apps/desktop/release/latest 旧缓存；不得把当前正式客户端当作已验收版本。"
+    },
+    {
+      "id": "U2",
+      "severity": "P0-release-blocker",
+      "title": "Electron 隔离测试版早于 Level 4 P0 修复，且未生成 NSIS 安装包",
+      "status": "open",
+      "description": "BUILD-MANIFEST.json builtAt=2026-12-19T13:38:08.040Z，app.asar 21:37:59；hostLiveQuery.ts P0 修复 22:45:30。测试版不含修复；Level 4 25 项在 electron-vite dev 上完成；仅解包 win-unpacked，无 NSIS 安装包/自动更新清单。",
+      "reproduction": "比较 .cache/yanhuo-electron-test-20261219/release/win-unpacked/resources/app.asar 与 hostLiveQuery.ts 的 LastWriteTime",
+      "recommendation": "合入/清理后无并发 dev 时用 build-isolated-test-edition.ts 重建；在打包版上复跑新建工作区/ Host 可达性/关键回归并冒烟；另行生成并验证 NSIS 安装包。"
+    },
+    {
+      "id": "U3",
+      "severity": "P0-environment",
+      "title": "共享 Linux 测试机 bin/yanhuo 两次外部缺失，当前仍未恢复",
+      "status": "open",
+      "description": "第一次 2026-12-19 14:00:03 UTC（22:00:03 上海），22:24-22:25 已恢复；第二次只读 SSH 核对 bin 目录 mtime=2026-12-19 15:00:03.721651533Z（23:00:03 上海），当前仅剩 build-manifest.json。共享 Host/PTY/mock 进程 PID 1137897/1137934/1137987 与 Host/Worker/PTY 哈希仍正常，仅回环监听；桌面自有 ~/.yanhuo-ide/bin/yanhuo 存在（6b6aa917...）。Level 5 最终重跑在 22:45-22:49，早于第二次缺失。",
+      "reproduction": "ssh yanhuo001.boxd \"ls -la --full-time /tmp/yanhuo-level3-linux/bin; sha256sum /tmp/yanhuo-level3-linux/host-runtime/host-service.js\"",
+      "recommendation": "从 .yanhuo-build/yanhuo-linux-stage-20261219/bin/yanhuo 重新上传恢复并执行 preflight check；排查并停止按通用名称/共享路径清理的外部脚本；恢复前不要复跑依赖共享 CLI 的 Level 5。"
+    },
+    {
+      "id": "U4",
+      "severity": "P1-release-blocker",
+      "title": "Level 5 改动未合入主工作区；真实消息平台未验证",
+      "status": "open",
+      "description": "host_session_takeover.go 等文件仅在 .worktrees/t-ab7166d4；主检出无此文件。真实消息平台通道未部署、未测试；桌面 actor 非 Electron UI。",
+      "reproduction": "Test-Path yanhuo-remote-v2/internal/control/host_session_takeover.go 当前为 False；在 t-ab7166d4/yanhuo-remote-v2 运行 C:\\Go\\bin\\go.exe test ./internal/control/ -run TestLevel5 -count=1",
+      "recommendation": "主 Agent 合入并解决冲突后复跑 go vet/go test ./... 与独立验收；发布说明明确真实消息平台未验证，并安排获授权后的真实通道验收。"
+    },
+    {
+      "id": "U5",
+      "severity": "P1-process",
+      "title": "独立验收未覆盖后续改动（hostLiveQuery P0、Level 4/5 交付、测试卫生修复）",
+      "status": "open",
+      "description": "docs/yanhuo-final-independent-audit.md 完成于 2026-12-19 21:54；hostLiveQuery 修复 22:45，Agent 6 修复 22:15，Level 5 最终重跑 22:45-22:49，Level 4 报告 00:41；独立验收未回写。",
+      "reproduction": "对比报告时间戳与各文件 mtime；阅读独立验收 §7 尚待复验清单",
+      "recommendation": "把 hostLiveQuery 修复纳入正式构建回归；合入及打包后重跑独立验收清单并更新结论。"
+    },
+    {
+      "id": "U6",
+      "severity": "P2-observation",
+      "title": "Go 测试一次静默挂起原因未定位",
+      "status": "open",
+      "description": "独立验收首次非 -v 运行 go test ./internal/control/... 无输出挂起 >3.5 分钟并终止；加 -v 复跑 19.035s 通过；Agent 4 最终全量通过。",
+      "reproduction": "在 .worktrees/t-ab7166d4/yanhuo-remote-v2 运行 C:\\Go\\bin\\go.exe test ./internal/control/... -count=1 并观察是否长时间无输出",
+      "recommendation": "合入后重复运行并加 -timeout 监控；若复现，抓取 goroutine/进程栈定位。"
+    },
+    {
+      "id": "U7",
+      "severity": "P3-doc",
+      "title": "文档副本计数与表述不一致",
+      "status": "open",
+      "description": "主检出构建审计已为 29,524 B / 149 项，主检出 Linux 实测报告为 agent-templates 49 个；worktree t-91d57e3d 副本仍写 36 个文件，t-d63eea86 副本仍写 29,565 / 150 项。集成文档第 45 行称 health.check 需 Bearer，实际为公开健康端点（200，仅非敏感状态）；集成文档未记录 23:00:03 第二次 CLI 缺失。",
+      "reproduction": "Select-String -Path docs/yanhuo-build-runtime-audit.md,docs/yanhuo-linux-real-test-report-20261219.md -Pattern '29,565|29,524|150 项|149 项|36 个文件|49 个文件'；对比各 worktree 副本",
+      "recommendation": "以主检出当前值/实际产物/本报告为准；如需清理，可最小同步 worktree 文档副本并在集成文档补记第二次缺失。"
+    },
+    {
+      "id": "U8",
+      "severity": "P3-limitation",
+      "title": "Host run_command 默认 120s 超时",
+      "status": "known-limitation",
+      "description": "Long running sleep 420 在 120s 被工具层终止（command timed out after 120000ms）；桌面关闭期间任务持续运行结论不受影响。",
+      "reproduction": "在远端 CLI 会话发起 sleep 420; echo LONG_DONE 并等待 120s",
+      "recommendation": "在产品说明/配置中明确超时行为；如需更长任务，提供可配置超时或后台任务机制。"
+    },
+    {
+      "id": "U9",
+      "severity": "P3-environment",
+      "title": "共享联调环境进程/测试数据保留；Linux 依赖需目标机 npm install",
+      "status": "open",
+      "description": "共享 Host 1137897/pty 1137934/mock 1137987，桌面部署 Host 1154293 与 yanhuo acp 进程及 /tmp 测试目录保留供复核；运行包不分发 node_modules，目标机需 npm install --omit=dev（离线环境需预置缓存/镜像）。",
+      "reproduction": "只读 SSH 查看进程/监听；解包 tgz 可见仅 package.json 依赖声明",
+      "recommendation": "主 Agent 统一决定联调环境结束与清理；离线目标机提前准备 Linux x64 预构建包。"
+    },
+    {
+      "id": "U10",
+      "severity": "P3-process",
+      "title": "未 git commit/push；存在大量历史 WIP 与未跟踪产物",
+      "status": "open",
+      "description": "主检出开工时 60 项未提交改动；paradev-build 有 299 项未跟踪条目（含历史 .tmp-* 等）；各 worktree 均未提交；本任务仅新增两份报告。",
+      "reproduction": "git status --short；git -C paradev-build status --short --untracked-files=all",
+      "recommendation": "由主 Agent 在发布前统一梳理、归档、清理与提交计划（本任务禁止 commit）。"
+    },
+    {
+      "id": "U11",
+      "severity": "info",
+      "title": "未验证项清单",
+      "status": "not-tested",
+      "description": "linux-arm64 无实机；真实付费模型未调用（红线）；真实外部消息平台未部署；原生 ACP 会话内 chatSessionId 与 CLI 进程标识未单独核对（以 harnessSessionId 不变性为证）。",
+      "reproduction": "不适用",
+      "recommendation": "在发布说明/后续计划中明确覆盖范围。"
+    }
+  ],
+  "disclosures": [
+    {
+      "id": "D1",
+      "topic": "Level 4 第 25 项触发方式",
+      "detail": "为避免 UI 本身按 workspace 过滤历史而无法点击跨工作区入口，在真实 Electron 渲染进程内通过桌面自身 chatTransportFor(hostUrl)（与 AcpChatPane.start 相同的 createSession 入参）请求恢复属于其他工作区的会话；Host 明确拒绝且无替代会话。不是鼠标点击操作。"
+    },
+    {
+      "id": "D2",
+      "topic": "Level 4 桌面与 Bundled 测试版差异",
+      "detail": "Level 4 25 项在 electron-vite dev 隔离构建上完成；.cache 打包测试版在 21:38 产出，早于 22:45 hostLiveQuery P0 修复，未在打包版上重跑 25 项。"
+    },
+    {
+      "id": "D3",
+      "topic": "子 Agent 4 早期 harness 误用真实 provider 配置",
+      "detail": "据主 Agent 过程披露，Agent 4 真实主机 harness 早期版本曾误用操作者真实 provider 配置。最终版改为隔离 HOME、仅写入 host-workspace 目标、无 provider，并有 fail-fast 守卫；最终证据显示 operatorProvidersRead=false、localModelSelectionAvailable=false、paidModelCalls=0。现有最终 Level 5 报告未单列早期偏差，早期阶段是否触发真实付费调用缺少独立审计证据，不能将最终零付费结论外推到早期运行。"
+    },
+    {
+      "id": "D4",
+      "topic": "子 Agent 5 冒烟短时使用真实 user profile",
+      "detail": "独立验收 §3.1(d) 备注 2：因 PowerShell 只读自动变量 $home 赋值失败，测试版冒烟曾短时（约 8 秒）以真实用户 profile 环境启动并随即结束进程树；%APPDATA%/YanhuoRemote 缓存/日志与 %USERPROFILE%/.paradev 下 app-state.json、local.db-shm、既有 host 目录日志/shm 时间戳更新；未安装/覆盖程序目录，未删除或改动既有会话/工作区/配置内容，正式安装目录与既有 host DB 未被改写；后续冒烟均隔离并清理。"
+    },
+    {
+      "id": "D5",
+      "topic": "Level 5 桌面 actor 与模拟关闭",
+      "detail": "Level 5 的桌面 actor 是经同一 SSH 隧道/同一 chat-v3 协议/同一 SessionClient 语义的客户端，不是 Electron UI；场景 C 的桌面关闭是不打开流/不审批的模拟，不是关闭 Electron 进程。真实 Electron UI 关闭/重连/接管由 Level 4 单独覆盖。"
+    },
+    {
+      "id": "D6",
+      "topic": "测试使用回环 mock 模型",
+      "detail": "全部验收使用本机或 Linux 回环 OpenAI-compatible SSE mock，未调用真实付费模型；最终 Level 5 证据 paidModelCalls=0；Linux 诱饵 mock 请求 0。"
+    },
+    {
+      "id": "D7",
+      "topic": "共享测试机 22:00 CLI 外部删除与恢复；23:00 再次缺失",
+      "detail": "22:00:03 上海 bin/yanhuo 被删、两个 yanhuo acp 退出；Agent 2 22:24-22:25 恢复并校验 6b6aa917...；集成文档基于时间线推断最可能是其他 Agent 清理逻辑误删（未最终定位责任主体）。本任务发现 23:00:03 上海再次缺失，当前未恢复；Host/Worker/PTY 与进程仍正常。"
+    },
+    {
+      "id": "D8",
+      "topic": "历史临时目录未清理",
+      "detail": "截至 2026-12-20 00:44，%TEMP% 仍保留 yc-* 14,017、chat-runtime-* 1,967、host-service-test-* 1,673、acp-launch-runtime-* 34、fork-preflight-* 36、fork-worktree-* 36、yc-pty-acceptance-* 17。修复后新运行增量 0；历史目录未按前缀批量删除。"
+    },
+    {
+      "id": "D9",
+      "topic": "未修改其他 Agent 代码",
+      "detail": "本任务只新增 docs/yanhuo-remote-final-integration-report.md 与 .json；未修改其他 Agent 业务代码、未 commit/push/reset、未安装正式客户端。"
+    }
+  ],
+  "formalDesktopUpdateReadiness": {
+    "verdict": "有条件达到“准备正式桌面更新”的条件；尚未达到“直接发布/正式安装”的条件",
+    "readyToPrepareFormalDesktopUpdate": true,
+    "readyToReleaseOrInstall": false,
+    "basis": [
+      "Level 1/2/3 PASS，Level 4 PASS 25/25，Level 5 真实后端+真实 Linux Host 场景 A-F PASS",
+      "Host P0-1 根因已修复，构建 manifest/复制门禁/运行时完整性/Linux stage/打包校验链路已建立，关键哈希一致",
+      "类型检查、核心回归、i18n、测试卫生、构建一致性检查均通过且有证据",
+      "最终模型调用均回环 mock，红线遵守（正式目录/ web 覆盖/ commit）"
+    ],
+    "blockingPrerequisites": [
+      "用包含 hostLiveQuery P0 修复的源码重建 Electron 打包件并冒烟/关键回归（当前测试版早于修复）",
+      "将 Agent 4 Level 5 改动合入主工作区并复跑 Go 全量/独立验收；明确真实消息平台范围（当前 PARTIAL）",
+      "清理/隔离 apps/desktop/release/latest 旧缓存与失败构建目录；生成 NSIS 安装包并验证安装/升级/回滚",
+      "恢复共享测试机 bin/yanhuo（当前缺失）并排查外部删除来源；明确 linux-arm64 支持范围",
+      "主 Agent/独立验收对 P0 修复、Agent 6 测试卫生修改与合入后代码做最终复验并更新独立验收报告"
+    ]
+  },
+  "releaseUpgradeRollbackRecommendations": {
+    "execution": "仅建议，本任务不执行安装或发布",
+    "beforeRelease": [
+      "整理/合入各 worktree 交付，清理 paradev-build/.tmp-*、失败目录 .yanhuo-build/electron-test-20261219 与陈旧 apps/desktop/release/latest/win-unpacked",
+      "冻结版本与构建清单；CI/发布脚本强制 build-manifest、copy-remote-host-service、check-remote-host-runtime、app.asar > 50MB、无 resources/app、remote-host 三标识/marker 校验",
+      "不要在 electron-vite dev 期间写共享 apps/desktop/dist；使用隔离构建/独立 CI 机",
+      "在隔离 profile 启动重建后的打包版，复跑新建工作区（验证 React Compiler P0 修复）、远程连接、编辑/读回、Git、终端、CLI 探测、流式、审批拒绝/允许、取消、断线重连、重启接管、离线禁回退",
+      "在干净环境生成 NSIS 安装包与校验清单；不把 win-unpacked 当正式安装包"
+    ],
+    "installAndUpgrade": [
+      "只使用 yanhuo-remote-v2/scripts/install-original-ui-localmode.ps1；严禁 install-desktop-package.ps1 或 yanhuo-remote-v2/web 覆盖正式客户端",
+      "升级前备份 %APPDATA%/YanhuoRemote、%USERPROFILE%/.paradev 下项目/host.db/chat.db/connector 偏好/会话与远端 ~/.yanhuo-ide 数据库/会话；提示重置 connector 凭据会在重启时替换远端 Host、可能终止运行中任务",
+      "先在隔离目录/测试机金丝雀验证；确认正式安装目录 host-service.js 为新哈希而非 1f667f...、runtime-manifest.json 存在且 check-remote-host-runtime 通过；再灰度升级",
+      "安装后验收本地工作区、云端连接、独立 CLI 探测、审批/取消/断线恢复、builtin 默认可用、其他 ACP Agent 未破坏；核对 app.asar 版本与发布清单",
+      "远端 ~/.yanhuo-ide/releases/<hash> 按受控流程更新并保留旧 release；离线目标机预置 Linux npm 依赖缓存/镜像"
+    ],
+    "rollback": [
+      "保留每个正式版本安装包、win-unpacked、BUILD-MANIFEST、SHA256SUMS、Host/Worker/PTY/CLI 产物及远端 release；不要把旧 1f667f... 当正式回滚目标（缺新接口与 manifest）",
+      "触发条件：阻断性工作区/连接/审批/会话恢复故障、完整性校验失败、数据迁移异常、严重性能退化；保留日志/截图证据",
+      "回滚顺序：停止客户端/远端任务 -> 备份故障数据 -> 用上一个已验证包通过 install-original-ui-localmode.ps1 重装并核对 app.asar/无 resources/app/remote-host 清单 -> 如涉及不可逆 SQLite 迁移则用升级前备份恢复数据 -> 远端 Host 回滚到对应旧 release 或重新部署 -> 恢复凭据并做本地/云端冒烟 -> 记录版本/哈希/根因并补回归用例",
+      "发布说明必写：Level 5 真实消息平台未测；重置 connector 凭据会替换远端 Host；run_command 120s 默认超时；linux-arm64 支持范围；升级前备份与历史临时目录治理提示"
+    ]
+  },
+  "crossCheck": {
+    "performedAt": "2026-12-20 00:44-00:50 +08:00",
+    "artifactHashesRecomputed": true,
+    "artifactHashMatch": true,
+    "checks": [
+      "重新计算 CLI/Windows/arm64、Host/Worker/PTY、runtime-manifest、Linux stage/tarball、Electron exe/app.asar/BUILD-MANIFEST/SHA256SUMS、旧 Host 哈希，与交付文档/manifest 一致",
+      "确认 88 张截图、9 份 Level 4 日志、13 份测试卫生日志、18 个 Level 4 工具、49 个 Linux agent-templates 文件、149 行 SHA256SUMS、144 个打包 remote-host 文件、无 resources/app",
+      "核对主检出正式安装目录与陈旧缓存为旧 1f667f...，三标识 false；新构建三标识 true",
+      "核对 .cache 测试版 builtAt 13:38Z，早于 hostLiveQuery 修复 22:45:30",
+      "核对当前 %TEMP% 历史目录数量（14,017 / 1,967 / 1,673 / 34 / 36 / 36 / 17）",
+      "检查主工作区/各 worktree 的未提交状态与 Level 5 文件仅在 worktree",
+      "只读 SSH 核对共享 Host/Worker/PTY 哈希、桌面自有 CLI、进程 PID、仅回环监听；发现共享 bin/yanhuo 于 23:00:03 再次缺失"
+    ],
+    "notExecuted": [
+      "未 git commit/push/reset",
+      "未安装/覆盖正式客户端",
+      "未调用真实付费模型",
+      "未向真实联系人发送消息",
+      "未重跑全量自动化测试（引用各交付件原始结果并做只读交叉核对）"
+    ]
+  }
+}

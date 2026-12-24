@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-19T13:12:52Z",
+  "suite": "level3-linux-preflight-selftest",
+  "overallVerdict": "PASS",
+  "counts": {
+    "PASS": 8,
+    "FAIL": 0
+  },
+  "cases": [
+    {
+      "id": "T1-unowned-nonempty-root-refused",
+      "status": "PASS",
+      "detail": "rc=1 sentinel preserved"
+    },
+    {
+      "id": "T2-unowned-run-dir-refused-sentinel-kept",
+      "status": "PASS",
+      "detail": "rc=1 sentinel preserved; nothing deleted"
+    },
+    {
+      "id": "T3-symlink-state-refused-outside-preserved",
+      "status": "PASS",
+      "detail": "rc=1 outside sentinel preserved"
+    },
+    {
+      "id": "T4-owned-dirs-cleaned-root-retained",
+      "status": "PASS",
+      "detail": "rc=0 owned removed, root marker + unmanaged file retained"
+    },
+    {
+      "id": "T5-stop-unrelated-pid-refused-not-killed",
+      "status": "PASS",
+      "detail": "rc=1 victim alive, pid files retained"
+    },
+    {
+      "id": "T6-stop-pid-reuse-refused-not-killed",
+      "status": "PASS",
+      "detail": "rc=1 victim alive (cmdline=sleep 300 )"
+    },
+    {
+      "id": "T7-unsafe-root-paths-refused",
+      "status": "PASS",
+      "detail": "refused:;refused:evil;refused:other-yanhuo-selftest-1133876-5119f9;refused:yanhuo-selftest-1133876-5119f9-symlink-target;refused:sub;refused:yanhuo-selftest-1133876-5119f9-linkroot;"
+    },
+    {
+      "id": "T8-mismatched-root-marker-refused",
+      "status": "PASS",
+      "detail": "rc=1"
+    }
+  ]
+}

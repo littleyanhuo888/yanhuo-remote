@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-23T17:33:07.994Z",
+  "verdict": "19/19 FIXED",
+  "summaryByStatus": {
+    "FIXED": 19
+  },
+  "groups": {
+    "main_process_blocking_real_concern": {
+      "count": 2,
+      "statuses": [
+        "FIXED"
+      ],
+      "tests": [
+        {
+          "test": "no new main-process blocking call sites > sync subprocess (execSync/spawnSync/execFileSync)",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "remote-ide connector/runtime 的同步子进程与递归文件操作已改为异步、有界并发、可取消路径；静态 ratchet 基线未提高，两项守护测试通过。"
+        },
+        {
+          "test": "no new main-process blocking call sites > sync recursive fs (rmSync/cpSync)",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "remote-ide connector/runtime 的同步子进程与递归文件操作已改为异步、有界并发、可取消路径；静态 ratchet 基线未提高，两项守护测试通过。"
+        }
+      ]
+    },
+    "shell_quoting_crossplatform_risk": {
+      "count": 9,
+      "statuses": [
+        "FIXED"
+      ],
+      "tests": [
+        {
+          "test": "parseLaunchCommandString / joinCommandArgsWithEnv > quotes env values that need shell protection",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+        },
+        {
+          "test": "parseLaunchCommandString / joinCommandArgsWithEnv > round-trips representative editable launch commands",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+        },
+        {
+          "test": "buildHostsAddCommand > quotes the target so the shell passes it to ssh as one word",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+        },
+        {
+          "test": "preserves login shell status with isolated module mocks",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+        },
+        {
+          "test": "switchSignInCommand > keeps dirs with spaces pasteable",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+        },
+        {
+          "test": "switchSignInCommand > neutralizes command substitution in the config dir",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+        },
+        {
+          "test": "switchSignInCommand > neutralizes backticks in the config dir",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+        },
+        {
+          "test": "switchSignInCommand > escapes an embedded single quote in the config dir",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+        },
+        {
+          "test": "switchSignInCommand > neutralizes a double quote in the config dir",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+        }
+      ]
+    },
+    "browser_extension_patch_assertions": {
+      "count": 8,
+      "statuses": [
+        "FIXED"
+      ],
+      "tests": [
+        {
+          "test": "cjs bundle > an extension message must come from the extension it names",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+        },
+        {
+          "test": "cjs bundle > activeTab starts only from a click on the extension's button or menu",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+        },
+        {
+          "test": "cjs bundle > with no window open, windows.getCurrent fails as in Chrome instead of answering null",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+        },
+        {
+          "test": "cjs bundle > menu items are announced on each change, update edits one, and restored items come back unannounced",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+        },
+        {
+          "test": "esm bundle > an extension message must come from the extension it names",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+        },
+        {
+          "test": "esm bundle > activeTab starts only from a click on the extension's button or menu",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+        },
+        {
+          "test": "esm bundle > with no window open, windows.getCurrent fails as in Chrome instead of answering null",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+        },
+        {
+          "test": "esm bundle > menu items are announced on each change, update edits one, and restored items come back unannounced",
+          "status": "FIXED",
+          "observed": "pass",
+          "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+        }
+      ]
+    }
+  },
+  "evidence": {
+    "finalRegressionLog": "docs/rc-d-final-evidence/run-d1-20261223/desktop-full-windows-d1-final.log",
+    "map": "docs/rc-d-final-evidence/run-d1-20261223/regression-map-priority19-final.json",
+    "mainProcess": "docs/rc-d-final-evidence/run-d1-20261223/agent-a-evidence",
+    "shell": "docs/rc-d-final-evidence/run-d1-20261223/agent-b-evidence",
+    "extensions": "docs/rc-d-final-evidence/run-d1-20261223/agent-c-evidence"
+  },
+  "notes": [
+    "FIXED 表示同一测试名在最终完整 bun test 套件中真实 pass；不是按子代理局部结果推断。",
+    "本轮没有提高 no-main-process-blocking ratchet，没有删除扩展权限/隔离断言，也没有把 Windows Shell 测试改成 POSIX-only。",
+    "node-pty 模块加载级 error 不属于这 19 个父测试，但属于最终 0 error 目标；其根因和残余 macOS 限制另见桌面回归报告。"
+  ]
+}

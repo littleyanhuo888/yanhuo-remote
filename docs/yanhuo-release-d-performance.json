@@ -1,0 +1,967 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-23T19:12:05.939Z",
+  "runId": "d2-final-linux-r2",
+  "verdict": "HOT_SWITCH_TARGETS_MET; COLD_START_TARGET_NOT_MET",
+  "targets": {
+    "hotFileTreeP50Ms": 1000,
+    "hotActionableP50Ms": 2000,
+    "crossMachineLeaks": 0
+  },
+  "hotSwitch": {
+    "methodology": {
+      "clickT0": "performance.now() captured immediately before the real mouse click on the environment menu item",
+      "routeMs": "click -> first sample whose location.hash is the target workspace route",
+      "fileTreeMs": "click -> first sample on the target route whose visible file tree contains the correct needle and not the wrong needle",
+      "contentVisibleSinceClickMs": "click -> correct file content visible in a .cm-content editor pane",
+      "editorInteractiveSinceClickMs": "click -> that editor additionally reports contenteditable=true outside inert subtrees (first moment a keystroke would land)",
+      "actionableSinceClickMs": "identical to editorInteractiveSinceClickMs; measured CONCURRENTLY with the leak-observation trailing window",
+      "leakObservation": "sampling continues for trailingWindowMs after the first correct frame, in parallel with the interaction measurement; windows with wrong-tree content on the target route are recorded as leaks and never counted in user latency",
+      "terminalUsableSinceClickMs": "click -> visible .xterm with helper textarea and rows rendered; null when no terminal surface is restored (absence is not zero)",
+      "agentUsableSinceClickMs": "click -> enabled visible chat input outside editor/xterm; null when absent (absence is not zero)",
+      "samplingGranularityMs": "60-120ms per DOM sample plus CDP roundtrip; all timestamps are page-clock performance.now() values from the renderer",
+      "previousMethodologyDefect": "before this revision the file-open click started only after the fixed 1200ms leak trailing window ended, so every actionable sample included up to 1200ms of observation overhead that no user ever experiences"
+    },
+    "localToCloud": {
+      "route": {
+        "count": 10,
+        "minMs": 338,
+        "meanMs": 387,
+        "p50Ms": 372,
+        "p95Ms": 458,
+        "maxMs": 462,
+        "quantileMethod": "type7-linear-interpolation",
+        "samplesMs": [
+          454,
+          338,
+          413,
+          350,
+          346,
+          404,
+          361,
+          462,
+          384,
+          358
+        ]
+      },
+      "fileTree": {
+        "count": 10,
+        "minMs": 338,
+        "meanMs": 387,
+        "p50Ms": 372,
+        "p95Ms": 458,
+        "maxMs": 462,
+        "quantileMethod": "type7-linear-interpolation",
+        "samplesMs": [
+          454,
+          338,
+          413,
+          350,
+          346,
+          404,
+          361,
+          462,
+          384,
+          358
+        ]
+      },
+      "contentVisible": {
+        "count": 10,
+        "minMs": 568,
+        "meanMs": 990,
+        "p50Ms": 681,
+        "p95Ms": 2509,
+        "maxMs": 3949,
+        "quantileMethod": "type7-linear-interpolation",
+        "samplesMs": [
+          3949,
+          675,
+          748,
+          568,
+          636,
+          709,
+          688,
+          725,
+          621,
+          584
+        ]
+      },
+      "editorInteractive": {
+        "count": 10,
+        "minMs": 568,
+        "meanMs": 990,
+        "p50Ms": 681,
+        "p95Ms": 2509,
+        "maxMs": 3949,
+        "quantileMethod": "type7-linear-interpolation",
+        "samplesMs": [
+          3949,
+          675,
+          748,
+          568,
+          636,
+          709,
+          688,
+          725,
+          621,
+          584
+        ]
+      },
+      "actionable": {
+        "count": 10,
+        "minMs": 568,
+        "meanMs": 990,
+        "p50Ms": 681,
+        "p95Ms": 2509,
+        "maxMs": 3949,
+        "quantileMethod": "type7-linear-interpolation",
+        "samplesMs": [
+          3949,
+          675,
+          748,
+          568,
+          636,
+          709,
+          688,
+          725,
+          621,
+          584
+        ]
+      }
+    },
+    "cloudToLocal": {
+      "route": {
+        "count": 10,
+        "minMs": 223,
+        "meanMs": 268,
+        "p50Ms": 270,
+        "p95Ms": 297,
+        "maxMs": 305,
+        "quantileMethod": "type7-linear-interpolation",
+        "samplesMs": [
+          278,
+          288,
+          268,
+          305,
+          228,
+          284,
+          263,
+          270,
+          271,
+          223
+        ]
+      },
+      "fileTree": {
+        "count": 10,
+        "minMs": 223,
+        "meanMs": 268,
+        "p50Ms": 270,
+        "p95Ms": 297,
+        "maxMs": 305,
+        "quantileMethod": "type7-linear-interpolation",
+        "samplesMs": [
+          278,
+          288,
+          268,
+          305,
+          228,
+          284,
+          263,
+          270,
+          271,
+          223
+        ]
+      },
+      "contentVisible": {
+        "count": 10,
+        "minMs": 460,
+        "meanMs": 536,
+        "p50Ms": 530,
+        "p95Ms": 620,
+        "maxMs": 654,
+        "quantileMethod": "type7-linear-interpolation",
+        "samplesMs": [
+          654,
+          576,
+          532,
+          579,
+          476,
+          521,
+          539,
+          529,
+          494,
+          460
+        ]
+      },
+      "editorInteractive": {
+        "count": 10,
+        "minMs": 460,
+        "meanMs": 536,
+        "p50Ms": 530,
+        "p95Ms": 620,
+        "maxMs": 654,
+        "quantileMethod": "type7-linear-interpolation",
+        "samplesMs": [
+          654,
+          576,
+          532,
+          579,
+          476,
+          521,
+          539,
+          529,
+          494,
+          460
+        ]
+      },
+      "actionable": {
+        "count": 10,
+        "minMs": 460,
+        "meanMs": 536,
+        "p50Ms": 530,
+        "p95Ms": 620,
+        "maxMs": 654,
+        "quantileMethod": "type7-linear-interpolation",
+        "samplesMs": [
+          654,
+          576,
+          532,
+          579,
+          476,
+          521,
+          539,
+          529,
+          494,
+          460
+        ]
+      }
+    },
+    "crossMachineLeaks": 0,
+    "panelRestorationDisclosure": {
+      "terminal": "terminalUsableSinceClickMs was null in all 20 hot-switch cycles because no terminal surface restored within the probe window; absence was not counted as zero.",
+      "agent": "agentUsableSinceClickMs was null in all 10 cloud-to-local cycles; absence was not counted as zero.",
+      "implication": "The passing actionable P50 proves editor interactivity, not restoration of every panel."
+    }
+  },
+  "coldStartAfterRelaunch": {
+    "routeMs": 50.7,
+    "fileTreeMs": null,
+    "explicitFileAccessMs": 18114.7,
+    "explicitFileAccessCorrectTree": true,
+    "traceDeltasMs": {
+      "click": 0,
+      "menuSelect": 0.1,
+      "routeNavStart": 0.5,
+      "workspaceRowReady": 14.5
+    },
+    "rendererHydrationTrace": {
+      "id": 2,
+      "source": "environment-switcher",
+      "trigger": null,
+      "cancelled": false,
+      "staleCommitsBlocked": 0,
+      "deltasMs": {
+        "click": 0,
+        "menuSelect": 0.1,
+        "routeNavStart": 0.5,
+        "workspaceRowReady": 14.5,
+        "hostTargetReady": 11301.8,
+        "liveHostConfirmed": 13207,
+        "hostServiceQueryReady": 15743.3,
+        "chatReady": 15900.5,
+        "gitReady": 17335.3,
+        "fileTreeReady": 17931.4
+      },
+      "stagesMs": {
+        "clickToRouteCommit": null,
+        "routeCommitToWorkspaceRow": null,
+        "workspaceRowToHostTarget": 11287.3,
+        "hostTargetToLiveHostConfirmation": 1905.2,
+        "liveHostToHostServiceQuery": 2536.3,
+        "hostServiceQueryToFileTree": 2188.1,
+        "fileTreeToGitReady": -596.1,
+        "gitReadyToFirstActionable": null
+      },
+      "meta": {
+        "hostUrl": "http://127.0.0.1:4881/hosts/2debfa9c-5781-47b6-afad-458f2ed874e6:ef99a23beb8f0c656e728a459e1d82bd",
+        "chatSessionStatus": "ready",
+        "chatConnection": "open",
+        "gitBranch": "rc-cloud-ws-b",
+        "fileTreeEntryCount": 6,
+        "fromCache": false
+      }
+    },
+    "crossMachineLeaks": 0,
+    "leakWindows": []
+  },
+  "productionConnectTraces": {
+    "available": true,
+    "note": "production RemoteConnectTracer waterfalls; stage offsets are ms since attempt start on a monotonic main-process clock",
+    "attempts": [
+      {
+        "machineTraceFile": "ef99a23beb8f0c656e728a459e1d82bd.jsonl",
+        "startedAtIso": "2026-12-23T18:05:17.665Z",
+        "processUptimeMsAtStart": 10816,
+        "scenario": "A",
+        "outcome": "connected",
+        "totalMs": 11004.63,
+        "sshSessionCount": 3,
+        "scenarioInputs": {
+          "trigger": "start",
+          "tunnelEpoch": 0,
+          "preservedExistingTunnel": false,
+          "runtimePackageHash": "5b2264fc6992",
+          "runtimeArchMatch": true,
+          "releasePresent": true,
+          "hostServicePidAliveAtInspection": true,
+          "reusedHostEnv": true,
+          "bridgeReused": false,
+          "hostServiceReuseCandidate": true,
+          "presencePolls": 1
+        },
+        "stages": [
+          {
+            "stage": "runtimePackagePrepare",
+            "startedAtMs": 7.61,
+            "durationMs": 6105.78,
+            "status": "ok"
+          },
+          {
+            "stage": "bootstrapProbeSsh",
+            "startedAtMs": 7.63,
+            "durationMs": 6068.31,
+            "status": "ok"
+          },
+          {
+            "stage": "relayEndpointResolve",
+            "startedAtMs": 9.43,
+            "durationMs": 6067.96,
+            "status": "ok"
+          },
+          {
+            "stage": "bridgeStart",
+            "startedAtMs": 56.07,
+            "durationMs": 1.69,
+            "status": "ok"
+          },
+          {
+            "stage": "tunnelSpawnSshHandshake",
+            "startedAtMs": 57.77,
+            "durationMs": 1918.54,
+            "status": "ok"
+          },
+          {
+            "stage": "hostRegistrationCloud",
+            "startedAtMs": 6078.77,
+            "durationMs": 4911.55,
+            "status": "ok"
+          },
+          {
+            "stage": "runtimeInspectionSsh",
+            "startedAtMs": 6113.26,
+            "durationMs": 4873.62,
+            "status": "ok"
+          },
+          {
+            "stage": "configWrites",
+            "startedAtMs": 10988.83,
+            "durationMs": 1.28,
+            "status": "ok"
+          },
+          {
+            "stage": "tunnelChainWait",
+            "startedAtMs": 10992.37,
+            "durationMs": 0.02,
+            "status": "ok"
+          },
+          {
+            "stage": "reverseTunnelVerifySsh",
+            "startedAtMs": 10993.16,
+            "durationMs": 0,
+            "status": "ok",
+            "detail": "skipped: host.env reused"
+          },
+          {
+            "stage": "existingHostPresenceWait",
+            "startedAtMs": 10994.37,
+            "durationMs": 6.54,
+            "status": "ok"
+          },
+          {
+            "stage": "relayPresenceWait",
+            "startedAtMs": 11002.83,
+            "durationMs": 0,
+            "status": "ok",
+            "detail": "already online before final wait"
+          }
+        ]
+      },
+      {
+        "machineTraceFile": "ef99a23beb8f0c656e728a459e1d82bd.jsonl",
+        "startedAtIso": "2026-12-23T18:10:50.327Z",
+        "processUptimeMsAtStart": 4688,
+        "scenario": "A",
+        "outcome": "connected",
+        "totalMs": 8813.68,
+        "sshSessionCount": 3,
+        "scenarioInputs": {
+          "trigger": "start",
+          "tunnelEpoch": 0,
+          "preservedExistingTunnel": false,
+          "runtimePackageHash": "5b2264fc6992",
+          "runtimeArchMatch": true,
+          "releasePresent": true,
+          "hostServicePidAliveAtInspection": true,
+          "reusedHostEnv": true,
+          "bridgeReused": false,
+          "hostServiceReuseCandidate": true,
+          "presencePolls": 1
+        },
+        "stages": [
+          {
+            "stage": "runtimePackagePrepare",
+            "startedAtMs": 6.63,
+            "durationMs": 5823.81,
+            "status": "ok"
+          },
+          {
+            "stage": "bootstrapProbeSsh",
+            "startedAtMs": 6.65,
+            "durationMs": 5820.6,
+            "status": "ok"
+          },
+          {
+            "stage": "relayEndpointResolve",
+            "startedAtMs": 8.57,
+            "durationMs": 5819.71,
+            "status": "ok"
+          },
+          {
+            "stage": "bridgeStart",
+            "startedAtMs": 112.22,
+            "durationMs": 2.76,
+            "status": "ok"
+          },
+          {
+            "stage": "tunnelSpawnSshHandshake",
+            "startedAtMs": 115,
+            "durationMs": 1532.25,
+            "status": "ok"
+          },
+          {
+            "stage": "runtimeInspectionSsh",
+            "startedAtMs": 2899.31,
+            "durationMs": 5899.26,
+            "status": "ok"
+          },
+          {
+            "stage": "hostRegistrationCloud",
+            "startedAtMs": 5829.37,
+            "durationMs": 2971,
+            "status": "ok"
+          },
+          {
+            "stage": "configWrites",
+            "startedAtMs": 8799.68,
+            "durationMs": 0.45,
+            "status": "ok"
+          },
+          {
+            "stage": "tunnelChainWait",
+            "startedAtMs": 8801.95,
+            "durationMs": 0.03,
+            "status": "ok"
+          },
+          {
+            "stage": "reverseTunnelVerifySsh",
+            "startedAtMs": 8802.52,
+            "durationMs": 0,
+            "status": "ok",
+            "detail": "skipped: host.env reused"
+          },
+          {
+            "stage": "existingHostPresenceWait",
+            "startedAtMs": 8803.49,
+            "durationMs": 7.03,
+            "status": "ok"
+          },
+          {
+            "stage": "relayPresenceWait",
+            "startedAtMs": 8811.87,
+            "durationMs": 0,
+            "status": "ok",
+            "detail": "already online before final wait"
+          }
+        ]
+      }
+    ]
+  },
+  "warmPathFloor": {
+    "measuredAt": "2026-12-23T18:19:43.964Z",
+    "host": "yanhuo001.boxd",
+    "runtimeHash": "5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+    "methodology": {
+      "runtimeHashSource": "remote-read-before-measurement",
+      "probeShape": "exact copy of remoteBootstrapProbeCommand({includeIsloDiscovery:false}) — read-only, islo discovery disabled (warm cache path)",
+      "inspectionShape": "exact copy of remoteRuntimeInspectionCommand({runtimeHash:'5b2264fc6992…', runtimeAlreadyVerified:true}) — verify step is the shell builtin 'true', all other ops are read-only stat/sha256sum/cat",
+      "note": "parallel pair replicates establish()'s concurrent probe+inspection; each iteration is 2 fresh SSH connections. Serial baseline shows what the same work would cost if serialized. Does NOT include tunnel handshake (runs concurrently in production) or relay/presence wait (control-plane independent)."
+    },
+    "parallel": {
+      "probeMs": {
+        "n": 8,
+        "p50": 4234.5,
+        "p95": 4359.75,
+        "max": 4365,
+        "samples": [
+          3733,
+          4254,
+          3782,
+          4252,
+          4365,
+          3745,
+          4217,
+          4350
+        ]
+      },
+      "inspectionMs": {
+        "n": 8,
+        "p50": 4194,
+        "p95": 4340.9,
+        "max": 4357,
+        "samples": [
+          4153,
+          4235,
+          4286,
+          4311,
+          3785,
+          3665,
+          3655,
+          4357
+        ]
+      },
+      "wallMs": {
+        "n": 8,
+        "p50": 4285.5,
+        "p95": 4376.7,
+        "max": 4383,
+        "samples": [
+          4178,
+          4260,
+          4311,
+          4333,
+          4365,
+          3745,
+          4217,
+          4383
+        ]
+      }
+    },
+    "serial": {
+      "probeMs": {
+        "n": 4,
+        "p50": 4228,
+        "p95": 4454.2,
+        "max": 4480,
+        "samples": [
+          4480,
+          4308,
+          4148,
+          3736
+        ]
+      },
+      "inspectionMs": {
+        "n": 4,
+        "p50": 4194.5,
+        "p95": 11705.85,
+        "max": 13026,
+        "samples": [
+          4225,
+          3797,
+          13026,
+          4164
+        ]
+      },
+      "totalMs": {
+        "n": 4,
+        "p50": 8405,
+        "p95": 15904.5,
+        "max": 17175,
+        "samples": [
+          8705,
+          8105,
+          17175,
+          7900
+        ]
+      }
+    },
+    "derivedAnalysis": {
+      "parallelismSavingMs": 4119.5,
+      "wallDominatedBy": "probe"
+    }
+  },
+  "isolatedDeployment": {
+    "evidenceFile": "docs/rc-d-final-evidence/run-d1-20261223/coldstart-isolated-d-final.json",
+    "consoleLog": "docs/rc-d-final-evidence/run-d1-20261223/coldstart-isolated-d-final.console.log",
+    "runtime": {
+      "path": "C:\\Users\\华为\\AppData\\Local\\YanhuoRcPhase4\\home\\AppData\\Roaming\\YanhuoRemote\\remote-runtime-cache\\yanhuo-remote-host-5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724.tgz",
+      "hash": "5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+      "bytes": 8073082
+    },
+    "settings": {
+      "samplesD": 5,
+      "samplesE": 5,
+      "includeHostStart": true,
+      "upgradeIncludesHostStart": true
+    },
+    "formalUnchanged": true,
+    "infrastructureEvents": [],
+    "errors": [],
+    "D_firstRuntimeDeployment": {
+      "samples": [
+        {
+          "scenario": "D-isolated-first-runtime-deployment",
+          "runtimeHash": "5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+          "startedAt": "2026-12-23T18:57:33.516Z",
+          "parallelProbeInspectionMs": 6051.808300018311,
+          "bootstrapProbeMs": 5736.347899913788,
+          "runtimeInspectionMs": 6013.914399981499,
+          "probeHome": "/home/boxd/.yanhuo-rc-coldstart/home",
+          "inspectionReleaseState": "missing",
+          "runtimeUploadMs": 12149.446499943733,
+          "scpDurationMs": 12149.23759996891,
+          "runtimeInstallMs": 18451.979499936104,
+          "installOutputTail": "[remote-host] installing Linux runtime modules (first run can take a minute)\nREMOTE_RUNTIME_READY 5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+          "hostEnvWriteMs": 4329.9750999212265,
+          "hostStartMs": 5707.609100103378,
+          "hostStartOutputTail": "REMOTE_HOST_STARTED 5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724 4879",
+          "hostStarted": true,
+          "totalMs": 46691.77279996872,
+          "finishedAt": "2026-12-23T18:58:20.209Z"
+        },
+        {
+          "scenario": "D-isolated-first-runtime-deployment",
+          "runtimeHash": "5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+          "startedAt": "2026-12-23T18:58:31.012Z",
+          "parallelProbeInspectionMs": 6799.81719994545,
+          "bootstrapProbeMs": 6338.615100026131,
+          "runtimeInspectionMs": 6772.108700037003,
+          "probeHome": "/home/boxd/.yanhuo-rc-coldstart/home",
+          "inspectionReleaseState": "missing",
+          "runtimeUploadMs": 11473.685100078583,
+          "scpDurationMs": 11473.620700001717,
+          "runtimeInstallMs": 13484.786800026894,
+          "installOutputTail": "[remote-host] installing Linux runtime modules (first run can take a minute)\nREMOTE_RUNTIME_READY 5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+          "hostEnvWriteMs": 4545.9586000442505,
+          "hostStartMs": 5425.3434998989105,
+          "hostStartOutputTail": "REMOTE_HOST_STARTED 5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724 4879",
+          "hostStarted": true,
+          "totalMs": 41730.12279999256,
+          "finishedAt": "2026-12-23T18:59:12.742Z"
+        },
+        {
+          "scenario": "D-isolated-first-runtime-deployment",
+          "runtimeHash": "5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+          "startedAt": "2026-12-23T18:59:22.291Z",
+          "parallelProbeInspectionMs": 6272.221800088882,
+          "bootstrapProbeMs": 6272.111900091171,
+          "runtimeInspectionMs": 5890.2048000097275,
+          "probeHome": "/home/boxd/.yanhuo-rc-coldstart/home",
+          "inspectionReleaseState": "missing",
+          "runtimeUploadMs": 11381.740499973297,
+          "scpDurationMs": 11381.665099978447,
+          "runtimeInstallMs": 13304.193899989128,
+          "installOutputTail": "[remote-host] installing Linux runtime modules (first run can take a minute)\nREMOTE_RUNTIME_READY 5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+          "hostEnvWriteMs": 4260.209900021553,
+          "hostStartMs": 5578.212599992752,
+          "hostStartOutputTail": "REMOTE_HOST_STARTED 5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724 4879",
+          "hostStarted": true,
+          "totalMs": 40796.84730005264,
+          "finishedAt": "2026-12-23T19:00:03.088Z"
+        },
+        {
+          "scenario": "D-isolated-first-runtime-deployment",
+          "runtimeHash": "5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+          "startedAt": "2026-12-23T19:00:12.851Z",
+          "parallelProbeInspectionMs": 6004.183000087738,
+          "bootstrapProbeMs": 6004.077999949455,
+          "runtimeInspectionMs": 5624.351899981499,
+          "probeHome": "/home/boxd/.yanhuo-rc-coldstart/home",
+          "inspectionReleaseState": "missing",
+          "runtimeUploadMs": 10810.417000055313,
+          "scpDurationMs": 10810.35020005703,
+          "runtimeInstallMs": 13771.508300065994,
+          "installOutputTail": "[remote-host] installing Linux runtime modules (first run can take a minute)\nREMOTE_RUNTIME_READY 5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+          "hostEnvWriteMs": 4287.339500069618,
+          "hostStartMs": 5710.760200023651,
+          "hostStartOutputTail": "REMOTE_HOST_STARTED 5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724 4879",
+          "hostStarted": true,
+          "totalMs": 40584.51320004463,
+          "finishedAt": "2026-12-23T19:00:53.437Z"
+        },
+        {
+          "scenario": "D-isolated-first-runtime-deployment",
+          "runtimeHash": "5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+          "startedAt": "2026-12-23T19:01:03.261Z",
+          "parallelProbeInspectionMs": 6076.000100016594,
+          "bootstrapProbeMs": 6075.925199985504,
+          "runtimeInspectionMs": 5694.792600035667,
+          "probeHome": "/home/boxd/.yanhuo-rc-coldstart/home",
+          "inspectionReleaseState": "missing",
+          "runtimeUploadMs": 11685.706699967384,
+          "scpDurationMs": 11685.638700008392,
+          "runtimeInstallMs": 14128.59769999981,
+          "installOutputTail": "[remote-host] installing Linux runtime modules (first run can take a minute)\nREMOTE_RUNTIME_READY 5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+          "hostEnvWriteMs": 4263.8566999435425,
+          "hostStartMs": 5392.260100007057,
+          "hostStartOutputTail": "REMOTE_HOST_STARTED 5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724 4879",
+          "hostStarted": true,
+          "totalMs": 41546.648699998856,
+          "finishedAt": "2026-12-23T19:01:44.807Z"
+        }
+      ],
+      "summary": {
+        "n": 5,
+        "totalMs": {
+          "n": 5,
+          "p50": 41546.648699998856,
+          "p95": 46691.77279996872,
+          "max": 46691.77279996872
+        },
+        "parallelProbeInspectionMs": {
+          "n": 5,
+          "p50": 6076.000100016594,
+          "p95": 6799.81719994545,
+          "max": 6799.81719994545
+        },
+        "bootstrapProbeMs": {
+          "n": 5,
+          "p50": 6075.925199985504,
+          "p95": 6338.615100026131,
+          "max": 6338.615100026131
+        },
+        "runtimeInspectionMs": {
+          "n": 5,
+          "p50": 5890.2048000097275,
+          "p95": 6772.108700037003,
+          "max": 6772.108700037003
+        },
+        "runtimeUploadMs": {
+          "n": 5,
+          "p50": 11473.685100078583,
+          "p95": 12149.446499943733,
+          "max": 12149.446499943733
+        },
+        "runtimeInstallMs": {
+          "n": 5,
+          "p50": 13771.508300065994,
+          "p95": 18451.979499936104,
+          "max": 18451.979499936104
+        },
+        "hostEnvWriteMs": {
+          "n": 5,
+          "p50": 4287.339500069618,
+          "p95": 4545.9586000442505,
+          "max": 4545.9586000442505
+        },
+        "hostStartMs": {
+          "n": 5,
+          "p50": 5578.212599992752,
+          "p95": 5710.760200023651,
+          "max": 5710.760200023651
+        }
+      }
+    },
+    "E_runtimeUpgradeDeployment": {
+      "samples": [
+        {
+          "scenario": "E-isolated-runtime-upgrade-deployment",
+          "runtimeHash": "71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79",
+          "startedAt": "2026-12-23T19:01:58.209Z",
+          "parallelProbeInspectionMs": 6224.925899982452,
+          "bootstrapProbeMs": 6224.847500085831,
+          "runtimeInspectionMs": 5864.117399930954,
+          "probeHome": "/home/boxd/.yanhuo-rc-coldstart/home",
+          "inspectionReleaseState": "missing",
+          "runtimeUploadMs": 11283.03250002861,
+          "scpDurationMs": 11282.949200034142,
+          "runtimeInstallMs": 4816.941499948502,
+          "installOutputTail": "REMOTE_RUNTIME_READY 71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79",
+          "hostEnvWriteMs": 4186.162900090218,
+          "hostStartMs": 5423.679700016975,
+          "hostStartOutputTail": "REMOTE_HOST_STARTED 71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79 4879",
+          "hostStarted": true,
+          "totalMs": 31934.99279999733,
+          "finishedAt": "2026-12-23T19:02:30.144Z"
+        },
+        {
+          "scenario": "E-isolated-runtime-upgrade-deployment",
+          "runtimeHash": "71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79",
+          "startedAt": "2026-12-23T19:02:38.462Z",
+          "parallelProbeInspectionMs": 6027.614500045776,
+          "bootstrapProbeMs": 6027.536599993706,
+          "runtimeInspectionMs": 5637.371799945831,
+          "probeHome": "/home/boxd/.yanhuo-rc-coldstart/home",
+          "inspectionReleaseState": "missing",
+          "runtimeUploadMs": 11334.789600014687,
+          "scpDurationMs": 11334.715399980545,
+          "runtimeInstallMs": 4504.265699982643,
+          "installOutputTail": "REMOTE_RUNTIME_READY 71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79",
+          "hostEnvWriteMs": 4216.765699982643,
+          "hostStartMs": 5494.755800008774,
+          "hostStartOutputTail": "REMOTE_HOST_STARTED 71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79 4879",
+          "hostStarted": true,
+          "totalMs": 31578.42910003662,
+          "finishedAt": "2026-12-23T19:03:10.043Z"
+        },
+        {
+          "scenario": "E-isolated-runtime-upgrade-deployment",
+          "runtimeHash": "71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79",
+          "startedAt": "2026-12-23T19:03:18.508Z",
+          "parallelProbeInspectionMs": 6151.523100018501,
+          "bootstrapProbeMs": 5826.23140001297,
+          "runtimeInspectionMs": 6119.121799945831,
+          "probeHome": "/home/boxd/.yanhuo-rc-coldstart/home",
+          "inspectionReleaseState": "missing",
+          "runtimeUploadMs": 11257.9742000103,
+          "scpDurationMs": 11257.902600049973,
+          "runtimeInstallMs": 4514.966300010681,
+          "installOutputTail": "REMOTE_RUNTIME_READY 71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79",
+          "hostEnvWriteMs": 4249.465600013733,
+          "hostStartMs": 5424.356499910355,
+          "hostStartOutputTail": "REMOTE_HOST_STARTED 71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79 4879",
+          "hostStarted": true,
+          "totalMs": 31598.5257999897,
+          "finishedAt": "2026-12-23T19:03:50.107Z"
+        },
+        {
+          "scenario": "E-isolated-runtime-upgrade-deployment",
+          "runtimeHash": "71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79",
+          "startedAt": "2026-12-23T19:03:58.614Z",
+          "parallelProbeInspectionMs": 6030.313300013542,
+          "bootstrapProbeMs": 6030.199599981308,
+          "runtimeInspectionMs": 5654.944499969482,
+          "probeHome": "/home/boxd/.yanhuo-rc-coldstart/home",
+          "inspectionReleaseState": "missing",
+          "runtimeUploadMs": 10996.131899952888,
+          "scpDurationMs": 10996.058500051498,
+          "runtimeInstallMs": 4173.3007999658585,
+          "installOutputTail": "REMOTE_RUNTIME_READY 71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79",
+          "hostEnvWriteMs": 4315.605700016022,
+          "hostStartMs": 5421.493300080299,
+          "hostStartOutputTail": "REMOTE_HOST_STARTED 71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79 4879",
+          "hostStarted": true,
+          "totalMs": 30937.087700009346,
+          "finishedAt": "2026-12-23T19:04:29.552Z"
+        },
+        {
+          "scenario": "E-isolated-runtime-upgrade-deployment",
+          "runtimeHash": "71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79",
+          "startedAt": "2026-12-23T19:04:38.619Z",
+          "parallelProbeInspectionMs": 6055.310199975967,
+          "bootstrapProbeMs": 6055.206900000572,
+          "runtimeInspectionMs": 5690.710800051689,
+          "probeHome": "/home/boxd/.yanhuo-rc-coldstart/home",
+          "inspectionReleaseState": "missing",
+          "runtimeUploadMs": 11303.6167999506,
+          "scpDurationMs": 11303.544499993324,
+          "runtimeInstallMs": 4252.751600027084,
+          "installOutputTail": "REMOTE_RUNTIME_READY 71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79",
+          "hostEnvWriteMs": 4222.3492000103,
+          "hostStartMs": 5618.7272000312805,
+          "hostStartOutputTail": "REMOTE_HOST_STARTED 71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79 4879",
+          "hostStarted": true,
+          "totalMs": 31453.122600078583,
+          "finishedAt": "2026-12-23T19:05:10.072Z"
+        }
+      ],
+      "summary": {
+        "n": 5,
+        "totalMs": {
+          "n": 5,
+          "p50": 31578.42910003662,
+          "p95": 31934.99279999733,
+          "max": 31934.99279999733
+        },
+        "parallelProbeInspectionMs": {
+          "n": 5,
+          "p50": 6055.310199975967,
+          "p95": 6224.925899982452,
+          "max": 6224.925899982452
+        },
+        "bootstrapProbeMs": {
+          "n": 5,
+          "p50": 6030.199599981308,
+          "p95": 6224.847500085831,
+          "max": 6224.847500085831
+        },
+        "runtimeInspectionMs": {
+          "n": 5,
+          "p50": 5690.710800051689,
+          "p95": 6119.121799945831,
+          "max": 6119.121799945831
+        },
+        "runtimeUploadMs": {
+          "n": 5,
+          "p50": 11283.03250002861,
+          "p95": 11334.789600014687,
+          "max": 11334.789600014687
+        },
+        "runtimeInstallMs": {
+          "n": 5,
+          "p50": 4504.265699982643,
+          "p95": 4816.941499948502,
+          "max": 4816.941499948502
+        },
+        "hostEnvWriteMs": {
+          "n": 5,
+          "p50": 4222.3492000103,
+          "p95": 4315.605700016022,
+          "max": 4315.605700016022
+        },
+        "hostStartMs": {
+          "n": 5,
+          "p50": 5424.356499910355,
+          "p95": 5618.7272000312805,
+          "max": 5618.7272000312805
+        }
+      }
+    },
+    "upgradeRuntime": {
+      "hash": "71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79",
+      "tarPath": "C:\\Users\\华为\\AppData\\Local\\YanhuoRcDColdstart\\yanhuo-remote-host-71803b247fee7713ae6f1a581d03cf29276b49499ac45659fbacb37997a16b79.tgz",
+      "bytes": 8073086,
+      "note": "selected runtime plus whitespace-only host-service.js sentinel to force a new content hash"
+    },
+    "caveat": "Measures production-shaped SSH probe/inspection, SCP upload, install-host.sh and optional host start in an isolated nested HOME; it does not include full Electron renderer, controld relay registration, project/workspace creation, or first file open. E uses a whitespace-only sentinel payload to force a new hash."
+  },
+  "firstRealUpgradeTrace": {
+    "evidenceFile": "docs/rc-d-final-evidence/run-d1-20261223/linux-e2e-attempt1-agent-config-assertion/userData-remote-connect-traces/ef99a23beb8f0c656e728a459e1d82bd.jsonl",
+    "totalMs": 37767.83,
+    "note": "First Release-D real deployment/upgrade onto yanhuo001 during e2e attempt 1: runtime upload 11469.5ms, install 4024.39ms, host start 6172.79ms, commit 5277.89ms. This is a single production trace, not an n=5 benchmark."
+  },
+  "mainProcessEventLoop": {
+    "evidenceFile": "docs/rc-d-final-evidence/run-d1-20261223/agent-a-evidence/event-loop-runtime-workload-runs-summary.json",
+    "workload": "remote runtime fingerprint + package preparation in plain Node, not packaged Electron main",
+    "legacyMaxMedianMs": 2745.172,
+    "convertedMaxMedianMs": 31.277,
+    "legacyMaxRangeMs": [
+      2510.291,
+      3286.237
+    ],
+    "convertedMaxRangeMs": [
+      29,
+      39.453
+    ],
+    "timerLatenessLegacyMedianMs": 2743.269,
+    "timerLatenessConvertedMedianMs": 30.259,
+    "reverseOrderControl": "legacy 2533.360ms vs converted 42.500ms histogram max",
+    "identicalRuntimeHash": "afb278067f64b0ea9e67289e6f784127c364608af7b8d8f7812a61177acd2db3",
+    "limitation": "This is plain Node, not the real Electron main process; it validates libuv/JS event-loop behavior of these implementations but excludes Electron/Chromium/IPC load and production machine noise."
+  },
+  "analysis": {
+    "hotSwitch": "Passes explicit targets: file-tree P50 <=1000ms and actionable P50 <=2000ms in both directions with zero observed cross-machine leaks. First local-to-cloud actionable sample was 3949ms and is retained as tail latency.",
+    "coldStart": "Electron relaunch explicit first cloud file access took 18114.7ms. Largest renderer hydration segment was workspaceRowToHostTarget 11287.3ms; hostTargetToLiveHostConfirmation 1905.2ms; liveHostToHostServiceQuery 2536.3ms; hostServiceQueryToFileTree 2188.1ms. fileTreeToGitReady was -596.1ms because gitReady timestamp preceded fileTreeReady; this ordering anomaly is disclosed rather than hidden.",
+    "networkFloor": "warm-path parallel probe+inspection wall P50 4285.5ms versus serial total P50 8405ms on yanhuo001.boxd in this measurement window; parallelization saves about 4119.5ms and wall is probe-dominated. One serial inspection sample had a 13026ms tail.",
+    "deployment": "Release-D isolated first deployment P50 41546.6ms and upgrade deployment P50 31578.4ms; cost is dominated by upload (~11.5s), install (~13.8s first / ~4.5s upgrade), host env write (~4.3s), host start (~5.5s), and parallel probe/inspection (~6.1s)."
+  }
+}

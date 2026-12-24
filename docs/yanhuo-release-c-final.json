@@ -1,0 +1,1024 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-22T19:28:19.468Z",
+  "releaseJudgement": "CONDITIONAL",
+  "judgementReasons": [
+    "核心 Windows/Linux/Bot/offline packaged 验收全部通过，但冷启动 ≤5s 目标未达成",
+    "desktop full suite 仍有 77 fail/1 error；58 项可分类解释，19 项为未解决真实风险或专项审计项",
+    "离线恢复功能 PASS，但场景 B/C 无完整独立性能 waterfall",
+    "renderer/workspace-client 首次文件树 hydration 尚缺生产分阶段 trace",
+    "按规则未调用付费模型、未向真实外部消息平台发送消息",
+    "远端测试机仍有遗留 pty-daemon/ACP/nested sshd，需授权处置",
+    "外围 legacy/custom Agent open-as-chat 有效 preset 解析不一致；不影响 yanhuo-coder 主链，但作为已披露外围风险保留",
+    "前轮 .tmp-validation 敏感/状态文件仍存在，必须保持排除并由授权流程处置"
+  ],
+  "candidate": {
+    "installerPath": "paradev-build/apps/desktop/.cache/yanhuo-electron-rc-c3-20261222/release/YanhuoRemote-2.0.12-x64.exe",
+    "version": "2.0.12",
+    "size": 226469860,
+    "sha256": "eb13b3dfbc3436fce6eef58d51b6f7262e4611f3ffbb381a3c8f8802322a10a7",
+    "candidateDir": "paradev-build/apps/desktop/.cache/yanhuo-electron-rc-c3-20261222/"
+  },
+  "buildVerification": {
+    "verdict": "PASS",
+    "appAsar": {
+      "size": 148272244,
+      "sha256": "792239e452f66230d7ac9d51d3219152638509b57667f2882ab624546eaf44b1",
+      "over50MB": true,
+      "unchangedFromC2": true,
+      "unchangedReason": "RC-C3 production delta is resources/bin/yanhuo-coder-acp.mjs, shipped outside app.asar; renderer/main host logic did not change"
+    },
+    "controld": {
+      "sha256": "ac5ef2b604afa119e54fdc4c5bbeddd9056c6377dae1e26af1867a1247177a1f",
+      "reused": false,
+      "sourceHash": "2e5f5f722b86645ea61d3247928782b280335f45347a6e8ddb7bcda6b2127ea2",
+      "currentSourceHash": "2e5f5f722b86645ea61d3247928782b280335f45347a6e8ddb7bcda6b2127ea2",
+      "sourceStale": false
+    },
+    "yanhuoCoderAcp": {
+      "yanhuoCoderAcpSha256": "bba1b85677abdcabe93fc0f3a77789cce28813774ff8a4080b9e91f9660548f4",
+      "usesPowerShellUtf8Prefix": true,
+      "noLongerUsesCmdExeAsShell": true,
+      "toolDescriptionDocumentsShell": true
+    },
+    "hostService": {
+      "sha256": "23064108e0ba183cb198e30a1ac2ad2376fdc26487c8f08426fa098e25f7d0c8",
+      "builtAt": "2026-12-22T06:31:05.174Z",
+      "sourceHash": "b293b594c6d209845801ca30d0889998ec2ec8e0f1c617a91cdb0988384e06f9",
+      "reuseNote": "host-service artifact is byte-identical to C2 because its source hash did not change; this is permitted fingerprint-exact reuse, while desktop dist/control-plane were rebuilt fresh"
+    },
+    "freshness": {
+      "candidateBuiltAt": "2026-12-22T15:36:21.929Z",
+      "buildEndMs": 1797953781929,
+      "scanStartedAt": "2026-12-22T15:39:17.052Z",
+      "scanRoots": [
+        "paradev-build/apps/desktop/src",
+        "paradev-build/apps/desktop/scripts",
+        "paradev-build/apps/yanhuo-coder-acp/src",
+        "paradev-build/apps/yanhuo-subagent-mcp/src",
+        "paradev-build/packages/host-service/src",
+        "paradev-build/packages/pty-daemon/src",
+        "paradev-build/packages/chat-runtime/src",
+        "paradev-build/packages/shared/src",
+        "paradev-build/packages/i18n",
+        "yanhuo-remote-v2/internal",
+        "yanhuo-remote-v2/cmd",
+        "yanhuo-coder/packages",
+        "yanhuo-coder/apps",
+        "yanhuo-coder/scripts"
+      ],
+      "scannedFiles": 8613,
+      "postBuildModifiedCount": 0,
+      "postBuildModified": [],
+      "pass": true,
+      "note": "+1000ms tolerance only avoids filesystem timestamp granularity; entries here would be source files newer than the final candidate build. apps/yanhuo-coder-acp/src is explicitly included because RC-C3 exists for its Unicode fix."
+    },
+    "sha256sum": {
+      "entries": 6699,
+      "exitCode": 0,
+      "log": "docs/rc-c-final-evidence/rc-c3-build/sha256sum-check.log"
+    },
+    "artifactChecks": {
+      "appAsarOver50MB": true,
+      "resourcesAppDirExists": false,
+      "mobileWebMarkers": [],
+      "requiredBinaries": {
+        "release/win-unpacked/resources/resources/bin/controld.exe": {
+          "exists": true,
+          "size": 20240896,
+          "sha256": "ac5ef2b604afa119e54fdc4c5bbeddd9056c6377dae1e26af1867a1247177a1f",
+          "manifestKey": "release/win-unpacked/resources/resources/bin/controld.exe",
+          "manifest": "ac5ef2b604afa119e54fdc4c5bbeddd9056c6377dae1e26af1867a1247177a1f",
+          "match": true
+        },
+        "release/win-unpacked/resources/resources/bin/islo-acp.exe": {
+          "exists": true,
+          "size": 11084288,
+          "sha256": "17888e02f3ec8eb870be6440d9dfad0298f44fed94e711320186f93d0133f5e4",
+          "manifestKey": "release/win-unpacked/resources/resources/bin/islo-acp.exe",
+          "manifest": "17888e02f3ec8eb870be6440d9dfad0298f44fed94e711320186f93d0133f5e4",
+          "match": true
+        },
+        "release/win-unpacked/resources/resources/bin/yanhuo-coder-acp.mjs": {
+          "exists": true,
+          "size": 260947,
+          "sha256": "bba1b85677abdcabe93fc0f3a77789cce28813774ff8a4080b9e91f9660548f4",
+          "manifestKey": "dist/resources/bin/yanhuo-coder-acp.mjs",
+          "manifest": "bba1b85677abdcabe93fc0f3a77789cce28813774ff8a4080b9e91f9660548f4",
+          "match": true
+        },
+        "release/win-unpacked/resources/resources/bin/yanhuo-subagent-mcp.mjs": {
+          "exists": true,
+          "size": 45421,
+          "sha256": "3ba3a7842643334c123cf6c5c021c7a444e39a9c81ce1932cded66e7a3ec55e8",
+          "manifestKey": "dist/resources/bin/yanhuo-subagent-mcp.mjs",
+          "manifest": "3ba3a7842643334c123cf6c5c021c7a444e39a9c81ce1932cded66e7a3ec55e8",
+          "match": true
+        },
+        "release/win-unpacked/resources/resources/bin/superset.exe": {
+          "exists": true,
+          "size": 134815232,
+          "sha256": "7edd549670735514f19c685ca69327b413f119e4bd938f752dfbe38d03ec2068",
+          "manifestKey": "dist/resources/bin/superset.exe",
+          "manifest": "7edd549670735514f19c685ca69327b413f119e4bd938f752dfbe38d03ec2068",
+          "match": true
+        },
+        "release/win-unpacked/resources/resources/remote-host/host-service.js": {
+          "exists": true,
+          "size": 7311982,
+          "sha256": "23064108e0ba183cb198e30a1ac2ad2376fdc26487c8f08426fa098e25f7d0c8",
+          "manifestKey": "release/win-unpacked/resources/resources/remote-host/host-service.js",
+          "manifest": "23064108e0ba183cb198e30a1ac2ad2376fdc26487c8f08426fa098e25f7d0c8",
+          "match": true
+        },
+        "release/win-unpacked/resources/resources/remote-host/host-worker.js": {
+          "exists": true,
+          "size": 760427,
+          "sha256": "1092c4e6f09c94e905237976d16842c7d25e5b8b99d0c4a3bf0776f69ac36857",
+          "manifestKey": "release/win-unpacked/resources/resources/remote-host/host-worker.js",
+          "manifest": "1092c4e6f09c94e905237976d16842c7d25e5b8b99d0c4a3bf0776f69ac36857",
+          "match": true
+        },
+        "release/win-unpacked/resources/resources/remote-host/pty-daemon.js": {
+          "exists": true,
+          "size": 239160,
+          "sha256": "b134c82aa83e1621b4a85d80fe4aece032f3085d300cc77f2b3a02c55fd6094f",
+          "manifestKey": "release/win-unpacked/resources/resources/remote-host/pty-daemon.js",
+          "manifest": "b134c82aa83e1621b4a85d80fe4aece032f3085d300cc77f2b3a02c55fd6094f",
+          "match": true
+        },
+        "release/win-unpacked/resources/resources/remote-host/runtime-manifest.json": {
+          "exists": true,
+          "size": 29525,
+          "sha256": "439b9de5ee22e96eddd6f4b8eb60b440675f2d10306f549614a764c1b8fedefe",
+          "manifestKey": "release/win-unpacked/resources/resources/remote-host/runtime-manifest.json",
+          "manifest": "439b9de5ee22e96eddd6f4b8eb60b440675f2d10306f549614a764c1b8fedefe",
+          "match": true
+        }
+      }
+    },
+    "evidence": [
+      "docs/rc-c-final-evidence/rc-c3-build/build-verification-summary.json",
+      "docs/rc-c-final-evidence/rc-c3-build/artifact-structure.json",
+      "docs/rc-c-final-evidence/rc-c3-build/sha256sum-check.log"
+    ]
+  },
+  "c2ToC3Delta": {
+    "totalC2": 6699,
+    "totalC3": 6699,
+    "same": 6682,
+    "different": 17,
+    "interpretation": {
+      "appAsarIdentical": true,
+      "appAsarSha256": "792239e452f66230d7ac9d51d3219152638509b57667f2882ab624546eaf44b1",
+      "acpBundleChanged": true,
+      "acpBundleSha256": "bba1b85677abdcabe93fc0f3a77789cce28813774ff8a4080b9e91f9660548f4",
+      "releaseAcpChanged": true,
+      "releaseAcpSha256": "bba1b85677abdcabe93fc0f3a77789cce28813774ff8a4080b9e91f9660548f4",
+      "installerChanged": true,
+      "controldIdentical": true,
+      "hostServiceIdentical": true
+    },
+    "conclusion": "唯一功能性 runtime delta 是 asar 外 yanhuo-coder-acp.mjs 中文输出修复；app.asar/controld/host-service/pty-daemon/Yanhuo CLI 指纹不变",
+    "auditPath": "docs/rc-c-final-evidence/rc-c3-build/C2-C3-DELTA-AUDIT.md"
+  },
+  "packagedLinuxBotE2e": {
+    "runId": "c3-final-r2",
+    "verdict": "PASS",
+    "startedAt": "2026-12-22T16:03:18.492Z",
+    "completedAt": "2026-12-22T16:15:39.049Z",
+    "passStageCount": 14,
+    "passSteps": [
+      "remoteBaseline",
+      "packagedAuthenticity",
+      "remoteLifecycleDeployment",
+      "remotePtyDaemonLifecycle",
+      "localAndCloudWorkspaces",
+      "remoteFileEditAndIsolation",
+      "remoteGitStatus",
+      "independentTerminal",
+      "remoteCliIdentity",
+      "yanhuoCoderIdentity",
+      "sameSessionBotAndLongTask",
+      "packagedRealLinuxPerf",
+      "rapidSwitchIsolation",
+      "offlineNoFallback"
+    ],
+    "report": "docs/rc-c-final-evidence/c3-final-r2/rc-final-e2e-report.json",
+    "screenshots": "docs/rc-c-final-evidence/c3-final-r2/screenshots/",
+    "inputForensics": {
+      "rendererNetworkEventCount": 3237,
+      "respondToApprovalCount": 0,
+      "rendererInputEventCount": 471,
+      "untrustedInputEventCount": 0,
+      "coverageLimitation": "network/input JSON starts after the packaged Electron relaunch (first network event 2026-12-22T16:09:19Z), later than the 16:08 approval window; it does not by itself prove the approval window was free of renderer input",
+      "note": "审批产品链由 Host journal、Bot /approve 时序、turn/approval id 与工具计数验证；renderer network/input recorder 未跨完整重启持久化是 harness 证据缺口"
+    },
+    "identity": {
+      "organizationId": "2debfa9c-5781-47b6-afad-458f2ed874e6",
+      "machineId": "ef99a23beb8f0c656e728a459e1d82bd",
+      "projectId": "f1a0c964-8c4a-4b4e-974e-33ab29b14e04",
+      "workspaceId": "b0a2281b-7986-4936-9dbf-527c5e88087a",
+      "chatSessionId": "1dd5cdce-3a77-4f6d-9a3e-4f9c4c33f251",
+      "harnessSessionId": "yc-fbd55eceb4ceaf08",
+      "hostPid": 1998812,
+      "cliPid": 2003598,
+      "counterPid": 2003711,
+      "approvalId": "approval:call-counter-2",
+      "longTaskTurnId": "cf94de10-048c-4042-afdd-67c55412a3f5",
+      "continueHostTurnId": "5bee6b20-efe1-43b3-8c3a-fe080754cf65"
+    },
+    "botLongTask": {
+      "sameHarnessSessionIdThroughout": true,
+      "botSawSameApprovalTurn": true,
+      "botSawSameRunningTurn": true,
+      "counterToolCallsAfterApprove": 1,
+      "counterToolCallsAfterDuplicate": 1,
+      "duplicateInboundDeduplicated": true,
+      "strictlyGrowingWhileDesktopClosed": true,
+      "countBeforeClose": 26,
+      "countAtRelaunch": 77,
+      "sessionStatusAtRelaunch": "running",
+      "counterAliveAfterBotCancel": "DEAD",
+      "counterFrozenAfterCancel": {
+        "t0": 108,
+        "t3s": 108,
+        "frozen": true
+      },
+      "duplicateCancelReply": "No active turn to cancel.",
+      "historyVerifiedInBot": true,
+      "historyVerifiedInPackagedUI": true,
+      "wrongMachineRefused": true,
+      "wrongWorkspaceRefused": true,
+      "wrongTargetCreatedNoSession": true
+    },
+    "offline": {
+      "offlineUiShown": true,
+      "leakedLocalData": false,
+      "offlineWriteRejected": true,
+      "offlineTerminalRejected": true,
+      "offlineBotExplicitlyRejected": true,
+      "recoveredOnSameWorkspace": true,
+      "originalSessionRecovered": true,
+      "remoteHostPidUnchangedAfterRecovery": true,
+      "botBindingRecovered": true,
+      "recoveryWriteVerified": true,
+      "recoveryWriteStayedRemote": true
+    },
+    "firstRunTransparency": {
+      "runId": "c3-final",
+      "verdict": "FAIL",
+      "window": "2026-12-22T15:49:06Z..2026-12-22T15:56:45Z",
+      "passedStagesBeforeFailure": 10,
+      "directCause": "boxd gateway SSH connection closed (198.18.6.42:19978) during post-relaunch Linux Host reconnect",
+      "evidence": "docs/rc-c-final-evidence/c3-final/FAILURE-ANALYSIS.md",
+      "harnessDelta": "SSH keepalive/transparent tunnel restart/infrastructureEvents only; no assertions or gates weakened",
+      "authoritativeRerun": "c3-final-r2"
+    }
+  },
+  "windowsLocalUi": {
+    "report": "docs/yanhuo-windows-local-ui-final.md",
+    "cli": {
+      "runId": "c3-final-cli",
+      "overall": "PASS",
+      "summary": {
+        "setup": "PASS",
+        "authenticity-launch1": "PASS",
+        "signin": "PASS",
+        "importProjects": "PASS",
+        "fileOps": "PASS",
+        "gitOps": "PASS",
+        "terminal": "PASS",
+        "coder": "PASS",
+        "coderToolTests": "PASS",
+        "authenticity-launch2": "PASS",
+        "relaunch": "PASS"
+      },
+      "report": "docs/rc-c-final-evidence/windows-local-ui-dev/run-c3-final-cli/wlu-report.json"
+    },
+    "builtin": {
+      "runId": "c3-final-builtin",
+      "overall": "PASS",
+      "summary": {
+        "setup": "PASS",
+        "authenticity-launch1": "PASS",
+        "signin": "PASS",
+        "importProjects": "PASS",
+        "fileOps": "PASS",
+        "gitOps": "PASS",
+        "terminal": "PASS",
+        "coder": "PASS",
+        "coderToolTests": "PASS",
+        "authenticity-launch2": "PASS",
+        "relaunch": "PASS"
+      },
+      "report": "docs/rc-c-final-evidence/windows-local-ui-dev/run-c3-final-builtin/wlu-report.json"
+    },
+    "disclosures": [
+      "离线验收环境无法完成外部浏览器 OAuth；token 通过 controld 密码登录和 app persistToken 写入",
+      "Yanhuo Coder engine 选择通过 Host 配置 API 设置；进程树另作严格验证",
+      "workspace.update 用于将自动命名 workspace 改成短唯一 wlu-* 名称；仅为 sidebar fixture disambiguation，不是导入或被验收交互"
+    ],
+    "hostApiBoundary": "Host API not used to impersonate project import; aside from the three disclosed boundaries it is used only for independent final-state verification"
+  },
+  "performance": {
+    "report": "docs/yanhuo-cloud-cold-start-final.md/json",
+    "verdict": "hot-target-met-cold-target-not-met",
+    "methodology": {
+      "fixed1200msObservationWindowIncludedInInteractiveLatency": false,
+      "leakObservationParallelToInteraction": true,
+      "artificialWaitSubtracted": false,
+      "quantileMethod": "mixed-see-quantileMethods",
+      "finalHarnessMethodology": {
+        "clickT0": "performance.now() captured immediately before the real mouse click on the environment menu item",
+        "routeMs": "click -> first sample whose location.hash is the target workspace route",
+        "fileTreeMs": "click -> first sample on the target route whose visible file tree contains the correct needle and not the wrong needle",
+        "contentVisibleSinceClickMs": "click -> correct file content visible in a .cm-content editor pane",
+        "editorInteractiveSinceClickMs": "click -> that editor additionally reports contenteditable=true outside inert subtrees (first moment a keystroke would land)",
+        "actionableSinceClickMs": "identical to editorInteractiveSinceClickMs; measured CONCURRENTLY with the leak-observation trailing window",
+        "leakObservation": "sampling continues for trailingWindowMs after the first correct frame, in parallel with the interaction measurement; windows with wrong-tree content on the target route are recorded as leaks and never counted in user latency",
+        "terminalUsableSinceClickMs": "click -> visible .xterm with helper textarea and rows rendered; null when no terminal surface is restored (absence is not zero)",
+        "agentUsableSinceClickMs": "click -> enabled visible chat input outside editor/xterm; null when absent (absence is not zero)",
+        "samplingGranularityMs": "60-120ms per DOM sample plus CDP roundtrip; all timestamps are page-clock performance.now() values from the renderer",
+        "previousMethodologyDefect": "before this revision the file-open click started only after the fixed 1200ms leak trailing window ended, so every actionable sample included up to 1200ms of observation overhead that no user ever experiences"
+      },
+      "quantileMethods": {
+        "hotSwitch": "type7-linear-interpolation",
+        "networkBaseline": "type7-linear-interpolation",
+        "isolatedRuntimeDeployment": "nearest-rank-ceiling; with n=5, p95 equals max (conservative)"
+      },
+      "actionableMeaning": "editor-interactive; terminal/agent panel restoration is separately probed and null is never treated as zero"
+    },
+    "hotSwitch": {
+      "localToCloud": {
+        "fileTreeP50Ms": 430,
+        "actionableP50Ms": 764,
+        "actionableP95Ms": 2299,
+        "actionableMaxMs": 3496
+      },
+      "cloudToLocal": {
+        "fileTreeP50Ms": 330,
+        "actionableP50Ms": 640,
+        "actionableP95Ms": 753,
+        "actionableMaxMs": 785
+      },
+      "crossMachineLeaks": 0,
+      "rapidSwitch": {
+        "status": "PASS",
+        "clickCount": 4,
+        "sequence": [
+          "local",
+          "cloud",
+          "local",
+          "cloud"
+        ],
+        "routeLeaks": [],
+        "convergence": {
+          "fileTreeMs": 634.2,
+          "transientLeakCount": 0,
+          "postCorrectWrong": 0,
+          "postCorrectEmpty": 0,
+          "correctFinalStable": true
+        },
+        "samples": [
+          {
+            "phase": "local-click",
+            "t": 283552.5,
+            "onCloud": false,
+            "onLocal": true,
+            "showsLocalContent": true,
+            "showsCloudContent": false,
+            "treeEmpty": false
+          },
+          {
+            "phase": "local-settle",
+            "t": 283718.2,
+            "onCloud": false,
+            "onLocal": true,
+            "showsLocalContent": true,
+            "showsCloudContent": false,
+            "treeEmpty": false
+          },
+          {
+            "phase": "cloud-click",
+            "t": 284576.1,
+            "onCloud": true,
+            "onLocal": false,
+            "showsLocalContent": false,
+            "showsCloudContent": true,
+            "treeEmpty": false
+          },
+          {
+            "phase": "cloud-settle",
+            "t": 284724.2,
+            "onCloud": true,
+            "onLocal": false,
+            "showsLocalContent": false,
+            "showsCloudContent": true,
+            "treeEmpty": false
+          },
+          {
+            "phase": "local-click",
+            "t": 285483,
+            "onCloud": false,
+            "onLocal": true,
+            "showsLocalContent": true,
+            "showsCloudContent": false,
+            "treeEmpty": false
+          },
+          {
+            "phase": "local-settle",
+            "t": 285673.1,
+            "onCloud": false,
+            "onLocal": true,
+            "showsLocalContent": true,
+            "showsCloudContent": false,
+            "treeEmpty": false
+          },
+          {
+            "phase": "cloud-click",
+            "t": 286551.5,
+            "onCloud": true,
+            "onLocal": false,
+            "showsLocalContent": false,
+            "showsCloudContent": true,
+            "treeEmpty": false
+          },
+          {
+            "phase": "cloud-settle",
+            "t": 286718.5,
+            "onCloud": true,
+            "onLocal": false,
+            "showsLocalContent": false,
+            "showsCloudContent": true,
+            "treeEmpty": false
+          },
+          {
+            "phase": "final",
+            "t": 288815,
+            "onCloud": true,
+            "onLocal": false,
+            "showsLocalContent": false,
+            "showsCloudContent": true,
+            "treeEmpty": false
+          }
+        ]
+      }
+    },
+    "coldStart": {
+      "targetAchieved": false,
+      "connectTraceTotalsMs": [
+        8187.8,
+        5213.1
+      ],
+      "explicitFileAccessAfterRelaunch": {
+        "routeMs": 76.1,
+        "fileTreeMs": null,
+        "explicitFileAccessMs": 18462.6,
+        "explicitFileAccessCorrectTree": true,
+        "traceDeltasMs": {
+          "click": 0,
+          "menuSelect": 0.2,
+          "routeNavStart": 1.5,
+          "workspaceRowReady": 34.7
+        },
+        "crossMachineLeaks": 0,
+        "leakWindows": []
+      },
+      "scenarioCoverage": {
+        "A": "measured by production connect traces: Electron process start/restart with remote host already running; n=2 connected traces in authoritative run",
+        "B": "offline recovery functionality PASS, but no complete independent backoff-reconnect performance waterfall was captured; performance not claimed",
+        "C": "runtime-present path is the same deployment branch as A in this run; tunnel/SSH establishment measured, but no separate C sample set",
+        "D": "isolated first runtime deployment measured n=5",
+        "E": "isolated runtime upgrade deployment measured n=5",
+        "F": "hot switch measured 10+10 in packaged Electron"
+      }
+    },
+    "isolatedRuntimeDeployment": {
+      "formalUnchanged": true,
+      "errors": [],
+      "D": {
+        "n": 5,
+        "totalMs": {
+          "p50Ms": 40543.6,
+          "p95Ms": 46826.7,
+          "maxMs": 46826.7
+        },
+        "parallelProbeInspectionMs": {
+          "p50Ms": 4834.6,
+          "p95Ms": 5087.4,
+          "maxMs": 5087.4
+        },
+        "bootstrapProbeMs": {
+          "p50Ms": 4789.3,
+          "p95Ms": 5087.2,
+          "maxMs": 5087.2
+        },
+        "runtimeInspectionMs": {
+          "p50Ms": 4608.3,
+          "p95Ms": 4808.2,
+          "maxMs": 4808.2
+        },
+        "runtimeUploadMs": {
+          "p50Ms": 11303.9,
+          "p95Ms": 12398.5,
+          "maxMs": 12398.5
+        },
+        "runtimeInstallMs": {
+          "p50Ms": 13967.2,
+          "p95Ms": 19126.2,
+          "maxMs": 19126.2
+        },
+        "hostEnvWriteMs": {
+          "p50Ms": 4481.4,
+          "p95Ms": 5133.6,
+          "maxMs": 5133.6
+        },
+        "hostStartMs": {
+          "p50Ms": 5650.3,
+          "p95Ms": 5956.3,
+          "maxMs": 5956.3
+        }
+      },
+      "E": {
+        "n": 5,
+        "totalMs": {
+          "p50Ms": 29806.2,
+          "p95Ms": 31461,
+          "maxMs": 31461
+        },
+        "parallelProbeInspectionMs": {
+          "p50Ms": 4886.3,
+          "p95Ms": 5660,
+          "maxMs": 5660
+        },
+        "bootstrapProbeMs": {
+          "p50Ms": 4634.8,
+          "p95Ms": 5424.7,
+          "maxMs": 5424.7
+        },
+        "runtimeInspectionMs": {
+          "p50Ms": 4860.3,
+          "p95Ms": 5635.2,
+          "maxMs": 5635.2
+        },
+        "runtimeUploadMs": {
+          "p50Ms": 10636.1,
+          "p95Ms": 11155.3,
+          "maxMs": 11155.3
+        },
+        "runtimeInstallMs": {
+          "p50Ms": 4297.1,
+          "p95Ms": 4409,
+          "maxMs": 4409
+        },
+        "hostEnvWriteMs": {
+          "p50Ms": 4284.9,
+          "p95Ms": 4811.2,
+          "maxMs": 4811.2
+        },
+        "hostStartMs": {
+          "p50Ms": 5249.4,
+          "p95Ms": 5944.5,
+          "maxMs": 5944.5
+        },
+        "syntheticUpgradePayload": true
+      },
+      "raw": "docs/rc-c-final-evidence/coldstart-isolated/coldstart-c3-n5-final.json",
+      "quantileMethod": "nearest-rank-ceiling; with n=5, p95 equals max (conservative)",
+      "measurementBoundary": "runtime deployment chain only; excludes full Electron renderer, controld relay registration, reverse tunnel, project/workspace creation, and first file open"
+    },
+    "networkAttribution": {
+      "effectiveEndToEndRttMsApprox": 340,
+      "sshTrueConnectionP50MsApprox": 4343.4,
+      "sshEchoRoundtripP50MsApprox": 4387.8,
+      "productionProbeShapeP50MsApprox": 4471.3,
+      "productionInspectionShapeP50MsApprox": 4293.7,
+      "controlMasterOnWindows": "unavailable in measured MSYS2 and Win32 OpenSSH environments",
+      "parallelProbeInspectionP50Ms": 4208,
+      "serialProbeThenInspectionP50Ms": 8218.5,
+      "parallelSavingMsApprox": 4010,
+      "effectiveEndToEndRttEvidence": "secondary attribution from ssh -v hop timestamps; not a direct RTT sample in network-baseline.json",
+      "parallelSerialSource": "tools/perf-switch/warm-path-live.json measured 2026-12-22T06:23:10.975Z; parallel n=8, serial n=4, warm-cache runtimeAlreadyVerified shapes",
+      "floorInterpretation": "parallelism is close to the single-fresh-SSH floor in this measurement window; not a universal theoretical floor"
+    }
+  },
+  "regression": {
+    "summaryPath": "docs/rc-c-final-evidence/regression/release-c-regression-summary.json",
+    "suites": [
+      {
+        "id": "go-internal-control",
+        "platform": "windows-go",
+        "command": "/c/Go/bin/go.exe test ./internal/control -count=1",
+        "result": "PASS",
+        "detail": "ok 58.974s",
+        "log": "docs/rc-c-final-evidence/regression/go-internal-control-c2-final.log"
+      },
+      {
+        "id": "bot-approval-stress",
+        "platform": "windows-go",
+        "command": "go test ./internal/control -run TestHostApprovalStressIdempotencyAndConcurrency -count=1 -v",
+        "result": "PASS",
+        "detail": "100 approval race/idempotency stress scenario PASS in 5.47s",
+        "log": "docs/rc-c-final-evidence/regression/bot-approval-stress-c2-final.log"
+      },
+      {
+        "id": "host-service-windows-full",
+        "platform": "windows",
+        "result": "PASS",
+        "pass": 3229,
+        "skip": 89,
+        "fail": 0,
+        "log": "docs/rc-c-final-evidence/regression/host-service-test-windows-c1-r3-clean.log"
+      },
+      {
+        "id": "host-service-linux-full",
+        "platform": "linux",
+        "result": "PASS",
+        "pass": 3301,
+        "skip": 17,
+        "fail": 0,
+        "log": "docs/rc-c-final-evidence/regression/host-service-linux-full-c2-final.log"
+      },
+      {
+        "id": "yanhuo-coder",
+        "platform": "windows",
+        "result": "PASS",
+        "pass": 408,
+        "skip": 0,
+        "fail": 0,
+        "log": "docs/rc-c-final-evidence/regression/yanhuo-coder-c2-final.log"
+      },
+      {
+        "id": "yanhuo-coder-acp-post-unicode",
+        "platform": "windows",
+        "result": "PASS",
+        "pass": 21,
+        "skip": 0,
+        "fail": 0,
+        "expects": 77,
+        "log": "docs/rc-c-final-evidence/rc-c3-build/yanhuo-coder-acp-tests.log"
+      },
+      {
+        "id": "chat-runtime-first",
+        "platform": "windows",
+        "result": "FAIL_FIRST_THEN_PASS_RERUN",
+        "first": {
+          "pass": 574,
+          "skip": 4,
+          "fail": 1,
+          "exitCode": 1
+        },
+        "rerun": {
+          "pass": 575,
+          "skip": 4,
+          "fail": 0,
+          "exitCode": 0
+        },
+        "analysis": "docs/rc-c-final-evidence/regression/small-suites-rc1-analysis.md",
+        "log": "docs/rc-c-final-evidence/regression/chat-runtime-windows-c1.log",
+        "interpretation": "first-run failure was one unrootcaused 5000ms budget timeout; full rerun passed. Treat as unrootcaused flake/test-health debt, not proven environmental noise."
+      },
+      {
+        "id": "workspace-client",
+        "platform": "windows",
+        "result": "PASS",
+        "pass": 50,
+        "skip": 0,
+        "fail": 0,
+        "log": "docs/rc-c-final-evidence/regression/workspace-client-windows-c1.log"
+      },
+      {
+        "id": "pty-daemon-unit",
+        "platform": "windows",
+        "result": "PASS",
+        "pass": 197,
+        "skip": 5,
+        "fail": 0,
+        "log": "docs/rc-c-final-evidence/regression/pty-daemon-unit-windows-c1.log"
+      },
+      {
+        "id": "pty-daemon-integration-posix-on-windows",
+        "platform": "windows",
+        "result": "PLATFORM_INAPPLICABLE_EXIT1",
+        "pass": 1,
+        "fail": 58,
+        "total": 59,
+        "analysis": "docs/rc-c-final-evidence/regression/small-suites-rc1-analysis.md",
+        "log": "docs/rc-c-final-evidence/regression/pty-daemon-integration-windows-c1.log"
+      },
+      {
+        "id": "desktop-critical-workspace",
+        "platform": "windows",
+        "result": "PASS",
+        "pass": 1343,
+        "skip": 0,
+        "fail": 0,
+        "files": 278,
+        "log": "docs/rc-c-final-evidence/regression/desktop-workspace-windows-c2-precheck.log"
+      },
+      {
+        "id": "desktop-agent-preset",
+        "platform": "windows",
+        "result": "PASS",
+        "pass": 27,
+        "skip": 0,
+        "fail": 0,
+        "log": "docs/rc-c-final-evidence/regression/desktop-agent-preset-c2-final.log"
+      },
+      {
+        "id": "desktop-open-as-chat-fixed",
+        "platform": "windows",
+        "result": "PASS",
+        "pass": 27,
+        "skip": 0,
+        "fail": 0,
+        "log": "docs/rc-c-final-evidence/regression/desktop-open-as-chat-c2-fixed.log"
+      },
+      {
+        "id": "desktop-full",
+        "platform": "windows",
+        "result": "77_CLASSIFIED_FAILURES",
+        "pass": 9593,
+        "fail": 77,
+        "errors": 1,
+        "total": 9670,
+        "files": 920,
+        "exitCode": 1,
+        "analysis": "docs/rc-c-final-evidence/regression/desktop-full-windows-c2-final-analysis.md",
+        "log": "docs/rc-c-final-evidence/regression/desktop-full-windows-c2-final.log"
+      },
+      {
+        "id": "windows-conpty-acceptance",
+        "platform": "windows",
+        "result": "PASS",
+        "pass": 6,
+        "fail": 0,
+        "log": "docs/rc-c-final-evidence/regression/windows-conpty-c2-final.log"
+      },
+      {
+        "id": "git-config-env",
+        "platform": "windows",
+        "result": "PASS",
+        "pass": 7,
+        "fail": 0,
+        "log": "docs/rc-c-final-evidence/regression/git-config-env-c2-final.log"
+      },
+      {
+        "id": "lingui-i18n",
+        "platform": "monorepo",
+        "result": "PASS",
+        "detail": "8290 messages; missing count 0 across all supported locales; strict compile and compiled-id check pass",
+        "log": "docs/rc-c-final-evidence/regression/lingui-i18n-c2-final.log"
+      },
+      {
+        "id": "typechecks",
+        "platform": "monorepo",
+        "result": "PASS",
+        "detail": "workspace-client, pty-daemon, desktop, host-service, chat-runtime, yanhuo-coder, yanhuo-coder-acp all exit 0. The aggregate harness initially used a wrong relative path for yanhuo-coder (recorded transparently in typechecks-c2-final.log); corrected package-specific logs below are authoritative.",
+        "log": "docs/rc-c-final-evidence/regression/typechecks-c2-final.log",
+        "supplementalLogs": [
+          "docs/rc-c-final-evidence/regression/yanhuo-coder-typecheck-c2-final.log",
+          "docs/rc-c-final-evidence/regression/yanhuo-coder-acp-typecheck-c3-final.log",
+          "docs/rc-c-final-evidence/regression/host-service-typecheck-c2-precheck.log",
+          "docs/rc-c-final-evidence/regression/chat-runtime-typecheck-c2-precheck.log"
+        ]
+      },
+      {
+        "id": "packaged-linux-bot-e2e-c3",
+        "platform": "windows-packaged-to-linux-cloud",
+        "command": "RC_RUN_ID=c3-final-r2 node tools/level4-desktop/rc-packaged-e2e.mjs",
+        "result": "PASS",
+        "detail": "14/14 stages PASS; Bot approval/cancel/continue, desktop-close continuation, relaunch takeover, offline strict rejection/recovery, rapid switching, 10+10 hot switching all PASS",
+        "log": "docs/rc-c-final-evidence/c3-final-r2/rc-final-e2e-report.json"
+      },
+      {
+        "id": "windows-local-ui-c3-cli",
+        "platform": "windows-packaged-electron",
+        "result": "PASS",
+        "detail": "11/11 stages PASS; real UI project import/files/Git/terminal/Yanhuo Coder standalone CLI/approval/cancel/relaunch",
+        "log": "docs/rc-c-final-evidence/windows-local-ui-dev/run-c3-final-cli/wlu-report.json"
+      },
+      {
+        "id": "windows-local-ui-c3-builtin",
+        "platform": "windows-packaged-electron",
+        "result": "PASS",
+        "detail": "11/11 stages PASS; builtin ACP mode; Chinese command output unmangled",
+        "log": "docs/rc-c-final-evidence/windows-local-ui-dev/run-c3-final-builtin/wlu-report.json"
+      }
+    ],
+    "desktopFailureGroups": {
+      "fixed_outdated_open_as_chat": {
+        "count": 5,
+        "classification": "C — 测试契约过期；已修正并 27/27 通过",
+        "analysis": "opensInChat 测试仍假设 yanhuo-coder/islo/gemini/vibe 只能进 terminal，并要求 pi/pdev 属于 terminal builtin catalog；两者都与当前 ACP harness 架构不符。测试已扩展为 9 个 chat preset + 不支持 preset fail-closed，不削弱断言。"
+      },
+      "main_process_blocking_real_concern": {
+        "count": 2,
+        "classification": "D — 真实架构/产品风险，未解决",
+        "analysis": "静态 ratchet 发现本轮远程运行时/终端宿主代码在 Electron main 进程新增同步子进程或递归文件操作调用点。这不是平台噪音；即使多在冷路径，也可能在远端部署/恢复时冻结整个桌面 IPC。需要后续 worker/async 重构，不能通过提高允许计数掩盖。"
+      },
+      "posix_build_packaging_tests": {
+        "count": 7,
+        "classification": "A — POSIX/上游打包测试在 Windows 不适用",
+        "analysis": "GNU tar 行为、POSIX executable bit、POSIX 路径字符串以及 pdev non-Windows bundling 前提在 Windows 上不成立；测试本身也确认 pdev is never bundled on Windows。"
+      },
+      "windows_fs_hostdb": {
+        "count": 3,
+        "classification": "B — Windows 文件锁/权限环境",
+        "analysis": "SQLite 临时目录 EBUSY 清理和 symlink EPERM；反映 Windows 测试环境权限/句柄语义，未见关键 UI 路径失败。"
+      },
+      "shell_quoting_crossplatform_risk": {
+        "count": 9,
+        "classification": "D/E — Windows 跨平台命令生成真实风险，未完全结案",
+        "analysis": "quoteShellToken/shell-quote 在 Windows 使用双引号导致 $HOME round-trip 丢失；export/KEY=VALUE 形式命令粘进 PowerShell/cmd 不可执行。至少 Agent 自定义命令、SSH host add 指引、Claude/Codex 重新登录指引存在 Windows UX/注入语义风险。当前关键验收未依赖这些手动复制命令；需要专门平台化设计，不能简单归为测试噪音。"
+      },
+      "renderer_architecture_portability_timeouts": {
+        "count": 4,
+        "classification": "B/C — 测试 Windows 路径分隔符/5 秒预算问题",
+        "analysis": "renderer-safety 扫描把 Windows 反斜杠路径当差异；两个子进程/扫描测试超过 Bun 5s 预算。窄关键套件 1343/0 通过，未证明生产架构回归。"
+      },
+      "posix_path_expectations": {
+        "count": 9,
+        "classification": "A — POSIX 路径字面量期望",
+        "analysis": "测试期望 /project、/workspace、path.join 的 POSIX 分隔符；Windows Node 正确返回 D:... 或混合分隔符。pathIsMissing 的 ENAMETOOLONG 在 Windows 映射不同。"
+      },
+      "macos_or_unix_socket_specific": {
+        "count": 6,
+        "classification": "A — macOS/Unix socket 专项",
+        "analysis": "macOS transcriber、Darwin Unix socket path、macOS Command Line Tools、macOS Chrome 目录均不适用 Windows。"
+      },
+      "symlink_or_chmod_windows_environment": {
+        "count": 12,
+        "classification": "B — Windows symlink 权限/chmod 语义",
+        "analysis": "大量测试依赖 symlink 或 chmod 000/555 制造不可读/不可删；当前 Windows 用户无 symlink 权限且 NTFS chmod 语义不同。它们不能证明对应安全行为失效，只能说明这些上游测试无法在此 Windows 环境执行。"
+      },
+      "browser_extension_patch_assertions": {
+        "count": 8,
+        "classification": "E — 浏览器扩展补丁验证不一致，需专项上游审计",
+        "analysis": "electron-chrome-extensions patch 测试通过大段 bundle 字符串/空白/函数提取验证安全补丁，Windows 产物文本不匹配或提取失败。可能是脆弱测试，也可能表示补丁未按预期应用。该浏览器扩展/native messaging 链不在 Release-C 关键验收范围，但不能武断称为环境噪音。"
+      },
+      "native_messaging_posix_fake_host": {
+        "count": 6,
+        "classification": "A/B — POSIX fake host 与目录 manifest 语义",
+        "analysis": "测试 fake native host 是无扩展 POSIX shell 脚本，Windows cmd 无法执行；目录 manifest 查找与 Windows 注册表机制不同。Windows 注册表专项测试实际通过。"
+      },
+      "stale_or_fixture_tests": {
+        "count": 4,
+        "classification": "C — 测试夹具/品牌/环境过期",
+        "analysis": "cursor-agent 已不在 preset catalog；截图品牌仍期待 Paradev 而产品是 YanhuoRemote；parseAuthDeepLink 期望 local controld 4881 但测试环境仍 localhost:3001；AgentSessionPicker 测试缺少 tRPC context。均未在关键 packaged UI 验收中复现。"
+      },
+      "misc_platform_or_environment": {
+        "count": 2,
+        "classification": "C — 产品 intentional behavior 与旧测试冲突",
+        "analysis": "telemetry 在本 fork  intentional 永久禁用，旧测试仍期望首条发送；window-state 测试仍接受 MAX_SAFE_INTEGER，但生产代码 intentional 上限 16384 防 Chromium viewport overflow。"
+      }
+    },
+    "unresolvedRiskGroups": [
+      "main_process_blocking_real_concern",
+      "shell_quoting_crossplatform_risk",
+      "browser_extension_patch_assertions"
+    ]
+  },
+  "desktopRemainingFixes": {
+    "linkedPresetGating": {
+      "status": "fixed",
+      "tests": "27 pass / 0 fail",
+      "rootCause": "gated preset lookup depended on catalog command; absent catalog command let stored gated binaries bypass the disabled flag",
+      "evidence": "docs/rc-c-final-evidence/regression/desktop-agent-preset-c2-final.log"
+    },
+    "PageWatcherPopover": {
+      "status": "fixed",
+      "note": "fixture/agent selection corrected; multi-agent and multi-session target identity covered"
+    },
+    "paradevToolDisplay": {
+      "status": "fixed",
+      "note": "repo-root discovery no longer slices platform path strings"
+    },
+    "fetchPendingCloudLaunch": {
+      "status": "fixed",
+      "note": "parallel directory scan and bounded file-read batches; production callsite uniqueness preserved"
+    },
+    "openAsChat": {
+      "status": "helper-contract-fixed-peripheral-entrypoints-open",
+      "tests": "27 pass / 0 fail",
+      "scope": "helper and workspace-create related contract fixed; terminal-preset/direct-chat legacy/custom entrypoints still have effective-preset inconsistency",
+      "supplementalAudit": "INC-5 / COND-5",
+      "acceptedAs": "legacy/custom peripheral-path known issue for this conditional candidate; fix requires a new source change, rebuild, and revalidation cycle"
+    }
+  },
+  "gitAndEnvironment": {
+    "rootHead": "8ddb28491bfa747fdcd72547242ee782cb82dff0",
+    "paradevHead": "9de33c96e7ded78a35d64b7120466a99ec6b1004",
+    "commitPlan": "docs/yanhuo-git-commit-plan.md",
+    "environmentAudit": "docs/rc-c-final-evidence/baseline-20261222T0545Z/task4-environment-audit.md",
+    "noCommitNoPushNoInstall": true,
+    "remoteLeftoversFreshState": "2026-12-22T18:33Z audit snapshot: formal residual ACP gone; formal host-service/old pty-daemons/handoff daemon, nested sshd/host-service, managed-test host/pty-daemon/mock provider/14 ACP remain",
+    "diffCheckCurrent": "root and paradev-build git diff --check currently rc=0; earlier setup-env EOF whitespace no longer present",
+    "sensitiveValidationLeftovers": "pre-existing .tmp-validation jwt-rsa.pem/control.db/token-state files remain present but excluded; contents not read or copied by this release audit"
+  },
+  "independentAudit": {
+    "status": "complete",
+    "verdict": "CONDITIONAL",
+    "confidence": "high",
+    "markdown": "docs/yanhuo-release-c-independent-audit.md",
+    "json": "docs/yanhuo-release-c-independent-audit.json",
+    "evidenceCheckCount": 41,
+    "blockingIssueCount": 0,
+    "keyResult": "no evidence of build forgery, candidate substitution, or weakened tests; full 6699-entry sha256sum verification independently rerun with exit 0",
+    "postAuditCorrectionsNotFullyReaudited": false,
+    "postAuditCorrections": [
+      "top-level report now discloses c3-final first-run infrastructure failure",
+      "network baseline numbers corrected to raw JSON values",
+      "D/E quantile method clarified as nearest-rank ceiling",
+      "parallel/serial comparison measurement window disclosed",
+      "chat-runtime first timeout described as unrootcaused flake/test-health debt",
+      "git plan inventory counting methodologies clarified"
+    ],
+    "postAuditReReview": {
+      "status": "complete",
+      "result": "INC-1/2/3 resolved; no new inconsistencies; verdict remains CONDITIONAL/high",
+      "remainingInconsistencies": [
+        "INC-4 info-level approval reply latency ordering observation"
+      ]
+    },
+    "conditionalRequirementCount": 6,
+    "inconsistencyCount": 6,
+    "supplementalReview": {
+      "checkedAt": "2026-12-22T18:35Z",
+      "newInconsistencies": [
+        "INC-5",
+        "INC-6"
+      ],
+      "newConditionalRequirements": [
+        "COND-5",
+        "COND-6"
+      ],
+      "verdictUnchanged": true,
+      "inc5Disposition": "medium product-consistency issue in peripheral legacy/custom open-as-chat paths; disclosed and scope-accepted in final report rather than fixed post-build",
+      "inc6Disposition": "documentation wording corrected in final and Windows UI reports to disclose workspace.update fixture rename",
+      "evidenceQualityNotes": [
+        "WLU harness chain-of-custody gap: run directories lack frozen harness copies and wlu-harness.mjs is untracked; PASS remains supported by structured logs, screenshots, UI/process/file evidence",
+        "archived freshness scan root mismatch corrected by audit; independent corrected scan found 9805 files and postBuildModifiedCount=0"
+      ]
+    },
+    "postSupplementalDispositionReview": {
+      "checkedAt": "2026-12-22T19:19Z",
+      "cond5": "disclosure-satisfied-risk-open",
+      "cond6": "satisfied",
+      "inc5": "open-accepted-risk",
+      "inc6": "resolved",
+      "nb6": "resolved",
+      "verdict": "CONDITIONAL",
+      "confidence": "high",
+      "note": "Documentation disposition independently re-reviewed; INC-5 product defect remains open but explicitly scope-accepted as peripheral legacy/custom-agent risk."
+    }
+  },
+  "completionChecklist": {
+    "remainingFiveDesktopFailuresFixed": true,
+    "sourceScanStable": true,
+    "presetGatingCorrect": true,
+    "windowsPackagedLocalFlowPass": true,
+    "windowsTerminalAndCliPass": true,
+    "linuxPackagedCloudFlowPass": true,
+    "desktopCloseCloudTaskContinues": true,
+    "botTakeoverSameTaskPass": true,
+    "offlineRejectAndRecoveryPass": true,
+    "coldStartMeasuredAndOptimizationsImplemented": true,
+    "hotSwitchTimingExcludesArtificialWait": true,
+    "repositoryHeadsUnchanged": true,
+    "latestCandidateBuilt": true,
+    "installerSourceFingerprintMatch": true,
+    "noUnexplainedRegressionFailures": true,
+    "independentAuditComplete": true,
+    "gitCommitPlanComplete": true,
+    "notInstalledNotCommittedNotPushed": true
+  },
+  "finalAnswers": {
+    "1": "B3 点名的 5 项桌面稳定失败已全部解决；open-as-chat 仅 helper/契约层面闭环，外围 legacy/custom 入口仍有已披露不一致；desktop full 仍有 77 fail/1 error，其中 19 项为未解决风险/审计项",
+    "2": "预设根因是 catalog command 缺失导致 gated binary 无法识别，修复后按 preset id+command 双通道 fail-closed 并检查真实执行命令",
+    "3": "Windows 本机完整用户操作在 standalone/builtin 两种模式均 11/11 跑通；Host API 除 token persist、engine 配置、workspace fixture rename 三个披露边界外仅用于核验",
+    "4": "热切换达标；冷启动 connector 8188/5213ms，首次文件访问 18.46s，D/E 部署 P50 40.54/29.81s",
+    "5": "本地云端切换通常亚秒到一秒级，泄漏 0，但首轮尾部 3496ms 如实保留",
+    "6": "Bot 和云端 CLI 能力保持并经 C3 packaged 重新实证",
+    "7": "关键套件全绿；chat-runtime 首轮一次未根因 5000ms 超时、完整复跑通过并已列为测试健康债；desktop full 77 项全部分类，其中 19 项为未解决风险/审计项",
+    "8": "安装包位于 paradev-build/apps/desktop/.cache/yanhuo-electron-rc-c3-20261222/release/YanhuoRemote-2.0.12-x64.exe",
+    "9": "按 git-commit-plan 分 17 个逻辑 commit（最小 8 个），排除密钥/数据库/缓存/证据/worktree",
+    "10": "不建议广泛生产覆盖安装；独立审计同为 CONDITIONAL/high。可作为受控评估/灰度，但需接受冷启动、19项桌面风险、外围 open-as-chat 不一致和远端资源遗留"
+  },
+  "evidenceIndex": {
+    "e2e": "docs/rc-c-final-evidence/c3-final-r2/",
+    "windowsUiCli": "docs/rc-c-final-evidence/windows-local-ui-dev/run-c3-final-cli/",
+    "windowsUiBuiltin": "docs/rc-c-final-evidence/windows-local-ui-dev/run-c3-final-builtin/",
+    "build": "docs/rc-c-final-evidence/rc-c3-build/",
+    "regression": "docs/rc-c-final-evidence/regression/",
+    "coldstart": "docs/rc-c-final-evidence/coldstart-isolated/",
+    "inputForensics": "docs/rc-c-final-evidence/approval-input-forensics.md",
+    "finalMarkdown": "docs/yanhuo-release-c-final.md",
+    "coldStartMarkdown": "docs/yanhuo-cloud-cold-start-final.md",
+    "windowsUiMarkdown": "docs/yanhuo-windows-local-ui-final.md",
+    "gitPlan": "docs/yanhuo-git-commit-plan.md",
+    "independentAuditMarkdown": "docs/yanhuo-release-c-independent-audit.md",
+    "independentAuditJson": "docs/yanhuo-release-c-independent-audit.json"
+  }
+}

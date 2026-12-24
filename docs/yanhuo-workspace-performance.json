@@ -1,0 +1,277 @@
+{
+  "schemaVersion": "1.0.0",
+  "recordedAt": "2026-12-20T06:25:00.000Z",
+  "clientSource": "paradev-build/apps/desktop",
+  "benchmarkHarness": "tools/perf-switch/bench-workspace-switch.mjs",
+  "topology": {
+    "desktop": "Real Electron/Vite dev build from paradev-build/apps/desktop with CDP attached on :9229",
+    "controlPlane": "Real embedded controld on 127.0.0.1:4881",
+    "localHostA": "Real desktop-managed host-service on 127.0.0.1:<dynamic port> (Project A Local / Workspace A Local / a-only.txt)",
+    "cloudHostB": "Real standalone host-service process connected through controld relay (/hosts/<orgId>:perf-cloud-host-b) with optional transparent TCP WAN latency proxy on :4889 -> :4881 (Project B Cloud / Workspace B Cloud / b-only.txt)"
+  },
+  "targets": {
+    "clickFeedbackMs": 50,
+    "routeAndBasicSwitchMs": 1000,
+    "connectedTargetActionableMs": 2000,
+    "crossMachineLeaksAllowed": 0
+  },
+  "historicalLevel4Baseline": {
+    "source": "docs/level4-desktop-evidence/logs/metrics.json",
+    "workspaceSwitchMs": {
+      "cloudToLocal": 6556,
+      "localToCloud": 6268,
+      "note": "Click on EnvironmentSwitcher menu item until workspace route hash change; includes ~350 ms menu open"
+    },
+    "connectorEstablishMs": {
+      "firstDeploy": 99386,
+      "relaunchWithPrefsWiped": 51711,
+      "relaunchHostReused": 9202,
+      "autoReconnectAfterTunnelLoss": 32283
+    }
+  },
+  "scenarios": {
+    "loopbackRtt0": {
+      "wanRttMs": 0,
+      "dwellMs": 600,
+      "baseline": {
+        "source": "tools/perf-switch/baseline-rtt0.json",
+        "cycles": 5,
+        "totalSwitches": 10,
+        "cloudToLocal": {
+          "menuOpenMs": { "min": 63.83, "p50": 66.04, "p95": 78.7, "avg": 69.15 },
+          "routeCommitMs": { "min": 185.5, "p50": 237.1, "p95": 263.2, "avg": 231.16 },
+          "fileTreeReadyMs": { "min": 289.0, "p50": 303.7, "p95": 546.3, "avg": 350.02 },
+          "gitReadyMs": { "min": 183.9, "p50": 234.2, "p95": 260.0, "avg": 228.32 },
+          "firstActionableMs": { "min": 185.8, "p50": 237.5, "p95": 263.8, "avg": 231.62 },
+          "externalActionableMs": { "min": 481.2, "p50": 485.18, "p95": 631.19, "avg": 514.75 },
+          "httpRequestCount": { "min": 6, "p50": 8, "p95": 9, "avg": 7.4 },
+          "wsOpenedCount": 0,
+          "crossMachineLeaks": 0
+        },
+        "localToCloud": {
+          "menuOpenMs": { "min": 70.11, "p50": 76.49, "p95": 79.34, "avg": 75.14 },
+          "routeCommitMs": { "min": 222.9, "p50": 266.1, "p95": 277.5, "avg": 253.5 },
+          "fileTreeReadyMs": { "min": 291.7, "p50": 317.4, "p95": 351.8, "avg": 319.1 },
+          "gitReadyMs": { "min": 220.4, "p50": 263.2, "p95": 274.2, "avg": 250.8 },
+          "firstActionableMs": { "min": 223.2, "p50": 266.3, "p95": 278.0, "avg": 253.94 },
+          "externalActionableMs": { "min": 451.91, "p50": 472.01, "p95": 539.4, "avg": 489.85 },
+          "httpRequestCount": { "min": 7, "p50": 7, "p95": 9, "avg": 7.4 },
+          "wsOpenedCount": 0,
+          "crossMachineLeaks": 0
+        }
+      },
+      "optimized": {
+        "source": "tools/perf-switch/optimized-rtt0.json",
+        "cycles": 10,
+        "totalSwitches": 20,
+        "coldLocalToCloud": {
+          "externalActionableMs": 1659.6,
+          "routeCommitMs": 350.5,
+          "hostServiceQueryReadyMs": 1104.6,
+          "fileTreeReadyMs": 1406.2,
+          "fromCache": false
+        },
+        "offlineProbe": {
+          "sawOfflineInMenu": true,
+          "offlineDetectMs": 1833.98,
+          "switchResponseMs": 1394.04,
+          "leakedLocalFile": false,
+          "showsOfflineState": true
+        },
+        "cloudToLocal": {
+          "menuOpenMs": { "min": 64.25, "p50": 78.24, "p95": 95.76, "avg": 77.91 },
+          "routeCommitMs": { "min": 204.3, "p50": 269.1, "p95": 330.6, "avg": 267.93 },
+          "fileTreeReadyMs": { "min": 201.0, "p50": 264.9, "p95": 326.8, "avg": 264.12 },
+          "gitReadyMs": { "min": 228.4, "p50": 266.6, "p95": 1708.6, "avg": 415.5, "steadyWarmCycles2to10RangeMs": [228.4, 327.4] },
+          "firstActionableMs": { "min": 232.6, "p50": 269.9, "p95": 1708.6, "avg": 418.56, "steadyWarmCycles2to10RangeMs": [232.6, 330.9] },
+          "externalActionableMs": { "min": 471.89, "p50": 496.4, "p95": 1899.23, "avg": 650.67, "steadyWarmCycles2to10RangeMs": [471.89, 591.76] },
+          "httpRequestCount": { "min": 6, "p50": 8, "p95": 13, "avg": 8.8 },
+          "wsOpenedCount": 0,
+          "crossMachineLeaks": 0
+        },
+        "localToCloud": {
+          "menuOpenMs": { "min": 54.46, "p50": 72.32, "p95": 96.01, "avg": 74.39 },
+          "routeCommitMs": { "min": 239.0, "p50": 264.7, "p95": 319.6, "avg": 267.37 },
+          "fileTreeReadyMs": { "min": 236.4, "p50": 260.4, "p95": 314.0, "avg": 263.58 },
+          "gitReadyMs": { "min": 236.8, "p50": 268.2, "p95": 1803.3, "avg": 420.53, "steadyWarmCycles2to10RangeMs": [236.8, 315.2] },
+          "firstActionableMs": { "min": 239.2, "p50": 271.0, "p95": 1803.3, "avg": 423.44, "steadyWarmCycles2to10RangeMs": [239.2, 319.8] },
+          "externalActionableMs": { "min": 454.27, "p50": 480.51, "p95": 1844.52, "avg": 634.95, "steadyWarmCycles2to10RangeMs": [454.27, 601.91] },
+          "httpRequestCount": { "min": 4, "p50": 6, "p95": 11, "avg": 6.4 },
+          "wsOpenedCount": 0,
+          "crossMachineLeaks": 0
+        }
+      }
+    },
+    "wanRtt150Dwell6000": {
+      "wanRttMs": 150,
+      "dwellMs": 6000,
+      "baseline": {
+        "source": "tools/perf-switch/baseline-rtt150.json",
+        "cycles": 3,
+        "totalSwitches": 6,
+        "cloudToLocal": {
+          "menuOpenMs": { "min": 47.62, "p50": 57.6, "p95": 78.04, "avg": 61.09 },
+          "routeCommitMs": { "min": 194.7, "p50": 209.4, "p95": 299.9, "avg": 234.67 },
+          "fileTreeReadyMs": { "min": 473.0, "p50": 474.4, "p95": 547.5, "avg": 498.3 },
+          "gitReadyMs": { "min": 193.1, "p50": 205.5, "p95": 296.6, "avg": 231.73 },
+          "firstActionableMs": { "min": 194.9, "p50": 210.0, "p95": 300.4, "avg": 235.1 },
+          "externalActionableMs": { "min": 597.46, "p50": 648.45, "p95": 684.24, "avg": 643.38 },
+          "httpRequestCount": { "min": 7, "p50": 8, "p95": 10, "avg": 8.33 },
+          "wsOpenedCount": 0,
+          "crossMachineLeaks": 0
+        },
+        "localToCloud": {
+          "menuOpenMs": { "min": 42.65, "p50": 51.31, "p95": 53.74, "avg": 49.23 },
+          "routeCommitMs": { "min": 179.4, "p50": 186.2, "p95": 196.8, "avg": 187.47 },
+          "fileTreeReadyMs": { "min": 2951.8, "p50": 2954.0, "p95": 2985.4, "avg": 2963.73 },
+          "gitReadyMs": { "min": 176.7, "p50": 183.0, "p95": 193.9, "avg": 184.53 },
+          "firstActionableMs": { "min": 179.8, "p50": 186.5, "p95": 197.2, "avg": 187.83 },
+          "externalActionableMs": { "min": 2981.66, "p50": 3203.79, "p95": 3272.31, "avg": 3152.59 },
+          "httpRequestCount": { "min": 8, "p50": 12, "p95": 13, "avg": 11.0 },
+          "wsOpenedCount": 0,
+          "crossMachineLeaks": 0
+        },
+        "waterfallBottlenecksObserved": [
+          "POST /hosts/.../trpc/git.getBranchSyncStatus,terminal.list,workspace.get,filesystem.listDirectory,git.getStatus,config.getWorkspaceRunDefinition took 2609.24 ms because controld buffered the entire batch behind slow git subprocesses",
+          "POST /hosts/.../trpc/pullRequests.getByWorkspaces,project.list,tagFolders.list,tagFolders.list,project.list,git.getStatus,config.shouldShowSetupCard took 1335.76 ms with duplicate project.list and tagFolders.list",
+          "POST http://127.0.0.1:<localPort>/trpc/project.list,tagFolders.list,tagFolders.list,project.list fired against the departed Local Host A (91.37 ms)",
+          "POST /hosts/.../trpc/git.getBaseBranch (249.87 ms at +1625 ms) followed by a third git.getStatus (1645.97 ms)"
+        ]
+      },
+      "optimized": {
+        "source": "tools/perf-switch/optimized-rtt150.json",
+        "cycles": 5,
+        "totalSwitches": 10,
+        "coldLocalToCloud": {
+          "externalActionableMs": 1576.63,
+          "routeCommitMs": 265.3,
+          "hostServiceQueryReadyMs": 1020.6,
+          "fileTreeReadyMs": 1328.9,
+          "fromCache": false
+        },
+        "offlineProbe": {
+          "sawOfflineInMenu": true,
+          "offlineDetectMs": 1742.66,
+          "switchResponseMs": 1465.91,
+          "leakedLocalFile": false,
+          "showsOfflineState": true
+        },
+        "cloudToLocal": {
+          "menuOpenMs": { "min": 45.88, "p50": 53.31, "p95": 68.98, "avg": 54.94 },
+          "routeCommitMs": { "min": 157.3, "p50": 161.2, "p95": 239.0, "avg": 176.42 },
+          "fileTreeReadyMs": { "min": 155.6, "p50": 158.6, "p95": 236.3, "avg": 174.12 },
+          "gitReadyMs": { "min": 156.0, "p50": 159.0, "p95": 1684.2, "avg": 464.02, "steadyWarmCycles2to5RangeMs": [156.0, 164.7] },
+          "firstActionableMs": { "min": 157.4, "p50": 161.5, "p95": 1684.2, "avg": 465.62, "steadyWarmCycles2to5RangeMs": [157.4, 167.1] },
+          "externalActionableMs": { "min": 304.98, "p50": 358.22, "p95": 1866.69, "avg": 648.21, "steadyWarmCycles2to5RangeMs": [304.98, 386.11] },
+          "httpRequestCount": { "min": 9, "p50": 11, "p95": 14, "avg": 11.2 },
+          "wsOpenedCount": 0,
+          "crossMachineLeaks": 0
+        },
+        "localToCloud": {
+          "menuOpenMs": { "min": 46.86, "p50": 47.52, "p95": 53.04, "avg": 49.02 },
+          "routeCommitMs": { "min": 146.6, "p50": 164.1, "p95": 223.3, "avg": 171.16 },
+          "fileTreeReadyMs": { "min": 144.9, "p50": 161.8, "p95": 219.9, "avg": 168.9 },
+          "gitReadyMs": { "min": 145.3, "p50": 162.1, "p95": 1683.6, "avg": 461.88, "steadyWarmCycles2to5RangeMs": [145.3, 164.6] },
+          "firstActionableMs": { "min": 146.7, "p50": 164.2, "p95": 1683.6, "avg": 463.32, "steadyWarmCycles2to5RangeMs": [146.7, 166.9] },
+          "externalActionableMs": { "min": 306.14, "p50": 368.74, "p95": 1946.92, "avg": 673.48, "steadyWarmCycles2to5RangeMs": [306.14, 380.78] },
+          "httpRequestCount": { "min": 5, "p50": 9, "p95": 11, "avg": 8.0 },
+          "wsOpenedCount": 0,
+          "crossMachineLeaks": 0
+        },
+        "improvementsVsBaseline": {
+          "localToCloudFileTreeReadyP50ReductionPct": 94.52,
+          "localToCloudFileTreeReadySpeedupX": 18.26,
+          "localToCloudExternalActionableP50ReductionPct": 88.49,
+          "localToCloudExternalActionableSpeedupX": 8.69,
+          "cloudToLocalFileTreeReadyP50ReductionPct": 66.57,
+          "cloudToLocalExternalActionableP50ReductionPct": 44.76,
+          "localToCloudAvgHttpRequestsReductionPct": 27.27
+        }
+      }
+    }
+  },
+  "optimizationsImplemented": [
+    {
+      "id": "trpc-fast-slow-lanes",
+      "file": "paradev-build/packages/workspace-client/src/lib/hostServiceLinks/hostServiceLinks.ts",
+      "summary": "Split subprocess/external namespaces (git.*, pullRequests.*, usage.*, agentJobs.*) onto a separate httpBatchStreamLink lane from interactive workspace/filesystem/terminal/project/config procedures, eliminating head-of-line blocking on buffered relays while preserving legacy pre-1.24 GET fallback on both lanes."
+    },
+    {
+      "id": "centralized-host-projects-and-tag-folders",
+      "files": [
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/providers/HostProjectsProvider/HostProjectsProvider.tsx",
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/providers/HostTagFoldersProvider/HostTagFoldersProvider.tsx",
+        "paradev-build/apps/desktop/src/renderer/hooks/host-projects/useHostProjects/useHostProjects.ts",
+        "paradev-build/apps/desktop/src/renderer/hooks/host-projects/useHostTagFolders/useHostTagFolders.ts",
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/layout.tsx"
+      ],
+      "summary": "Lifted per-host project.list and tagFolders.list fan-outs to single root providers with 30 s / 60 s staleTime (kept live by project:changed and tag-folders:changed events), eliminating duplicate cross-QueryClient RPCs to both target and departed hosts on every switch."
+    },
+    {
+      "id": "cache-first-warm-file-tree",
+      "file": "paradev-build/apps/desktop/src/renderer/routes/_authenticated/_dashboard/workspace/$workspaceId/components/WorkspaceSidebar/components/FilesTab/hooks/useFilesTabBridge/useFilesTabBridge.ts",
+      "summary": "Hydrate Pierre FileTree synchronously from the per-(organizationId, machineId, workspaceId, hostUrl) WorkspaceClientProvider cache on warm revisit with non-blocking stale-while-revalidate reconciliation (15 s staleTime, fs:events cache invalidation, strict versionRef/treeRevisionRef stale-switch cancellation)."
+    },
+    {
+      "id": "workspace-client-strict-scoping-and-stale-window",
+      "files": [
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/_dashboard/workspace/providers/WorkspaceProvider/WorkspaceProvider.tsx",
+        "paradev-build/packages/workspace-client/src/providers/WorkspaceClientProvider/WorkspaceClientProvider.tsx"
+      ],
+      "summary": "Scoped WorkspaceTrpcProvider cacheKey to `${organizationId}:${hostId}:${workspaceId}` (combined with hostUrl inside WorkspaceClientProvider) and raised default staleTime from 5 s to 20 s since live host events keep rows fresh."
+    },
+    {
+      "id": "git-and-pr-deduplication",
+      "files": [
+        "paradev-build/apps/desktop/src/renderer/hooks/host-service/useGitStatus/useGitStatus.ts",
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/_dashboard/components/DashboardSidebar/providers/DashboardSidebarWorkspaceStatusProvider/DashboardSidebarWorkspaceStatusProvider.tsx",
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/_dashboard/components/DashboardSidebar/hooks/useDashboardSidebarData/useDashboardSidebarData.ts",
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/_dashboard/workspaces/hooks/useAccessibleWorkspaces/useAccessibleWorkspaces.ts"
+      ],
+      "summary": "Raised useGitStatus staleTime to 30 s, gated git.getStatus on !baseBranchQuery.isPending to prevent double cold git.getStatus execution, added a 15 s revisit freshness guard on sidebar diff-stats invalidation, and raised pullRequests.getByWorkspaces staleTime/interval to 30 s."
+    },
+    {
+      "id": "ipc-query-stale-time",
+      "files": [
+        "paradev-build/apps/desktop/src/renderer/hooks/host-service/useWorkspaceHostUrl/useWorkspaceHostUrl.ts",
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/_dashboard/hooks/useSelectedEnvironmentMachine/useEnvironmentMachines.ts",
+        "paradev-build/apps/desktop/src/renderer/hooks/host-workspaces/useHostWorkspaces/useHostWorkspaces.ts",
+        "paradev-build/apps/desktop/src/renderer/hooks/host-service/useTargetMachine/useTargetMachine.ts",
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/_dashboard/components/NavigationRail/components/EnvironmentSwitcher/EnvironmentSwitcher.tsx"
+      ],
+      "summary": "Added 30 s staleTime to electronTrpc.remoteIde.statuses (pushed live by RemoteIdeConnectorSync) and yanhuoSsh.list queries to eliminate redundant Electron IPC calls on workspace mount/switch."
+    },
+    {
+      "id": "non-destructive-ssh-connector-reuse-and-instant-feedback",
+      "files": [
+        "paradev-build/apps/desktop/src/main/lib/remote-ide-connector.ts",
+        "paradev-build/apps/desktop/src/lib/trpc/routers/remote-ide.ts",
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/_dashboard/components/NavigationRail/components/EnvironmentSwitcher/environmentSwitch.utils.ts",
+        "paradev-build/apps/desktop/src/renderer/routes/_authenticated/_dashboard/components/NavigationRail/components/EnvironmentSwitcher/EnvironmentSwitcher.tsx"
+      ],
+      "summary": "Added remoteIde.ensureConnected so environment switches never restart connected or in-flight connecting SSH connectors and wake offline hosts without forceRebuild; added immediate optimistic visual switching feedback (aria-busy/data-switching pulse) on click."
+    }
+  ],
+  "verification": {
+    "typecheck": {
+      "packages/workspace-client": "passed (exit 0)",
+      "apps/desktop": "passed (exit 0)"
+    },
+    "i18n": {
+      "command": "bun run check:i18n",
+      "status": "passed (exit 0, 8290/8290 messages across all 18 locales, 0 missing)"
+    },
+    "unitAndIntegrationTests": {
+      "apps/desktop (targeted 7 modified/new test files)": "52 pass, 0 fail",
+      "apps/desktop (fileDocumentStore + fileAutoSave + useWorkspaceHostUrl + useHostProjects.utils + useHostWorkspaces.utils + useSendToTerminalAgent + useWorkspaceTerminalSessions)": "61 pass, 0 fail",
+      "packages/workspace-client (eventBus + hostServiceLinks + probeRelayHost + relaySocket)": "34 pass, 0 fail",
+      "packages/chat-runtime (commands + liveSession)": "74 pass, 0 fail",
+      "packages/host-service (yanhuoTwoHostBoundary + workspace-context)": "8 pass, 0 fail"
+    }
+  },
+  "knownLimitations": [
+    "chatReady milestone was null in the automated EnvironmentSwitcher benchmark because no chat pane session was opened in the default right-sidebar Files benchmark view; chat session isolation, approvals, queueing, and cross-workspace resume rejection were verified via packages/chat-runtime and packages/host-service unit/integration tests.",
+    "Cycle 1 of each benchmark run observed ~1.68–1.80 s on gitReady because cold git.getStatus for the newly warmed workspace was still completing on Windows (where git.exe subprocess spawns dominate) when cycle 1 started; steady-state warm cycles 2–10 consistently hit 145–327 ms.",
+    "150 ms WAN RTT was simulated via a local transparent TCP delay proxy between Cloud Host B and controld:4881 rather than a geographically distant Linux SSH host."
+  ]
+}

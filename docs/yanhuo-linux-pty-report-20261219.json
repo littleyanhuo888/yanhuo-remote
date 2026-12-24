@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-19T13:23:12.006Z",
+  "overallVerdict": "PASS",
+  "counts": {
+    "PASS": 8,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "SKIPPED": 0,
+    "NOT TESTED": 0
+  },
+  "environment": {
+    "osRelease": [
+      "PRETTY_NAME=\"Ubuntu 24.04.5 LTS\"",
+      "VERSION_ID=\"24.04\""
+    ],
+    "kernel": "Linux 6.18.0+ x64",
+    "nodeVersion": "v24.22.2",
+    "platform": "linux",
+    "arch": "x64",
+    "uid": 1000
+  },
+  "hostService": {
+    "hostPid": 1135798,
+    "port": 37203,
+    "bundleSha256": "24e9a670e3b7b93edd07cd498234408875e5c9695296d5acb65578d8a656f04e",
+    "workerSha256": "d22c2bbf3039a51d7fe219551bb8f539243dd3b5aa0b334ee25b7f21cebb4196",
+    "ptyDaemonSha256": "f4be1725ea3dcb31f4e0f671d7a70dad88a58a2e16b4f0ce147b92875505b199",
+    "ptyDaemonSpawnedPid": 1135851
+  },
+  "processCleanup": {
+    "stoppedOwnedPids": [
+      1135851
+    ],
+    "leakedOwnedProcesses": []
+  },
+  "cases": [
+    {
+      "id": "PTY-01-HOST-DAEMON-LOOPBACK",
+      "title": "Host Service starts pty-daemon side-by-side and binds loopback only",
+      "status": "PASS",
+      "durationMs": 574,
+      "detail": {
+        "hostPid": 1135798,
+        "port": 37203,
+        "daemonPid": 1135851,
+        "daemonCmd": "/usr/local/bin/node /tmp/yanhuo-level3-linux/host-runtime/pty-daemon.js --socket=/tmp/superset-ptyd-3a20383b31a5.sock --buffer-bytes=524288",
+        "ptyDaemonSha256": "f4be1725ea3dcb31f4e0f671d7a70dad88a58a2e16b4f0ce147b92875505b199",
+        "hostBundleSha256": "24e9a670e3b7b93edd07cd498234408875e5c9695296d5acb65578d8a656f04e",
+        "loopbackOnly": true
+      }
+    },
+    {
+      "id": "PTY-02-INTERACTIVE-SHELL-IDENTITY",
+      "title": "Interactive WS terminal shell runs real commands and reports Linux identity",
+      "status": "PASS",
+      "durationMs": 505,
+      "detail": {
+        "terminalId": "222c163d-1c05-4c68-a0f3-befde4f6dd96",
+        "workspaceId": "95a81b87-9f18-4ada-bb0a-9cc9eac1aa74",
+        "attached": true,
+        "synced": true,
+        "syncedMode": "tail",
+        "rawBytesReceived": 773,
+        "uname": "Linux",
+        "hostnameMatched": true,
+        "pwdMatched": true,
+        "outputSample": "rintf 'SH=%s\\n' \"$0\"\nPTY_READY_55cf5295b776\nUNAME=Linux\nHOST=<redacted-host>\nPWD=/tmp/yanhuo-level3-linux/run-1797686582599-af1e31/workspaces/pty-repo\nSH=/bin/bash\n❯ "
+      }
+    },
+    {
+      "id": "PTY-03-UTF8-CHINESE-IO",
+      "title": "UTF-8 Chinese input and file content round-trip through the real PTY",
+      "status": "PASS",
+      "durationMs": 61,
+      "detail": {
+        "file": "pty-zh.txt",
+        "diskContentMatches": true,
+        "outputEchoedUtf8": true
+      }
+    },
+    {
+      "id": "PTY-04-SNAPSHOT-TRANSCRIPT",
+      "title": "terminal.snapshot and terminal.transcript expose live PTY content",
+      "status": "PASS",
+      "durationMs": 30,
+      "detail": {
+        "snapshotFields": [
+          "terminalId",
+          "cols",
+          "rows",
+          "text"
+        ],
+        "snapshotChars": 759,
+        "transcriptSource": "stream",
+        "transcriptChars": 632
+      }
+    },
+    {
+      "id": "PTY-05-CTRL-C-FOREGROUND-TREE",
+      "title": "Ctrl+C interrupts a foreground sleep inside sh -c; no SHOULD_NOT_APPEAR output or orphan sleep",
+      "status": "PASS",
+      "durationMs": 957,
+      "detail": {
+        "daemonPid": 1135851,
+        "sleepPidsBefore": [
+          1135929,
+          1135930
+        ],
+        "sleepDescendantOfDaemon": true,
+        "survivorsAfterCtrlC": [],
+        "shouldNotAppearSeen": false,
+        "promptUsableAfterCancel": true
+      }
+    },
+    {
+      "id": "PTY-06-DISCONNECT-RECONNECT",
+      "title": "Disconnecting WS and reattaching keeps the same live shell and accepts new input",
+      "status": "PASS",
+      "durationMs": 364,
+      "detail": {
+        "reconnected": true,
+        "priorOutputVisible": true,
+        "newInputAccepted": true
+      }
+    },
+    {
+      "id": "PTY-07-UNAUTH-REJECTED",
+      "title": "Unauthenticated terminal REST and WS requests are rejected",
+      "status": "PASS",
+      "durationMs": 16,
+      "detail": {
+        "restUnauthStatus": 401,
+        "restWrongTokenStatus": 401,
+        "wsRejected": true
+      }
+    },
+    {
+      "id": "PTY-08-KILL-SESSION-NO-ORPHAN",
+      "title": "terminal.killSession disposes PTY; shell and children exit with zero orphans",
+      "status": "PASS",
+      "durationMs": 331,
+      "detail": {
+        "daemonPid": 1135851,
+        "daemonChildrenBefore": 1,
+        "childrenAfterKill": 0,
+        "daemonStillAlive": true,
+        "liveSessionsAfterKill": 0
+      }
+    }
+  ]
+}

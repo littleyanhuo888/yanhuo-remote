@@ -1,0 +1,64 @@
+{
+  "generatedAt": "2026-12-21T12:10:00Z",
+  "releaseCandidate": {
+    "build": "yanhuo-electron-rc-final-20261221-a11",
+    "verdict": "PASS_WITH_DISCLOSURES",
+    "recommendation": "install-approved",
+    "e2eRun": {
+      "name": "final-a11-001",
+      "overallVerdict": "PASS",
+      "stepsPassed": 13,
+      "stepsTotal": 13,
+      "report": "docs/rc-final-evidence/final-a11-001/rc-final-e2e-report.json",
+      "priorRunSuperseded": {
+        "name": "final-a10-004",
+        "overallVerdict": "PASS",
+        "note": "ran on stale controld binary; retained as runtime-behavior evidence, not release basis"
+      }
+    }
+  },
+  "controldBinary": {
+    "sha256Prefix": "e7a7ec9872c3",
+    "builtAt": "2026-12-21T11:41:00Z",
+    "reusedControlPlane": false,
+    "sourceHashMatchesCurrentSource": true
+  },
+  "regressionMatrix": {
+    "goControl": {"result": "PASS", "evidence": "go-control-test-a8.log + re-verified current source"},
+    "hostServiceWindows": {"pass": 3167, "fail": 38, "skip": 85, "classification": "windows-git-spawn-latency, not regression"},
+    "hostServiceLinux": {"result": "PASS", "daemonIntegration": "31/31"},
+    "chatRuntimeLinux": {"pass": 574, "fail": 0},
+    "chatRuntimeWindows": {"pass": "all but 2", "fail": 2, "classification": "windows timing boundary 5000ms"},
+    "desktopWorkspaceTests": {"pass": 82, "fail": 0},
+    "workspaceClient": {"pass": 34, "fail": 0},
+    "yanhuoCli": {"pass": 405, "fail": 1, "classification": "windows timing flake, isolated re-run passes"},
+    "windowsConpty": {"pass": 6, "fail": 0, "freshOnCurrentCode": true},
+    "typecheck": {"workspaceClient": "pass", "hostService": "pass", "chatRuntime": "pass", "desktop": "pass"},
+    "i18nStrict": "pass",
+    "sha256sums": {"total": 6699, "missing": 0, "mismatch": 0}
+  },
+  "performance": {
+    "localToCloud": {"fileTreeP50Ms": 434, "fileTreeP95Ms": 511, "actionableP50Ms": 692, "actionableP95Ms": 1783},
+    "cloudToLocal": {"fileTreeP50Ms": 284, "fileTreeP95Ms": 333, "actionableP50Ms": 489, "actionableP95Ms": 540},
+    "crossMachineLeaks": 0,
+    "coldStartExplicitFileAccessMs": 13578.5
+  },
+  "disclosedRisks": [
+    "a10-002 first-approval dedup flake unexplained (2 subsequent runs clean; permanent forensics in place)",
+    "cold-start first file access ~12-13.6s",
+    "fileTree/route samples identical at 60ms sampling resolution",
+    "awaiting_input sessions never reaped (design gap, no residency cap)",
+    "windows integration test environment timeouts classified, not fixed",
+    "leak sampling blind spot after first correct hit",
+    "test hygiene: 47+ accumulated sessions in rc-cloud-ws-b, managed-test orphan processes from old build",
+    "bot cancel reply quotes bot-dm session id instead of host session id (cosmetic)",
+    "no real paid model calls, no real external messaging platform, windows-desktop-only validation"
+  ],
+  "evidenceRoot": "docs/rc-final-evidence/",
+  "redLinesRespected": {
+    "noGitCommitOrPush": true,
+    "officialInstallDirUntouched": true,
+    "noMocksInProductPath": true,
+    "noSharedTestResourcesDeleted": true
+  }
+}

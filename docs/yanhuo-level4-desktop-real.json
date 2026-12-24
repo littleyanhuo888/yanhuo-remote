@@ -1,0 +1,466 @@
+{
+  "schemaVersion": 1,
+  "task": "t-e8eb8439",
+  "role": "子 Agent 3：桌面双工作区与 Level 4 真机验收",
+  "generatedAt": "2026-12-19T16:41:05.595Z",
+  "overallVerdict": "PASS (with notes)",
+  "summary": "真实完整 Electron IDE（electron-vite dev 隔离构建，CDP 9229，独立 home）通过真实 RemoteIdeConnector SSH 通道连接真实 Linux 测试机 yanhuo001（Ubuntu 24.04.5 / Linux 6.18.0+ x86_64），按 25 项清单完成真人式 UI 操作验收：本地 Project A 与云端 Project B 同名不同内容、目录树/编辑保存/独立远端读回/本机不变/Git、独立终端面板（pwd/uname/hostname/中文）、目标机器独立 CLI（yanhuo 0.2.0 自定义路径 + Doctor/ACP/会话创建探测通过）、新会话模型 mock-model-v3 流式输出、审批拒绝与允许、长命令取消、网络断开与自动重连恢复原会话（模型侧 HISTORY_VERIFIED 证明同一历史）、关闭桌面远端任务持续、重启桌面复用原 Host 并接管原会话、切回本机恢复本地工作区、云端离线禁止回退本机、云端 B1/云端 B2/本地三目标状态隔离、跨工作区恢复旧会话被明确拒绝。",
+  "environment": {
+    "windows": {
+      "desktop": "paradev-build/apps/desktop (electron-vite dev, isolated home %LOCALAPPDATA%\\YanhuoLevel4Test\\home, YANHUO_DESKTOP_HOME override)",
+      "cdpPort": 9229,
+      "embeddedControlPlane": "controld 127.0.0.1:4881 with data dir in isolated home",
+      "mockModel": "loopback http://127.0.0.1:47891/v1 (OpenAI-compatible SSE, never a paid model)",
+      "projectA": "%LOCALAPPDATA%\\YanhuoLevel4Test\\project-a-src (git local-a, token A_e9c169d3341f4a8c, a-only.txt)"
+    },
+    "linux": {
+      "host": "yanhuo001.boxd (gateway 19978 -> inner OpenSSH sshd :22 via loopback forward 39475)",
+      "os": "Ubuntu 24.04.5 LTS / Linux 6.18.0+ x86_64, Node v24.22.2",
+      "projectB": "/tmp/yanhuo-level4-desktop/project-b (git cloud-b, token B_41a6fb3b4ee54487, b-only.txt)",
+      "desktopDeployedRuntime": {
+        "releaseDir": "/home/boxd/.yanhuo-ide/releases/5d4397d3dde46de401e3f1135bd70a85bf3aeb05c9af98de803555a4d476123e",
+        "hostServiceSha256": "24e9a670e3b7b93edd07cd498234408875e5c9695296d5acb65578d8a656f04e",
+        "hostWorkerSha256": "d22c2bbf3039a51d7fe219551bb8f539243dd3b5aa0b334ee25b7f21cebb4196",
+        "ptyDaemonSha256": "f4be1725ea3dcb31f4e0f671d7a70dad88a58a2e16b4f0ce147b92875505b199",
+        "machineId": "ef99a23beb8f0c656e728a459e1d82bd",
+        "hostPidFinal": 1154293,
+        "listen": "127.0.0.1 only (desktop host + reverse tunnel ports)"
+      },
+      "independentCli": {
+        "path": "/home/boxd/.yanhuo-ide/bin/yanhuo",
+        "sha256": "6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961",
+        "version": "0.2.0",
+        "note": "uploaded from yanhuo-coder/dist-candidate-20261219/linux-x64/yanhuo into this desktop runtime dir; the shared /tmp/yanhuo-level3-linux/bin/yanhuo was missing during part of the run (external actor) and was not touched"
+      },
+      "workspaces": {
+        "cloudB1": {
+          "workspaceId": "faa4caaa-6859-498e-98ef-fdafa4985dc0",
+          "branch": "cloud-b",
+          "path": "/tmp/yanhuo-level4-desktop/project-b",
+          "cliChatSessionId": "4b13e7b0-1035-42ec-91c2-88cd57111076",
+          "harnessSessionId": "yc-93dd1879832f77ed"
+        },
+        "cloudB2": {
+          "workspaceId": "0d47a269-bad9-4038-8b3c-964c3d77cea5",
+          "branch": "pineapple-pink-0d47a269",
+          "path": "/home/boxd/.yanhuo-ide/home/.paradev/worktrees/project-b/pineapple-pink-0d47a269",
+          "cliChatSessionId": "838d4c1b-4d15-4173-a6af-3160602efc6b",
+          "harnessSessionId": "yc-424451ad4776fd95"
+        },
+        "localA": {
+          "workspaceId": "d49464cf-266f-417d-a234-fe311a51c971",
+          "branch": "local-a"
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "01-local-machine-start",
+      "status": "PASS",
+      "summary": "本地机器启动：隔离 Electron IDE 以 Local Admin 登录，内置 controld(4881) 与本机 Host Service 启动；通过「从URL克隆（本地路径）」导入 Project A 并以「原始文件夹」模式创建工作区 d49464cf，发送提示词后本机回环模拟模型流式回复（mock 请求 #1）",
+      "evidence": {
+        "workspaceUrl": "http://localhost:3005/#/workspace/d49464cf-266f-417d-a234-fe311a51c971",
+        "screenshot": "15-workspace-a-opened.png",
+        "mockRequestSeq": "1"
+      },
+      "recordedAt": "2026-12-19T14:20:11.560Z"
+    },
+    {
+      "id": "02-cloud-machine-selected",
+      "status": "PASS",
+      "summary": "选择云端机器：执行环境菜单显示 Linux 云端 yanhuo001 (Level4) 在线（RemoteIdeConnector 通过真实 SSH 隧道连接，attempt 1 建立耗时 52.1s；阶段明细见主进程日志）；环境切换器选中后底部设备切换为 Linux 云端机器",
+      "evidence": {
+        "screenshot": "17-cloud-machine-selected.png",
+        "establishTotalMs": "52139"
+      },
+      "recordedAt": "2026-12-19T14:56:59.874Z"
+    },
+    {
+      "id": "03-auto-load-remote-workspace",
+      "status": "PASS",
+      "summary": "自动加载远端工作区：桌面「添加项目→打开远程文件夹」选择 Linux 云端设备并输入 /tmp/yanhuo-level4-desktop/project-b，远端 Host 创建 project-b 并打开 new-workspace；Ctrl+Enter 后远端 Host 创建工作区 faa4caaa（branch cloud-b），桌面自动路由至 #/workspace/faa4caaa 并显示云端文件树与聊天",
+      "evidence": {
+        "workspaceId": "faa4caaa-6859-498e-98ef-fdafa4985dc0",
+        "projectId": "f1a0c964-8c4a-4b4e-974e-33ab29b14e04",
+        "screenshots": "23,24,25,30"
+      },
+      "recordedAt": "2026-12-19T14:56:59.969Z"
+    },
+    {
+      "id": "04-project-lists-independent",
+      "status": "PASS",
+      "summary": "项目列表独立：本机侧项目为 project-a-srcproject-a（%LOCALAPPDATA%\\\\YanhuoLevel4Test\\\\home\\\\.paradev\\\\projects 克隆副本），云端 Host 侧项目为 project-b（/tmp/yanhuo-level4-desktop/project-b，远端 host.db projects 表仅此一行）；切换环境后侧边栏项目列表仅显示目标机器项目",
+      "evidence": {
+        "localProject": "project-a-srcproject-a",
+        "cloudProject": "project-b"
+      },
+      "recordedAt": "2026-12-19T14:57:00.061Z"
+    },
+    {
+      "id": "05-directory-tree-updates",
+      "status": "PASS",
+      "summary": "目录树自动更新：桌面 Files 面板显示云端 project-b 目录树：.git / notes / src / b-only.txt / README.md / shared.txt(带 M 标记)；不含本机 project-a 独有的 a-only.txt；远端编辑后保存，Changes 计数由 +1 变为 +2（顶部徽标）",
+      "evidence": {
+        "screenshot": "30-cloud-files-pane.png",
+        "cloudTreeFiles": ".git,notes,src,b-only.txt,README.md,shared.txt",
+        "localOnlyFile": "a-only.txt"
+      },
+      "recordedAt": "2026-12-19T14:57:00.158Z"
+    },
+    {
+      "id": "06-open-edit-save-remote-file",
+      "status": "PASS",
+      "summary": "打开/编辑/保存远端文件：在云端 Files 面板点击 shared.txt，CM 编辑器显示 Project B 内容（含 B_41a6fb3b4ee54487）；在编辑器内追加行 'edited via desktop UI L4_DESKTOP_EDIT_a1467368' 并 Ctrl+S 保存",
+      "evidence": {
+        "marker": "L4_DESKTOP_EDIT_a1467368",
+        "screenshots": "31,32,33"
+      },
+      "recordedAt": "2026-12-19T14:57:00.249Z"
+    },
+    {
+      "id": "07-independent-remote-readback",
+      "status": "PASS",
+      "summary": "独立远程读取校验：经与桌面无关的独立 SSH 通道读取 /tmp/yanhuo-level4-desktop/project-b/shared.txt，内容包含编辑标记 L4_DESKTOP_EDIT_a1467368，SHA-256=c249482ac33c63f3ee8f78704aacfcdb2de190d84728a681c31c3015ad63b5bf",
+      "evidence": {
+        "sha256": "c249482ac33c63f3ee8f78704aacfcdb2de190d84728a681c31c3015ad63b5bf"
+      },
+      "recordedAt": "2026-12-19T14:57:00.333Z"
+    },
+    {
+      "id": "08-local-same-name-file-unchanged",
+      "status": "PASS",
+      "summary": "本机同名文件保持不变：读取 %LOCALAPPDATA%\\\\YanhuoLevel4Test\\\\project-a-src\\\\shared.txt，仍为 Project A 内容（随机标记 A_e9c169d3341f4a8c，无云端编辑标记）",
+      "evidence": {
+        "localToken": "A_e9c169d3341f4a8c"
+      },
+      "recordedAt": "2026-12-19T14:57:00.419Z"
+    },
+    {
+      "id": "09-git-status-branch-diff",
+      "status": "PASS",
+      "summary": "Git 状态/分支/diff 正确：云端工作区右侧 Changes 视图显示分支 cloud-b、未暂存 1 个文件 shared.txt、并排 diff 显示新增行（B_41a6fb3b4ee54487、uncommitted edit in B）；与远端 git status/branch 独立读回一致（cloud-b，shared.txt 已修改）",
+      "evidence": {
+        "screenshots": "26-cloud-changes-tab.png,27-cloud-file-tree.png"
+      },
+      "recordedAt": "2026-12-19T14:57:00.518Z"
+    },
+    {
+      "id": "10-terminal-panel",
+      "status": "PASS",
+      "summary": "独立终端面板：云端工作区通过 + → 终端 打开 xterm 面板（连接远端 Linux Host pty-daemon）；真实输入执行 pwd→/tmp/yanhuo-level4-desktop/project-b，uname -srm→Linux 6.18.0+ x86_64，hostname→yanhuo001，echo 中文输入测试_pwd_ok→中文输入测试_pwd_ok（中文输入正常）",
+      "evidence": {
+        "screenshot": "35-cloud-terminal-commands.png",
+        "pwd": "/tmp/yanhuo-level4-desktop/project-b",
+        "uname": "Linux",
+        "6.18.0": "6.18.0+",
+        "x86_6": "x86_64",
+        "hostname": "yanhuo001"
+      },
+      "recordedAt": "2026-12-19T14:59:25.323Z"
+    },
+    {
+      "id": "11-select-target-cli",
+      "status": "PASS",
+      "summary": "选择目标机器的独立 CLI：桌面 设置→智能体命令 显示目标主机 Linux 云端 yanhuo001 (Level4) 在线；在「烟火 Coder 运行时引擎」卡片选择独立 CLI 并保存远端自定义路径 /home/boxd/.yanhuo-ide/bin/yanhuo（SHA-256 6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961，与候选发行一致）；UI 探测结果：解析的可执行文件=自定义路径，版本=0.2.0，Doctor=通过(6 项)，ACP 初始化=通过(ACP v2)，模型提供方=已配置，模型=1 个可用 mock-model-v3 (loopback)，会话创建=通过。远端主机禁用本机文件选择器并支持手动远端路径",
+      "evidence": {
+        "screenshot": "43-engine-cli-probed-ok.png",
+        "cliSha256": "6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961",
+        "cliVersion": "0.2.0"
+      },
+      "recordedAt": "2026-12-19T15:13:52.546Z"
+    },
+    {
+      "id": "12-select-model-new-session",
+      "status": "PASS",
+      "summary": "选择模型并创建新会话：云端工作区新开聊天面板，模型选择器中切换智能体为 Yanhuo Coder 并选择 mock-model-v3 (loopback)（High）；发送 REMEMBER HIST_acfa3d5ec97540a0 后由远端独立 CLI 引擎（yanhuo acp，路径 /home/boxd/.yanhuo-ide/bin/yanhuo）创建新会话，chatSessionId=fe57a723-fb86-47dd-9f91-c248a5dd33ea、harnessSessionId=yc-93dd1879832f77ed（远端引擎归属记录 engine=cli 独立读回），回环 mock 请求 seq=2（15:25:24Z, model=mock-model-v3, effort=high）并流式回复 REMEMBERED:HIST_acfa3d5ec97540a0",
+      "evidence": {
+        "chatSessionId": "fe57a723-fb86-47dd-9f91-c248a5dd33ea",
+        "harnessSessionId": "yc-93dd1879832f77ed",
+        "histToken": "HIST_acfa3d5ec97540a0",
+        "screenshots": "48,49"
+      },
+      "recordedAt": "2026-12-19T15:29:20.416Z"
+    },
+    {
+      "id": "13-streaming",
+      "status": "PASS",
+      "summary": "实际流式输出：本机 Workspace A（mock 请求 seq=1，stream=true，6 段增量）与云端 Workspace B（经桌面 SSH 反向模型代理到本机回环 mock，请求 14:46:38Z，stream=true，6 段增量：'请求 #1，历史消息 2 条。STREAM_END'）均在真实 Electron 聊天面板流式显示",
+      "evidence": {
+        "screenshot": "25-cloud-workspace-b-2.png",
+        "mockLog": "mock-model-requests.jsonl"
+      },
+      "recordedAt": "2026-12-19T14:57:05.620Z"
+    },
+    {
+      "id": "14-desktop-file-modification",
+      "status": "PASS",
+      "summary": "通过桌面发起文件修改：在云端 CLI 会话中发送 ACTION_ALLOW_WRITE L4_ALLOW_0cbf1344ab，mock 模型经远端 yanhuo acp 发起 write_file 工具调用，桌面聊天面板出现审批卡片（Allow write_file (write)? path: /tmp/yanhuo-level4-desktop/project-b/cloud-marker.txt）",
+      "evidence": {
+        "marker": "L4_ALLOW_0cbf1344ab",
+        "screenshot": "53-approval-allow-card.png"
+      },
+      "recordedAt": "2026-12-19T15:39:56.966Z"
+    },
+    {
+      "id": "15-approval-deny",
+      "status": "PASS",
+      "summary": "审批拒绝后不修改文件：发送 ACTION_DENY_WRITE，审批卡片显示 write_file path: /tmp/yanhuo-level4-desktop/project-b/denied.txt；点击 Deny 后对话记录显示 write_file 失败/Deny/DENY_CONFIRMED:error: permission denied by the user；独立远端读取确认 denied.txt 不存在（ls: No such file or directory），本地也无该文件",
+      "evidence": {
+        "marker": "denied.txt",
+        "screenshots": "51,52,52b"
+      },
+      "recordedAt": "2026-12-19T15:39:57.059Z"
+    },
+    {
+      "id": "16-approval-allow",
+      "status": "PASS",
+      "summary": "审批允许后正确修改远端文件：点击 Allow once 后远端 /tmp/yanhuo-level4-desktop/project-b/cloud-marker.txt 被创建且内容为 L4_ALLOW_0cbf1344ab（独立远端读取+ls 20B）；本机 Project A 目录无 cloud-marker.txt、同名 shared.txt 保持 Project A 内容",
+      "evidence": {
+        "marker": "L4_ALLOW_0cbf1344ab",
+        "remoteFile": "/tmp/yanhuo-level4-desktop/project-b/cloud-marker.txt",
+        "screenshots": "53,54,54b"
+      },
+      "recordedAt": "2026-12-19T15:39:57.150Z"
+    },
+    {
+      "id": "17-long-command-cancel",
+      "status": "PASS",
+      "summary": "长命令取消：发送 ACTION_RUN_LONG，审批卡片显示 run_command（sleep 420; echo LONG_DONE）；点击 Allow once 后远端进程树运行（yanhuo-cmd-supervisor/sh -c sleep 420 + sleep 420 PID 1152215，独立远端 ps 证实）；点击桌面取消/停止按钮后，对话显示已停止（已运行 3 分 17 秒），独立远端 ps 确认 sleep/supervisor 进程全部退出（NO_LONG_COMMAND_PROCESS）",
+      "evidence": {
+        "remotePidBefore": "1152215",
+        "screenshots": "55,56,57"
+      },
+      "recordedAt": "2026-12-19T15:45:02.274Z"
+    },
+    {
+      "id": "18-network-disconnect",
+      "status": "PASS",
+      "summary": "网络异常断开：云端 CLI 会话流式输出期间（23:48:39 已收到 STREAM_TICK_1..41，停止按钮可见）强制终止桌面 SSH hop-1 隧道进程 PID 32788 模拟网络中断；桌面立即进入断线状态：环境圆点由绿变黄、工作区显示「暂时无法连接/连接恢复后，我们会立即带你回到工作区/主机已离线/Linux 云端 yanhuo001 (Level4) 已断开」，未回退本机执行",
+      "evidence": {
+        "killedPid": "32788",
+        "screenshot": "59-network-disconnected.png"
+      },
+      "recordedAt": "2026-12-19T15:53:48.989Z"
+    },
+    {
+      "id": "19-reconnect-restore-session",
+      "status": "PASS",
+      "summary": "重新连接并恢复原会话：23:49:23 恢复 hop-1 隧道后 RemoteIdeConnector 于 23:50:08 自动重连成功（backoff 重试，attempt 恢复 connected），桌面自动回到原云端工作区 faa4caaa 并显示同一 CLI 会话完整历史（含 23:25 起的 REMEMBER 回合、拒绝/允许/取消及 60 个 STREAM_TICK）；远端归属记录未新增会话（chatSessionId=fe57a723-fb86-47dd-9f91-c248a5dd33ea、harnessSessionId=yc-93dd1879832f77ed、engine=cli 不变；远端 yanhuo acp PID 1149781 存活）；重连后发送 ACTION_VERIFY_HISTORY 经同一 CLI 会话得到模型侧校验回复 HISTORY_VERIFIED:HIST_acfa3d5ec97540a0:TOOLS=6:MODEL=mock-model-v3，证明恢复的是原会话而非新建替代会话",
+      "evidence": {
+        "chatSessionId": "fe57a723-fb86-47dd-9f91-c248a5dd33ea",
+        "harnessSessionId": "yc-93dd1879832f77ed",
+        "historyProof": "HISTORY_VERIFIED:HIST_acfa3d5ec97540a0:TOOLS=6:MODEL=mock-model-v3",
+        "screenshots": "60,61,62",
+        "reconnectAt": "23:50:08"
+      },
+      "recordedAt": "2026-12-19T15:53:49.106Z"
+    },
+    {
+      "id": "20-remote-task-continues-after-desktop-close",
+      "status": "PASS",
+      "summary": "关闭桌面开发版后远端任务继续：云端 CLI 会话 ACTION_RUN_LONG 审批 Allow once 后远端进程树运行（yanhuo acp PID 1149781 → yanhuo-cmd-supervisor → sh -c 'sleep 420; echo LONG_DONE' → sleep 420 PID 1154000）；23:56:48 强制关闭全部桌面进程（electron-vite/electron/controld，本地 9229/4881 端口关闭），保持 hop-1 与 mock；23:57:04 与随后二次采样独立远端 ps 显示 host-service PID 1142781、yanhuo acp、supervisor 与 sleep 420 进程均继续存活运行（客户端断开未触发取消）",
+      "evidence": {
+        "remoteHostPid": "1142781",
+        "cliPid": "1149781",
+        "sleepPid": "1154000",
+        "desktopClosedAt": "23:56:48"
+      },
+      "recordedAt": "2026-12-19T15:57:19.636Z"
+    },
+    {
+      "id": "21-restart-takeover",
+      "status": "PASS",
+      "summary": "重新启动桌面后接管任务：关闭桌面期间远端任务继续（见 #20）；另一次重启时 run_command 审批在桌面离线期间保持 pending，重启桌面后待审批卡片重新出现在同一会话（screenshot 69）；随后审批 Allow once 的远程命令在桌面关闭期间持续运行直到 120s 工具超时（远端 host 1154293/acp 1154613 未重启），重启桌面后（00:17:55 connecting breakdown: reusedHostEnv=true, existingHostWaitMs=2023, 无 remoteHostServiceStartMs，即复用既有远端 Host 而不重启）桌面自动回到 cloud workspace faa4caaa 与同一 CLI 会话（chatSessionId fe57a723-fb86-47dd-9f91-c248a5dd33ea / harnessSessionId yc-93dd1879832f77ed），显示该任务结果 LONG_RESULT:command timed out after 120000ms ... 用时 11 分 49 秒，证实重启后接管原会话原任务而非新建",
+      "evidence": {
+        "screenshots": "69,70,71",
+        "reusedHostEnv": "true",
+        "hostPidBefore": "1154293",
+        "hostPidAfter": "1154293"
+      },
+      "recordedAt": "2026-12-19T16:23:04.197Z"
+    },
+    {
+      "id": "22-switch-back-local",
+      "status": "PASS",
+      "summary": "切回本机，恢复原本地工作区：通过执行环境菜单选择「本机环境」，桌面从云端工作区 faa4caaa 自动切回原始本地工作区 d49464cf-266f-417d-a234-fe311a51c971（约 2 秒内完成路由切换），恢复原本地会话历史（本机回环 mock 回复",
+      "evidence": {
+        "请": "请求"
+      },
+      "recordedAt": "2026-12-19T16:23:54.374Z"
+    },
+    {
+      "id": "23-cloud-offline-no-fallback",
+      "status": "PASS",
+      "summary": "云端离线禁止回退本机：在本地工作区 A 打开状态下终止 hop-1 隧道使云端离线（环境菜单 Linux 机器显示连接诊断、非在线）；点击执行环境中的离线云端机器后，桌面路由到云端工作区 faa4caaa 并显示「暂时无法连接/连接恢复后，我们会立即带你回到工作区/Connection refused/Linux 云端 yanhuo001 (Level4) 已断开/重试/主机设置」，未回退打开本机 Project A 工作区（页面不含 project-a-srcproject-a 与本地会话内容），本机回环 mock 请求日志无新增（无本机代执行）",
+      "evidence": {
+        "screenshots": "73-env-menu-cloud-offline.png,74-offline-cloud-click-no-fallback.png"
+      },
+      "recordedAt": "2026-12-19T16:25:25.912Z"
+    },
+    {
+      "id": "24-three-target-isolation",
+      "status": "PASS",
+      "summary": "云端 A、云端 B、本地三目标状态隔离：本地 Workspace A=d49464cf（项目 project-a-srcproject-a，分支 local-a，含 a-only.txt 与本地会话历史）；云端 Workspace B1=faa4caaa（project-b 就地目录 /tmp/yanhuo-level4-desktop/project-b，分支 cloud-b，shared.txt 含桌面编辑行与未提交改动 + cloud-marker.txt，Changes 徽标 +4，CLI 会话 chatSessionId=4b13e7b0-1035-42ec-91c2-88cd57111076/harnessSessionId=yc-93dd1879832f77ed）；云端 Workspace B2=0d47a269（同项目 worktree 分支 pineapple-pink-0d47a269，目录 /home/boxd/.yanhuo-ide/home/.paradev/worktrees/project-b/pineapple-pink-0d47a269，工作区干净无更改按钮、shared.txt 为原始 Project B 内容、无 cloud-marker.txt/denied.txt/a-only.txt，新 CLI 会话 chatSessionId=838d4c1b-4d15-4173-a6af-3160602efc6b/harnessSessionId=yc-424451ad4776fd95，mock 请求 #7 回复）。三个目标工作区/分支/文件/会话历史/Git 状态互相隔离",
+      "evidence": {
+        "workspaceIds": "d49464cf,faa4caaa,0d47a269",
+        "harnessIds": "yc-e0835c734f511e71,yc-93dd1879832f77ed,yc-424451ad4776fd95",
+        "screenshots": "72,76,77,78"
+      },
+      "recordedAt": "2026-12-19T16:35:32.204Z"
+    },
+    {
+      "id": "25-cross-workspace-resume-rejected",
+      "status": "PASS",
+      "summary": "不同工作区恢复旧会话正确拒绝：在真实 Electron 渲染进程内通过桌面自身 chatTransportFor(hostUrl)（与 AcpChatPane.start(harness, resume) 相同的 createSession 调用）在云端 Workspace B2(0d47a269) 请求恢复属于 Workspace B1(faa4caaa) 的旧 CLI 会话 yc-93dd1879832f77ed；Host 明确拒绝，会话 status=dead、harnessSessionId=null、lastError='Cannot resume Yanhuo Coder session \" yc-93dd1879832f77ed\\",
+      "evidence": {
+        "i": "is",
+        "workspac": "workspace",
+        "\\0d47a269-bad9-4038-8b3c-964c3d77cea5": "\\0d47a269-bad9-4038-8b3c-964c3d77cea5\\",
+        "becaus": "because",
+        "belong": "belongs",
+        "t": "to",
+        "\\faa4caaa-6859-498e-98ef-fdafa4985dc0": "\\faa4caaa-6859-498e-98ef-fdafa4985dc0\\",
+        "o": "or",
+        "hos": "host",
+        "\\ef99a23beb8f0c656e728a459e1d82bd\\": "\\ef99a23beb8f0c656e728a459e1d82bd\\.",
+        "Retur": "Return",
+        "th": "the",
+        "origina": "original",
+        "workspace": "workspace,",
+        "explicitl": "explicitly",
+        "migrat": "migrate",
+        "session": "session;",
+        "star": "start",
+        "": "a",
+        "ne": "new",
+        "n": "no",
+        "silen": "silent",
+        "replacemen": "replacement",
+        "sessio": "session",
+        "created.'；未创建替": "created.'；未创建替代",
+        "CL": "CLI",
+        "会话（会话表无新": "会话（会话表无新增",
+        "harnessSessionId；归属记录保持原工作区不变），回": "harnessSessionId；归属记录保持原工作区不变），回环",
+        "moc": "mock",
+        "请求数无新增（1": "请求数无新增（16",
+        "条不变）。说明：桌": "条不变）。说明：桌面",
+        "U": "UI",
+        "的聊天历史选择器/运行链接均": "的聊天历史选择器/运行链接均按",
+        "workspaceI": "workspaceId",
+        "作用域过滤，不提供跨工作区打开旧会话的界面入口，故该拒绝在真实渲染进程内通过桌面自身客户端触发并核": "作用域过滤，不提供跨工作区打开旧会话的界面入口，故该拒绝在真实渲染进程内通过桌面自身客户端触发并核对",
+        "Hos": "Host",
+        "状态 crossChatSessionId": "c9bc2548-9f12-4f78-add8-5e5a6ed92713 rejectedHarnessSessionId=yc-93dd1879832f77ed ownerWorkspaceId=faa4caaa-6859-498e-98ef-fdafa4985dc0 requestWorkspaceId=0d47a269-bad9-4038-8b3c-964c3d77cea5"
+      },
+      "recordedAt": "2026-12-19T16:35:32.308Z"
+    }
+  ],
+  "metrics": {
+    "workspaceSwitchMs": {
+      "cloudToLocal": 6556,
+      "localToCloud": 6268,
+      "note": "click on environment switcher menu item until workspace route hash changes; menu open ~350ms included; no UI freeze observed"
+    },
+    "connectorEstablishMs": {
+      "firstDeploy": {
+        "totalMs": 99386,
+        "note": "initial remote runtime deploy + npm install + host start"
+      },
+      "relaunchWithPrefsWiped": {
+        "totalMs": 51711,
+        "hostReplaced": true,
+        "reusedHostEnv": false
+      },
+      "relaunchHostReused": {
+        "totalMs": 9202,
+        "reusedHostEnv": true,
+        "existingHostWaitMs": 2023,
+        "note": "18:17:55→18:18:04"
+      },
+      "autoReconnectAfterTunnelLoss": {
+        "totalMs": 32283,
+        "note": "00:25:25 hop-1 restored → 00:25:55 connector connected"
+      }
+    },
+    "localProcessesAtIdle": {
+      "electronProcesses": 8,
+      "electronTotalWorkingSetMb": 850,
+      "largestRendererMb": 562,
+      "controldMb": 15,
+      "cpuSecondsLargestRenderer": 118.7,
+      "note": "dev build (electron-vite dev) with vite dev server/HMR; includes renderer with transcript loaded"
+    },
+    "remoteHostVitals": {
+      "hostPid": 1154293,
+      "rssMbRange": [
+        223.5,
+        274
+      ],
+      "heartBeatP50Ms": 0,
+      "eventLoopDelayP99Ms": 1,
+      "eventLoopDelayMaxMs": 14,
+      "runtimeDirDiskUsage": "1.1G"
+    },
+    "stuttering": "No UI freeze or unresponsive window observed; main visible costs are environment switch (~6.3–6.6 s) and connector establishment after restart (7–9 s when reusing the remote host, 52–99 s when deploying/restarting it). Chat streaming rendering of 60 one-second ticks appeared progressively (first ticks visible after ~2 s, UI updated in batches)."
+  },
+  "crossWorkspaceResume": {
+    "request": {
+      "from": "real Electron renderer (Runtime.evaluate inside the live window)",
+      "client": "desktop chatTransportFor(hostUrl) — the same createSession call AcpChatPane.start(harness, resume) issues",
+      "workspaceId": "0d47a269-bad9-4038-8b3c-964c3d77cea5",
+      "harness": "yanhuo-coder-acp",
+      "resumeHarnessSessionId": "yc-93dd1879832f77ed"
+    },
+    "response": {
+      "createdSessionId": "c9bc2548-9f12-4f78-add8-5e5a6ed92713",
+      "status": "dead",
+      "harnessSessionId": null,
+      "lastError": "Cannot resume Yanhuo Coder session \"yc-93dd1879832f77ed\" in workspace \"0d47a269-bad9-4038-8b3c-964c3d77cea5\" because it belongs to workspace \"faa4caaa-6859-498e-98ef-fdafa4985dc0\" on host \"ef99a23beb8f0c656e728a459e1d82bd\". Return to the original workspace, explicitly migrate the session, or start a new session; no silent replacement session is created."
+    },
+    "assertions": {
+      "ownershipRecordsUnchanged": true,
+      "noReplacementHarnessSession": true,
+      "mockModelRequestsUnchangedAt16": true,
+      "originalWorkspace": "faa4caaa-6859-498e-98ef-fdafa4985dc0"
+    }
+  },
+  "codeChanges": [
+    {
+      "file": "paradev-build/apps/desktop/src/renderer/hooks/host-service/hostLiveQuery/hostLiveQuery.ts",
+      "kind": "bug fix (P0 usability blocker found during Level 4)",
+      "issue": "useHostQueryActivations derived the activation snapshot in useMemo(..., [queryClient, version]). React Compiler (enabled via reactCompilerPreset) inferred the callback depends only on queryClient (the manual `version` key is never read inside the callback) and cached the first, empty Map for the lifetime of the component. hostQueryLiveConfirmed therefore always saw activatedAt=undefined and every host reported reachable=false, so the new-workspace submit was blocked with '请选择项目' / 'Select a project' for both local and remote machines.",
+      "fix": "Moved the snapshot cache to module state (hostQueryActivationsSnapshot) keyed by the registry version and returned it directly from useSyncExternalStore, so referential identity is stable between mutations and invalidates whenever an activation lands. Added two regression tests in hostLiveQuery.test.ts.",
+      "verified": "bun test hostLiveQuery: 12 pass / 0 fail; in the live Electron window the NewWorkspace submitBlocker flipped from '请选择项目' to null after HMR and cloud workspace creation succeeded."
+    },
+    {
+      "file": "paradev-build/apps/desktop/src/main/lib/remote-ide-connector.ts",
+      "kind": "test isolation",
+      "change": "PREFERENCE_FILE (remote-ide-connectors.json) home honours YANHUO_DESKTOP_HOME before app.getPath('home') (2 lines); connection logic and runtime resource resolution untouched (owned by sub-agent 1)."
+    },
+    {
+      "file": "paradev-build/apps/desktop/src/main/lib/local-control-plane.ts",
+      "kind": "test isolation",
+      "change": "controld data dir honours YANHUO_DESKTOP_HOME before app.getPath('home') so isolated test builds never read/write the formal client's ~/.yanhuo/control."
+    }
+  ],
+  "quality": {
+    "desktopTypecheck": "PASS (bun run --cwd apps/desktop typecheck, exit 0)",
+    "i18n": "PASS (bun run check:i18n, exit 0, 557 file builds; no new UI strings were added by this task)",
+    "tests": {
+      "hostLiveQuery": "12 pass / 0 fail",
+      "connectorRoutingEnvironment": "44 pass / 0 fail (remote-ide-connector.test.ts, useTargetMachine.test.ts, environmentSwitch.utils.test.ts)"
+    }
+  },
+  "caveats": [
+    "Item 25 was triggered from inside the real Electron renderer via the desktop's own chatTransportFor(hostUrl) (the exact createSession call AcpChatPane.start(harness, resume) issues with a stored harnessSessionId), because the desktop UI's chat-history picker and run links are workspace-scoped and expose no direct control to resume another workspace's session; the Host refused with an explicit cross-workspace error, dead session, no harnessSessionId, no replacement CLI session, no ownership change and no model request.",
+    "Item 10 terminal screenshot shows the remote bash prompt and command outputs rendered in the xterm canvas (text verified visually from screenshots 34/35).",
+    "The isolated test harness initially re-seeded remote-ide-connectors.json on every launch, rotating credentials and making the connector replace the remote host-service on restart (which killed a running task once). Fixed the harness to keep prefs; afterwards restart reused the existing host (reusedHostEnv=true, existingHostWaitMs=2023ms, no remoteHostServiceStartMs) and the pending approval + running command + session history were taken over after relaunch (screenshots 69-71).",
+    "During the run /tmp/yanhuo-level3-linux/bin/yanhuo (shared host from sub-agent 2) was missing again at ~15:00 UTC; this task never modified or removed shared-environment files or killed yanhuo acp processes, and used its own uploaded copy under ~/.yanhuo-ide/bin/yanhuo for the independent-CLI item."
+  ],
+  "evidence": {
+    "screenshotsDir": "docs/level4-desktop-evidence/screenshots",
+    "screenshotCount": 88,
+    "logsDir": "docs/level4-desktop-evidence/logs",
+    "toolsDir": "tools/level4-desktop"
+  }
+}

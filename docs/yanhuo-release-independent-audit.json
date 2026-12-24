@@ -1,0 +1,37 @@
+{
+  "generatedAt": "2026-12-21T12:15:00Z",
+  "auditMethod": "self-audit + independent read-only subagent (565367af)",
+  "conclusions": {
+    "a11-001 e2e report authenticity": "CONFIRMED",
+    "a10-004 report authenticity": "CONFIRMED (superseded as release basis)",
+    "build consistency a11 vs source": "CONFIRMED",
+    "stale controld remediation": "CONFIRMED FIXED",
+    "hash integrity": "CONFIRMED 6699/6699",
+    "process lifecycle": "CONFIRMED WITH DISCLOSURES",
+    "official install dir boundary": "CONFIRMED UNTOUCHED",
+    "harness assertion validity": "CONFIRMED WITH METHODOLOGY WEAKNESSES",
+    "approval forensics chain": "CONFIRMED"
+  },
+  "subagentFindingsDisposition": {
+    "falsePositives": [
+      "runner-stdout.log missing (file exists, subagent fs view limited)",
+      ".cache build dir missing (exists, used throughout)",
+      "sha256-verify-a11.log missing (exists)",
+      "a11-001 no verdict (run was still in progress at audit time; completed PASS 11:56 UTC)"
+    ],
+    "acceptedFindings": [
+      "BUILD-MANIFESTs not archived (fixed: now in docs/rc-final-evidence/)",
+      "fileTree/route sample identity (disclosed)",
+      "cold-start file access 11.9-13.6s undisclosed (disclosed)",
+      "desktopUiSyncedBotCancellation hardcoded literal (noted)",
+      "leak sampling break-after-correct blind spot (disclosed)",
+      "cross-run test state pollution (disclosed)",
+      "managed-test orphan processes (disclosed)"
+    ]
+  },
+  "openItems": [
+    "a10-002 approval dedup flake unexplained, low-probability race suspected",
+    "awaiting_input sessions no residency cap",
+    "windows integration test 5s budget vs git spawn latency needs CI-level policy"
+  ]
+}

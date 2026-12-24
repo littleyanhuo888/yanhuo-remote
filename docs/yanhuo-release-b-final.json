@@ -1,0 +1,113 @@
+{
+ "schemaVersion": 2,
+ "candidate": "b3",
+ "generatedAt": "2026-12-22T02:57:10.106048+08:00",
+ "installer": {
+  "path": "paradev-build/apps/desktop/.cache/yanhuo-electron-rc-b3-20261222/release/YanhuoRemote-2.0.12-x64.exe",
+  "sizeBytes": 226474432,
+  "sha256Prefix": "25bded298f3ed9f3",
+  "sha256sumsVerified": "6699/6699 (b3 独立审计复算 rc=0)"
+ },
+ "regression": {
+  "hostServiceWindowsFinalRoot": {
+   "pass": 3229,
+   "fail": 0,
+   "tests": 3318,
+   "files": 333,
+   "exit": 0,
+   "durationS": 608.5,
+   "log": "rc-b-final-evidence/host-service-test-win-FINAL-ROOT.log",
+   "oracleComparison": {
+    "FIXED": 38,
+    "STILL": 0,
+    "NEW": 0,
+    "precision": "35 exact-pass + 3 POSIX-gated skip with Windows replacement coverage"
+   }
+  },
+  "hostServiceLinux": {
+   "pass": 3301,
+   "skip": 17,
+   "fail": 0
+  },
+  "chatRuntimeWindows": {
+   "pass": 574,
+   "skip": 4,
+   "fail": 1,
+   "note": "1 fail 为 a8 起环境时敏项，审计隔离 3/3 通过；Linux 同套件 577/0"
+  },
+  "chatRuntimeLinux": {
+   "pass": 577,
+   "fail": 0
+  },
+  "yanhuoCoderFinalSource": {
+   "pass": 408,
+   "fail": 0,
+   "exit": 0,
+   "log": "rc-b-final-evidence/yanhuo-coder-test-finalsource.log"
+  },
+  "goInternalFinalSource": {
+   "result": "all packages ok",
+   "exit": 0,
+   "log": "rc-b-final-evidence/go-control-full-final.log"
+  },
+  "workspaceClient": {
+   "pass": 50,
+   "fail": 0
+  },
+  "ptyDaemon": {
+   "pass": 197,
+   "skip": 5,
+   "fail": 0
+  },
+  "conpty": "6/6 PASS orphan_alive=false",
+  "offlineRejection": {
+   "pass": 16,
+   "fail": 0,
+   "honeypotHits": 0
+  },
+  "remoteIdeConnector": {
+   "pass": 36,
+   "fail": 0
+  }
+ },
+ "e2e": {
+  "run": "b3-final-002",
+  "overallVerdict": "PASS",
+  "exit": 0,
+  "stages": "14/14 PASS",
+  "evidence": "rc-b-final-evidence/b3-final-002/",
+  "perfHotSwitch": {
+   "l2cTreeP50ms": 277,
+   "c2lTreeP50ms": 196,
+   "a11ComparisonL2cMs": 434,
+   "a11ComparisonC2lMs": 284
+  },
+  "coldStartHonestVerdict": "indeterminate-single-sample-WAN-variance; physical floor 4.2-4.3s per ssh hop",
+  "ptyDaemonVersion": "0.3.10",
+  "fdHandoffEvidence": "b2 run: smooth-handoff-or-replacement-with-live-sessions"
+ },
+ "sourceFreeze": {
+  "paradevBuild": {
+   "files": 19566,
+   "manifest": "rc-b-final-evidence/source-freeze-paradev-build.json"
+  },
+  "yanhuoRemoteV2": {
+   "files": 490,
+   "manifest": "rc-b-final-evidence/source-freeze-yanhuo-remote-v2.json"
+  },
+  "toolsHarness": {
+   "files": 21961,
+   "manifest": "rc-b-final-evidence/source-freeze-tools-harness.json"
+  },
+  "gitmeta": "rc-b-final-evidence/source-freeze-gitmeta.json",
+  "paradevBuildHeadUnchanged": "9de33c96e7ded78a35d64b7120466a99ec6b1004"
+ },
+ "independentAudit": {
+  "phase1": "docs/yanhuo-release-b-evidence-reaudit-20261222.md",
+  "phase2": "docs/rc-b-final-evidence/audit/audit-phase2-report.md",
+  "phase2Verdict": "e2e 证据链完整自洽无伪造无断言放松",
+  "allFindingsClosed": true
+ },
+ "verdict": "recommend-install",
+ "scope": "开发/修复/构建/测试/交付；未执行安装、未提交 git、未推送远端"
+}

@@ -1,0 +1,616 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-23T19:57:41.489Z",
+  "deliverable": "docs/yanhuo-release-d-independent-audit.json",
+  "auditVerdict": "CONCERNS",
+  "releaseBlockingFindings": [],
+  "nonBlockingConcernIds": [
+    "NBC-1",
+    "NBC-2",
+    "NBC-3",
+    "NBC-4",
+    "NBC-5",
+    "NBC-6",
+    "NBC-7",
+    "NBC-8",
+    "NBC-9",
+    "NBC-10"
+  ],
+  "conclusion": "独立审计未发现制造 PASS、隐藏失败或版本不一致；没有发布阻断项。10 项非阻断关切已并入 Release-D 最终报告，主代理对其中可立即处理项做了报告级修正/披露。",
+  "rawAuditReport": {
+    "schemaVersion": 1,
+    "auditedAt": "2026-12-23T19:30:03.680Z",
+    "auditor": "independent-audit-agent (Release-D audit subagent; not involved in production changes)",
+    "verdict": "CONCERNS",
+    "verdictRationale": "No manufactured PASS, hidden failure, or version inconsistency found in the Release-D acceptance chain as scoped; all headline claims independently reproduced or corroborated. However there are non-blocking concerns: 11 currently-failing tests in packages/agent-setup (out of desktop-suite scope, pre-existing fork debt, absent from main acceptance docs), a macOS crash-port protection loss (disclosed), and several evidence-scope limitations listed in residualRisks. Nothing found that should block the release as scoped to Windows desktop + packaged candidate.",
+    "blockingFindings": [],
+    "nonBlockingConcerns": [
+      {
+        "id": "NBC-1",
+        "title": "packages/agent-setup shell-wrappers.test.ts has 11 failing tests RIGHT NOW",
+        "evidence": "independent re-run during this audit: `bun test src/shell-wrappers.test.ts` in packages/agent-setup => 22 pass / 11 fail, exit 1.",
+        "reasoning": "Failures are in upstream managed-binary wrapper tests (claude/codex/zsh/fish prelude, SUPERSET_* env protection). Root cause is fork-level: AGENT_SETUP_TARGETS is an empty array in this fork, so managed-binary wrappers can never exist. Verified the test file diff vs the pre-edit backup is purely additive (new classification describe only) — Release-D did not cause these failures, and they sit OUTSIDE the apps/desktop suite that produced 9712 pass. They are disclosed in agent-b-final-report.md sections but NOT in docs/yanhuo-release-d-desktop-regression.md/json or acceptance-summary.json. Failing tests in the tree mean future shell-wrapper regressions cannot be caught; they should be adapted, waived, or explicitly disclosed in release notes.",
+        "severity": "medium",
+        "blocking": false
+      },
+      {
+        "id": "NBC-2",
+        "title": "macOS crash-port protection genuinely absent (disclosed but real)",
+        "evidence": "pty-crash-port-distribution-analysis.md with npm-downloaded binary byte scans; current pty-crash-ports-patch.test.ts asserts the slim distribution contract instead of the old patch.",
+        "reasoning": "The old node-pty source patch test was replaced — a form of assertion removal — but the replacement is justified with strong evidence: the patched source tree does not exist in the @lydell slim prebuilt distribution, the old launcher path was already dead code, and byte scans of the darwin prebuilds confirm no task_set_exception_ports. The residual macOS crash-attribution limitation is disclosed in the regression report. Windows/Linux Release-D behavior unaffected.",
+        "severity": "low",
+        "blocking": false
+      },
+      {
+        "id": "NBC-3",
+        "title": "WLU sign-in did not exercise the production browser-OAuth UI flow",
+        "evidence": "wlu-cli/wlu-report.json signin step authNote: 'controld password sign-in + app-owned electronTRPC persistToken (production UI only offers external browser OAuth)'.",
+        "reasoning": "Disclosed in the harness data itself. The session establishment path is real (controld password auth + persistToken), but the production sign-in click-through with external OAuth is untestable without real external accounts (forbidden). Acceptable scope limitation; disclosed.",
+        "severity": "low",
+        "blocking": false
+      },
+      {
+        "id": "NBC-4",
+        "title": "cli-mode WLU used a yanhuo.exe CLI binary built 2026-12-19, before the Release-D run",
+        "evidence": "wlu-report.json setup step cliManifest.builtAt = 2026-12-19T09:38:44Z; cliSha256 26e1c83aaf…",
+        "reasoning": "Testing the desktop against an externally-installed CLI is the correct design for cli engine mode (users install the CLI separately). However the standalone CLI binary itself was not rebuilt or regression-tested in Release-D; if the CLI is part of the release artifacts, its currency rests on the Dec-19 build, not this round.",
+        "severity": "low",
+        "blocking": false
+      },
+      {
+        "id": "NBC-5",
+        "title": "Test-to-build chain not cryptographically sealed in the 17:20-17:30 UTC window",
+        "evidence": "desktop-full-windows-d1-final-meta.json (test end 17:20:07Z) vs release-d2-build-meta.json (build start 17:30:40Z); source freeze captured 18:32Z.",
+        "reasoning": "The source freeze proves the tree has not changed since 18:32Z (independently re-verified: 16573/16573 unchanged), but cannot prove zero edits in the 10 minutes between test end and build start. Mitigating facts: the failed rc-d1 build attempt occupied 17:21-17:27 of that window, the d1 failure was the anti-stale guard working (host-service dist staleness correctly refused), and no evidence of any edit exists. Residual trust window is small but nonzero.",
+        "severity": "low",
+        "blocking": false
+      },
+      {
+        "id": "NBC-6",
+        "title": "Heaviest split RendererRouter test uses 84% of the default 5s timeout budget",
+        "evidence": "final log line: '(pass) layout failures keep translated context and report the original error [4200.65ms]'.",
+        "reasoning": "The monolithic timeout failure was legitimately fixed by splitting into 6 independent behavior tests (per repo testing rules), not by raising timeouts (verified: no timeout overrides in the test file). But 4.2s/5s headroom on this Windows machine means slower/loaded machines could flake.",
+        "severity": "low",
+        "blocking": false
+      },
+      {
+        "id": "NBC-7",
+        "title": "Cosmetic data bug in regression markdown: 'expect calls | undefined'",
+        "evidence": "docs/yanhuo-release-d-desktop-regression.md summary table; the JSON sibling correctly reports 74790 expect() calls.",
+        "reasoning": "Report-generation cosmetic bug only; the authoritative JSON and raw log both carry the correct number.",
+        "severity": "cosmetic",
+        "blocking": false
+      },
+      {
+        "id": "NBC-8",
+        "title": "Small synchronous file IO remains on Electron main (preference file)",
+        "evidence": "remote-ide-connector.ts lines ~200-212: readFileSync/mkdirSync/writeFileSync for a small JSON preference file.",
+        "reasoning": "Outside the ratchet's scope (which targets sync subprocesses and recursive rmSync/cpSync walks). Single small-file writes are milliseconds-scale, not the seconds-scale blocking the 19 issues targeted. Noted for completeness.",
+        "severity": "low",
+        "blocking": false
+      },
+      {
+        "id": "NBC-9",
+        "title": "Terminal restoration latency after environment switching is unmeasured; acceptance summary omits the probe nulls",
+        "evidence": "rc-final-e2e-report.json steps.packagedRealLinuxPerf.cycles[0..19]: terminalUsableSinceClickMs null in ALL 20 cycles with terminalUnavailableReason 'no terminal surface restored in this workspace within probe window'; agentUsableSinceClickMs null in roughly half the cycles. Harness inspection (tools/level4-desktop/rc-packaged-e2e.mjs lines 4600-4700): the perf-cycle warmup primes only the file view in each workspace — no terminal is ever opened in the two perf workspaces, so nothing can ever restore; the probe is opportunistic. acceptance-summary.json carries none of these nulls or reasons.",
+        "reasoning": "Not a manufactured PASS and not evidence of a product defect (the independentTerminal step proves real terminal function on cloud workspaces, and parked-terminal exclusion is deliberate): the perf PASS criteria (fileTree/actionable/leaks) are met with real measurements. But 'terminal comes back after switching' is a coverage gap that the raw report discloses honestly while the top-level acceptance summary is silent about — a reader of the summary alone would believe surface restoration was measured. Recommend either opening a terminal in each perf workspace during warmup so the probe can fire, or stating the gap in the summary.",
+        "severity": "low",
+        "blocking": false
+      },
+      {
+        "id": "NBC-10",
+        "title": "packages/host-service unit suite is red on Windows (pre-existing platform/fork debt, not a Release-D regression)",
+        "evidence": "cmd-host-service-test.txt + raw-hostsvc-partial-suite.log + raw-hostsvc-naming-isolated.log: full-suite probe timeout-killed at 560s with 27 inline (fail) lines in the captured third (clusters: createGitCheckpoints x2, session naming x22, worktree naming x3). Pre-existing proof: packages/host-service/.turbo/turbo-test.log dated 2026-12-15 (BEFORE Release-D) already shows 535 fail / 163 errors / 2597 pass. Isolation experiment: background-naming.integration.test.ts alone => 53 pass / 3 fail, zero path-traversal errors — the 22 session failures in the full run are cross-file SUPERSET_HOME_DIR pollution inside bun's one-process suite model; the 3 remaining worktree failures die at exactly ~5000ms (bun default timeout on this slow machine). Direct path-guard probe with machine-real values passes (raw-path-probe.ts).",
+        "reasoning": "The release acceptance chain never claimed host-service unit tests. The Windows-local production session path is validated end-to-end by WLU; the Linux-deployed host-service by linux-e2e. No evidence any failure is a Release-D regression — the suite was an order of magnitude worse before the release work. Impact: host-service behavior changes cannot be regression-caught by its own unit suite on Windows; upstream CI (Linux) is the intended green environment. Should be disclosed in release notes as a known limitation of Windows-side verification.",
+        "severity": "medium",
+        "blocking": false
+      }
+    ],
+    "manufacturedPassIndicators": {
+      "summary": "No confirmed manufactured-PASS indicator. Several candidate indicators were investigated and cleared.",
+      "investigatedAndCleared": [
+        {
+          "indicator": "Copy-pasted identical notes across all tests in each 19-issues group",
+          "resolution": "Confirmed present, but the note content is accurate per group and every claimed test independently verified as pass in the final raw log. The previously-reported 'remove-extension re-enters installExtension' overclaim does NOT appear anywhere in the current json/md (grep-verified); notes are now generic hardening statements."
+        },
+        {
+          "indicator": "performance sample arrays identical across metrics (route==fileTree; contentVisible==editorInteractive==actionable)",
+          "resolution": "Explained by the disclosed measurement methodology: actionable is defined as identical to editorInteractive BY DESIGN; sample collisions at 60-120ms granularity plus warm-cache trees explain route==fileTree. Samples include unflattering outliers (3949ms, 654ms first samples) and nulls, which a fabricated dataset would typically omit."
+        },
+        {
+          "indicator": "execution-level error in attempt3 disappearing in final run",
+          "resolution": "Root-caused: the obsolete node-pty source-patch guard could never pass under the slim prebuilt dependency architecture; replaced with a dependency/platform contract test backed by npm binary byte-scan evidence; macOS limitation explicitly disclosed rather than hidden."
+        },
+        {
+          "indicator": "verification JSON expected/actual hashes could be self-copied",
+          "resolution": "Independently re-hashed all 6699 SHA256SUMS entries against real files on disk: 6699 match, 0 mismatch, 0 missing. asar contents independently extracted and compared. control-plane Go source hash independently recomputed from yanhuo-remote-v2 (102 files): exact match."
+        },
+        {
+          "indicator": "bun pass-count inflation via duplicated test names or failure-summary double counting",
+          "resolution": "Count of '(pass)' lines in the raw final log is exactly 9712, matching the summary; 9712+8=9720 test arithmetic consistent; 0 real (fail) lines (the single grep hit was source text inside a passing test's fixture output)."
+        }
+      ],
+      "confirmed": []
+    },
+    "checkedItems": [
+      {
+        "item": 1,
+        "title": "Static thresholds, deleted assertions, unjustified skips, POSIX-only conversion, duplicate counting, stale binaries",
+        "status": "PASS-with-notes",
+        "evidence": "cmd-ratchet-diff.txt (ratchet allowedCounts TIGHTENED: terminal-host/client.ts:2 removed to zero-tolerance); cmd-test-backup-diffs.txt (switchSignIn/buildHostsAddCommand/apiBilling tests byte-identical to pre-edit backups); final-log analysis (8 skips each justified: POSIX tar capability probe honest round-trip, Unix-socket vs Windows named-pipe platform semantics with Windows-positive counterpart tests passing in the same log, ENAMETOOLONG probe-verified); no timeout overrides found in key test files; pass-line count exactly 9712; cmd-duplicate-analysis.txt: all apparent duplicate pass/skip lines fully explained (trailing skip summary re-list x2, multi-line object printing in parameterized names, null/undefined printing as literal %s in test.each) — 9712 pass = genuine distinct executions, no hidden double counting; WLU/e2e verified against the fresh rc-d2 build, not old binaries.",
+        "reasoning": "No threshold raising (ratchet tightened instead). No assertion deletion in shell group. Skips are capability/platform justified with positive Windows coverage. No POSIX-only conversion — the apiBilling fixture was rewritten to run real Git Bash on Windows. No count manipulation. The one test replacement (node-pty) is documented under NBC-2."
+      },
+      {
+        "item": 2,
+        "title": "19 priority failures genuinely fixed",
+        "status": "PASS",
+        "evidence": "cmd-final-log-19tests.txt / cmd-final-log-passlines.txt: all 19 test names appear as (pass) lines in the raw final log (exact full-name matches incl. describe prefixes); crosscheck-77-mapping output: priority19 verified 19/19.",
+        "reasoning": "FIXED claims are backed by the raw log, not just sub-agent local results, matching the doc's own note."
+      },
+      {
+        "item": 3,
+        "title": "77 historical failure mapping credibility",
+        "status": "PASS",
+        "evidence": "cmd-77-mapping-crosscheck.txt: systematic cross-check of all 77 entries against the raw final log — 62 claimed-pass verified present, 6 claimed-skip verified skip, 9 claimed-not-observed correctly absent, 0 mismatches. Spot-verified replacement coverage: opensInChat 29-test suite incl. fail-closed and hostile-input cases (data: URL, %s), RendererRouter 6 split tests, resolveScreenshotsDir YanhuoRemote rename assertions, telemetryGatedTransport 'never sends even without DO_NOT_TRACK', isValidWindowState 16384-cap boundary tests — all present and passing.",
+        "reasoning": "REPLACED-WITH-EQUIVALENT-COVERAGE entries correspond to genuine product contract changes (ACP chat architecture, rebrand, telemetry permanently off, window-state cap) with real equivalent or better coverage. PLATFORM-SPECIFIC entries justified."
+      },
+      {
+        "item": 4,
+        "title": "Main-process blocking fix genuinely async in production paths",
+        "status": "PASS",
+        "evidence": "cmd-evasion-scan.txt: independent scan of all non-test TS in src/lib+src/main for execSync/spawnSync/execFileSync/rmSync/cpSync incl. member-access, destructured-import, require and bracket-notation forms — zero non-comment hits. Source inspection: remote-ide-connector.ts uses promisified execFile/spawn and fs/promises rm/cp throughout; generation-based throwIfSuperseded cancellation at 8+ stage boundaries verified at cited lines; lifecycle tests pass in final log. Ratchet re-run independently: 4/4 pass. Event-loop-delay measurement evidence exists in agent-a-evidence.",
+        "reasoning": "Blocking work was not hidden in another sync function on main: no sync call sites exist anywhere in main-process production code. Residual minor sync small-file IO noted as NBC-8."
+      },
+      {
+        "item": 5,
+        "title": "Windows shell/login fix has real argv/env/exit-code verification",
+        "status": "PASS",
+        "evidence": "apiBilling/fixtures/shell-checks.ts executes generated commands in a REAL probed Git Bash/MSYS shell on Windows (refusing WSL), asserting exit codes 0/1, EOF-cancel non-zero without marker, key never in stdout. exec-chain-harness/exec-chain-output.json: 12/12 with concrete hostile-input data — command substitution canaries NOT executed, exact argv delivered to fake superset, SUPERSET_ORGANIZATION_ID env verified, cmd control fails loudly, cmd exit-3 propagation. pty-chain-output.json: real node-pty/ConPTY execution. shell-wrappers classification tests re-run during audit: new 8 pass incl. real cmd.exe and real powershell.exe exit-code propagation. Presence of commandKind='posix', TerminalPosixShellNotFoundError, PRECONDITION_FAILED mapping verified in production source (cmd-shellfix-presence.txt).",
+        "reasoning": "Beyond string comparison: real subprocess and real PTY evidence exists with hostile inputs. Unit tests for pasteable commands remain string-typed, which is the correct contract for user-pasteable text; injection-safety is additionally proven by the harness canaries."
+      },
+      {
+        "item": 6,
+        "title": "Extension patches really present in final asar, version/patch consistent",
+        "status": "PASS",
+        "evidence": "cmd-asar-extension-patch.txt: independent minimal asar parser (sanity-validated via root package.json parse): dist/cjs/index.js, dist/esm/index.mjs, chrome-extension-api.preload.js byte-identical between asar and workspace install; assertSenderIsExtension present in both bundles; contextMenus.update in preload; asar internal integrity hashes cross-check 9/9; version 4.10.0 matches claim. package.json difference investigated: only scripts/keywords stripped by electron-builder — benign.",
+        "reasoning": "Independently reproduced, not trusting the release verification script."
+      },
+      {
+        "item": 7,
+        "title": "rc-d2 build freshness and 58/58 PASS supported by real files",
+        "status": "PASS",
+        "evidence": "cmd-sha256sums-verify.txt: ALL 6699 SHA256SUMS entries independently re-hashed — 6699 match, 0 mismatch, 0 missing; evidence copy identical to build-tree copy. cmd-control-plane-source.txt: recomputed Go source hash (102 files) exactly matches manifest 2e5f5f72…; staged/packaged binaries consistent. Installer present 226MB. Build timeline consistent: test end 17:20Z, d1 build attempt 17:21-17:27 (failed via anti-stale guard, evidence the guard works), d2 build 17:30-17:40, verification 17:42, WLU 17:44/17:48, linux-e2e 18:04.",
+        "reasoning": "The 58/58 verification is backed by real on-disk files. Residual unsealed 10-minute test-to-build window noted as NBC-5; 'embedded manifest' in the verification is the packaged manifest file, not a binary-embedded value (terminology looseness, not a fabrication)."
+      },
+      {
+        "item": 8,
+        "title": "WLU cli/builtin evidence points at the same rc-d2 candidate",
+        "status": "PASS",
+        "evidence": "cmd-wlu-identity.txt: both reports reference the rc-d2 win-unpacked path; recorded appAsarSha256 1a44cf98… and controldSha256 ac5ef2b6… match rc-d2 references; independently recomputed current file hashes for YanhuoRemote.exe, app.asar, controld.exe — all match. Engine identity: cli mode runs installed yanhuo.exe in acp mode as host-service child (pid evidence); builtin mode runs packaged resources/bin/yanhuo-coder-acp.mjs via YanhuoRemote.exe child. Chain-of-custody: all 7+7+3 harness files hash-match the workspace copies (cmd-chain-of-custody.txt).",
+        "reasoning": "No stale-binary substitution; authenticity steps include file:// protocol proof (running from asar, not dev server)."
+      },
+      {
+        "item": 9,
+        "title": "Linux cloud/Bot packaged e2e 14/14 with concrete non-empty data",
+        "status": "PASS",
+        "evidence": "cmd-linux-e2e-check.txt: 14/14 PASS, no empty-evidence step (dataBytes 199-23466 per step). Approval/cancel/continue: real approval/turn IDs, bot saw same approval+running turn, counter DEAD after cancel and frozen at 114, duplicate cancel correctly refused, continue created new host turn, wrong-machine/wrong-workspace refused. offlineNoFallback: offline UI shown, no local data leaked, writes/terminal/bot explicitly rejected with concrete error strings, recovery verified remote with unchanged host pid. rapidSwitchIsolation: click sequence, per-phase samples, convergence with zero leaks. remote-counter-final.log shows real counter increments.",
+        "reasoning": "Evidence is concrete and internally consistent, produced by hash-verified harnesses. Independent re-execution against the remote Linux host is outside this audit's mandate and machine access."
+      },
+      {
+        "item": 10,
+        "title": "Performance claims consistent with raw data",
+        "status": "PASS-with-notes",
+        "evidence": "cmd-perf-consistency.txt: acceptance-summary quantiles EXACTLY match rc-final-e2e-report.json raw values (localToCloud route/fileTree p50=372, contentVisible=editorInteractive=actionable p50=681; cloudToLocal 270/270/530/530/530); targets (hotFileTreeP50Ms 1000, hotActionableP50Ms 2000, crossMachineLeaks 0) met by declared criteria. coldStart explicitFileAccessMs 18114.7 with correctTree=true, hydration breakdown hostTargetReady 11301.8ms, honest nulls carried in summary (fileTreeMs null, clickToRouteCommit null). connectTraces totalMs 11004.63 matches connect-trace-analysis-live-r2-partial.json exactly (n=1 single trace — thin but consistent). warm-path-live-final.json: parallel wallMs p50 4285.5ms verified in file, serial baseline retains honest 13026ms outlier sample; runtimeHash prefix 5b2264fc6992 consistent with connect trace runtimePackageHash. Methodology admits a previousMethodologyDefect (1200ms trailing-window overhead) — fixed and disclosed in the perf step itself.",
+        "reasoning": "Numbers are internally consistent across documents and trace files; unflattering outliers (3949ms, 654ms first samples, 13026ms serial outlier) retained rather than sanitized. HOWEVER: terminalUsableSinceClickMs is null in ALL 20/20 hot-switch cycles because no terminal was ever opened in the perf-measurement workspaces (probe is opportunistic; honest nulls + explicit reasons in raw report), and agentUsableSinceClickMs is null in half the cycles — see NBC-9. Neither null series is carried into acceptance-summary.json."
+      },
+      {
+        "item": 11,
+        "title": "Notes accuracy / copy-paste overclaim residue",
+        "status": "PASS",
+        "evidence": "grep across docs/yanhuo-release-d-19-issues.{json,md} and desktop-regression.{json,md}: no 'installExtension' or re-entry overclaim anywhere. Notes are now generic per-group hardening statements.",
+        "reasoning": "The previously-flagged remove-extension overclaim has been cleaned. Per-group copy-paste remains but is accurate."
+      },
+      {
+        "item": 12,
+        "title": "Residual risk disclosure",
+        "status": "PASS",
+        "evidence": "Disclosed in evidence: macOS crash-port limitation; UNC double-backslash MSYS argv boundary; no full Electron UI/CDP click-level acceptance for the shell chain; PowerShell cmdlet semantics; bash probe caching notes. This audit adds NBC-1..NBC-8.",
+        "reasoning": "See residualRisks."
+      }
+    ],
+    "residualRisks": {
+      "releaseBlocking": [],
+      "nonBlocking": [
+        "NBC-1: 11 failing tests in packages/agent-setup shell-wrappers.test.ts (pre-existing fork debt, outside desktop suite, absent from main acceptance docs) — adapt/waive/disclose before or at release.",
+        "NBC-2: macOS terminal child processes may inherit Electron Crashpad handler (no crash-port clearing in @lydell prebuilds) — disclosed; macOS-only.",
+        "NBC-3: production browser-OAuth sign-in click-flow not end-to-end tested (harness uses controld password sign-in + persistToken) — disclosed in harness data.",
+        "NBC-4: cli-mode acceptance ran against a Dec-19 yanhuo.exe build; standalone CLI currency not covered by this round.",
+        "NBC-5: 10-minute test-to-build window not cryptographically sealed (mitigated by timeline; no evidence of tampering; freeze proves post-18:32Z integrity).",
+        "NBC-6: RendererRouter heaviest split test at 4.2s/5s budget — flake headroom on slower machines.",
+        "NBC-7: cosmetic 'expect calls undefined' in regression md.",
+        "NBC-8: residual small synchronous preference-file IO on Electron main.",
+        "NBC-9: terminal restoration latency after environment switching unmeasured (20/20 null probe cycles; no terminal opened in perf workspaces); acceptance summary omits the probe nulls.",
+        "NBC-10: packages/host-service unit suite red on Windows (pre-existing since before Release-D, turbo log Dec-15: 535 fail/163 errors; audit reproduction consistent with env-pollution + slow-machine timeouts, not product regressions) — Windows-side host-service regression detection is limited.",
+        "Pre-existing (agent-disclosed): UNC leading-double-backslash loss across Windows-to-MSYS argv boundary; no click-level CDP acceptance for shell execution chain; single in-flight SSH/scp commands lack hard AbortController cancellation (generation boundaries only)."
+      ]
+    },
+    "evidenceFiles": [
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-sha256sums-verify.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-source-freeze-verify.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-final-log-19tests.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-final-log-passlines.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-77-mapping-crosscheck.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-asar-extension-patch.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-wlu-identity.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-linux-e2e-check.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-evasion-scan.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-control-plane-source.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-chain-of-custody.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-test-backup-diffs.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-ratchet-diff.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-passcount-and-mocktraffic.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-git-state.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-shellfix-presence.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-c2-77-replaced-platform.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-host-service-test.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-duplicate-analysis.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-perf-consistency.txt",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/raw-hostsvc-partial-suite.log",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/raw-hostsvc-naming-isolated.log",
+      "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/raw-path-probe.ts"
+    ],
+    "methodology": [
+      "Read-only audit; no production source modified, no git mutations, no installs, no processes stopped, no files deleted. All audit artifacts confined to docs/rc-d-final-evidence/run-d1-20261223/independent-audit/.",
+      "Independently re-hashed artifacts rather than trusting release verification scripts: full 6699-entry SHA256SUMS verification, asar binary parsing with a purpose-written minimal parser, control-plane Go source fingerprint recomputation using the documented algorithm, chain-of-custody harness hash verification.",
+      "Independently re-ran static gates and probe tests read-only (no-main-process-blocking 4/4 pass; agent-setup shell-wrappers 22 pass/11 fail documenting NBC-1).",
+      "Cross-checked every machine-readable claim (77-entry mapping, 19 priority tests) against the raw final regression log programmatically rather than sampling.",
+      "Compared pre-edit file backups (agent-file-backups/) with current sources to detect assertion weakening or ratchet manipulation (found the opposite: tightening, additive-only test changes).",
+      "Verified timeline consistency across test meta, build meta, WLU/e2e reports, and source freeze; re-verified the source freeze against the current tree (16573/16573 unchanged).",
+      "Limitations of this audit: Linux remote host not independently re-contacted; e2e evidence validated for internal consistency and harness integrity only. Packages outside apps/desktop were not full-suite re-run except the agent-setup probe noted above."
+    ]
+  },
+  "evidenceIndex": {
+    "schemaVersion": 1,
+    "generatedAt": "2026-12-23T19:54:01.624Z",
+    "note": "Hashes of evidence artifacts produced by the independent audit (scripts + raw command outputs). independent-audit-report.json is hashed separately at the end because it is written after this index.",
+    "files": [
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-77-mapping-crosscheck.txt",
+        "bytes": 239,
+        "sha256": "98a64fb5d0db1682d6699517d8b5d0b32c565a52c7c43e2ca36a725bd33da9d2"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-asar-extension-patch.txt",
+        "bytes": 2481,
+        "sha256": "2898b80ce55ff5cb6676c68d326bb3a61b92cee0639be15a9bf029fe9a25ae2b"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-c2-77-replaced-platform.txt",
+        "bytes": 5253,
+        "sha256": "38dc4a8be741a5c0842981aaed3f029513295f19cf408d4f9821e3c2ab918d05"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-chain-of-custody.txt",
+        "bytes": 635,
+        "sha256": "86959198d6d9688c4b58d5a670e7aec484de051f5d28723cb9abb494e04221b4"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-control-plane-source.txt",
+        "bytes": 530,
+        "sha256": "078782da59709a99eb5c975e520943180eeab5107a71c9e21291e837201f4bf6"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-duplicate-analysis.txt",
+        "bytes": 4536,
+        "sha256": "24bfd0c38ce3b39507445054c2301b79ab211b6ff457651ec51ccc224967282a"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-evasion-scan.txt",
+        "bytes": 180,
+        "sha256": "b89c52eb7e00059c08b7191f4cd8f37f90d2b63d779c3e513cd094f3c85a9d61"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-final-log-19tests.txt",
+        "bytes": 1355,
+        "sha256": "085c76315200c3af1ecb09addebf44515e5546a3d89fce52eafc8c361d45e6d4"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-final-log-passlines.txt",
+        "bytes": 3710,
+        "sha256": "02bb7c67ba5393d3201bc9099d183ee68759f4a5a599c6d73e6a91b04594ded0"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-git-state.txt",
+        "bytes": 2088,
+        "sha256": "601dc18f4565cb14ddf9f77c8868582f7d7feace83ca7b9feb780b35c0e4f620"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-host-service-test.txt",
+        "bytes": 1481,
+        "sha256": "e4daf94a609fa07d57e2a81d00a0c41960377887f38b0ff102ffd0d5f6092e45"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-linux-e2e-check.txt",
+        "bytes": 8057,
+        "sha256": "b4c37fbfcdcddf80532eb02397c3370cbfde0d149f6984589b6d4377d2d8efdd"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-passcount-and-mocktraffic.txt",
+        "bytes": 703,
+        "sha256": "f53e671da6598ad38df4574f51aa4ed893431de291ce99d23fd4d0d0b147eb7e"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-perf-consistency.txt",
+        "bytes": 4029,
+        "sha256": "489235362668f147979afc029d603085bf7cd0f3aaaa8f3d08b84c0f17ad4387"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-ratchet-diff.txt",
+        "bytes": 3813,
+        "sha256": "52f2f160c041305bb3a8ba8859161af532b354b623795ed1345610f05b09ddcd"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-sha256sums-verify.txt",
+        "bytes": 3291,
+        "sha256": "98079183cd1bc3aad339abe719951b0a9316259e485e8a1c895b15c0b3b0c5b1"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-shellfix-presence.txt",
+        "bytes": 1304,
+        "sha256": "c81455c863d9004b3cd810ee04b1ab9c46f8524fb04a7f4d44eaf638c465884a"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-source-freeze-verify.txt",
+        "bytes": 197,
+        "sha256": "632cad85b717c1577a19f576fe44fcf2eed79d0012f8469f40242de3c013966a"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-test-backup-diffs.txt",
+        "bytes": 222,
+        "sha256": "723ffd9ef2ca8202f33a498b3920e300df2f3b4f8d5e5ca05ae45b03e0b17113"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/cmd-wlu-identity.txt",
+        "bytes": 5391,
+        "sha256": "637f3b3fcb0063731cce55828359f0c2dee03a08c6f8bd05f808806e581fa4cc"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/independent-audit-report.json",
+        "bytes": 28955,
+        "sha256": "48a696092ff24cbb069b2d0008ad1fa37da919bbfe649e620c62d5f0f8468102"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/raw-hostsvc-naming-isolated.log",
+        "bytes": 60924,
+        "sha256": "8cefe118d28dc39ec9da010f486339d912c688d95abb769c1fa4d7ffa062515f"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/raw-hostsvc-partial-suite.log",
+        "bytes": 258088,
+        "sha256": "bee79110983ff83ba352689c13c55e77e4c8418add0e29a84721a59f1c425b4c"
+      },
+      {
+        "file": "docs/rc-d-final-evidence/run-d1-20261223/independent-audit/raw-path-probe.ts",
+        "bytes": 1462,
+        "sha256": "575715d1c921517f482c88e32e2ff69e97fa93760ebec7d221e45b83e1383942"
+      }
+    ]
+  },
+  "postAuditMainAgentRemediation": [
+    {
+      "id": "NBC-7",
+      "action": "FIXED-IN-REPORT",
+      "detail": "desktop regression markdown/json now record 74790 expect() calls."
+    },
+    {
+      "id": "NBC-1",
+      "action": "DISCLOSED",
+      "detail": "desktop regression report now has an explicit out-of-suite scope section and shell-wrappers-windows-classification.json."
+    },
+    {
+      "id": "NBC-9",
+      "action": "DISCLOSED",
+      "detail": "performance and final reports explicitly carry terminal/agent probe null limitations."
+    },
+    {
+      "id": "NBC-10",
+      "action": "DISCLOSED",
+      "detail": "final report carries host-service Windows full-suite test debt; no full-suite green claim is made."
+    },
+    {
+      "id": "deep-audit-additions",
+      "action": "DISCLOSED",
+      "detail": "remote connector credential file permissions, workspace-client stale-window evidence gap, transitive sync/blocking blind spots, host-service test residue, yanhuoCoderEngine lock spin, dirty CLI build, and supply-chain notes were incorporated into release final report."
+    }
+  ],
+  "auditorIndependenceNote": "rawAuditReport was produced by a subagent that did not participate in production code modification. This deliverable file copies it verbatim and clearly separates post-audit main-agent remediation from auditor findings.",
+  "deepIndependentAudit": {
+    "schemaVersion": 1,
+    "capturedAt": "2026-12-24T04:05:00+08:00",
+    "captureMethod": "structured capture of the background subagent completion report (agent_id=36513ea6); the auditor itself was read-only and did not write this file",
+    "auditor": "independent deep audit subagent 36513ea6 (not involved in production changes)",
+    "auditObject": "Yanhuo Remote / paradev-build desktop Release-D candidate rc-d2",
+    "verdict": "CONCERNS",
+    "releaseRecommendation": "conditional-go for the declared scope: Windows packaged desktop + Linux cloud host remote access",
+    "blockingFindings": [],
+    "overallConclusion": "No confirmed manufactured PASS, hidden failure, version inconsistency, or evidence fabrication was found in the Release-D acceptance chain. Headline claims were independently recomputed or corroborated. Medium/low non-blocking concerns remain.",
+    "newIndependentVerification": [
+      "Direct read-only SSH verification of yanhuo001.boxd corroborated the Linux e2e evidence externally: remote releases/5b2264fc.../host-service.js sha256 42881e8c... and CLI 6b6aa917... matched the evidence report; pid 2246352 release-D host-service was still alive with a command line pointing at that release path; remote worktree shared.txt physically contained the c2/c3/d2 edit marker chain.",
+      "Line-by-line harness diff for linux-e2e attempt1 -> final showed only the agent-config assertion shape changed from the pre-P1-1 null requirement to stricter identity validation of the seeded yanhuo-coder/yanhuo-coder-acp config row; production code confirms P1-1 intentionally carries agentConfigId. The change strengthened rather than relaxed the assertion."
+    ],
+    "baseline": {
+      "rootHead": "8ddb28491bfa747fdcd72547242ee782cb82dff0",
+      "paradevBuildHead": "9de33c96e7ded78a35d64b7120466a99ec6b1004",
+      "paradevBuildDiffSummary": "451 files, +24635/-5181, detached HEAD",
+      "appAsarSha256": "1a44cf98eff5fc875b7993150501945c820b0e3c5f40adfb120b0c5d973d51c6",
+      "controldSha256": "ac5ef2b604afa119e54fdc4c5bbeddd9056c6377dae1e26af1867a1247177a1f",
+      "remoteRuntimeHash": "5b2264fc699253559d4c2c3f48247d37ae04081dd151720680b31e3115780724",
+      "finalRegression": "9712 pass / 8 skip / 0 fail / 74790 expects / 9720 tests / 923 files / 201.73s / exit 0",
+      "acceptance": "WLU cli 11/11 PASS, WLU builtin 11/11 PASS, linux-e2e 14/14 PASS",
+      "paidModelCalls": 0
+    },
+    "confirmedPass": [
+      "Final regression pass count is exact: raw log pass lines count to 9712; 8 skips are platform/capability conditional and have Windows-positive counterparts; no timeout raises or retries.",
+      "77 historical failure mapping cross-check: 62 claimed-pass verified, 6 claimed-skip verified, 9 not-observed verified, 0 mismatch.",
+      "19 priority failures all pass in the final raw log by full test name.",
+      "no-main-process-blocking ratchet was tightened rather than weakened; no assertion deletion was found; 93 added skipIf sites were individually classified as platform/capability conditions.",
+      "sentry.test.ts assertion reduction is justified because isTelemetryEnabled() is hardcoded false in the self-hosted build; replacement assertions lock the privacy invariant. agent-launch-analytics is likewise inert when telemetry is disabled.",
+      "Harness chain-of-custody is byte-consistent for linux harness and all WLU harness files.",
+      "Build chain verified: 6699 SHA256SUMS entries independently rehashed, Go control-plane 102-file fingerprint matches, anti-stale remote-host guard demonstrably rejected rc-d1 before rc-d2 was built.",
+      "WLU coverage includes hostile path/import cases, file isolation, worktree cwd, ctrl+C, permission allow/deny/cancel, and relaunch persistence.",
+      "Engine identity is distinct and correct in cli and builtin modes; Linux cliPid runs in the cloud worktree.",
+      "Linux e2e covers packaged authenticity, runtime hash, pty-daemon lifecycle, dual workspaces, remote edit isolation, git UI, independent terminal, long-task continuation while desktop is closed, bot approval sync, duplicate inbound dedupe, rapid-switch zero leaks, real SSH tunnel kill offline rejection, and recovery with unchanged remote pid.",
+      "Performance values are internally consistent and unflattering outliers were retained.",
+      "Security-sensitive diffs in relay bridge, tunnel client, and remote model proxy show positive hardening; secret and new-URL scans were clean.",
+      "P1-1 validation counts independently reran as shared agent-models 109/109 and host agents 86/86.",
+      "tRPC compatibility behavior degrades gracefully against older hosts.",
+      "Isolated-test CDP mode is gated by YANHUO_ISOLATED_TEST_MODE and a non-real home; production removes debugging flags.",
+      "controld admin password handling uses PBKDF2-SHA256 210k iterations, constant-time comparison, and migration away from legacy sha256."
+    ],
+    "concerns": [
+      {
+        "id": "M-1",
+        "severity": "medium",
+        "title": "packages/agent-setup shell-wrappers.test.ts has 11 failing tests",
+        "detail": "Independent re-run 22 pass/11 fail. Root cause is fork-level empty AGENT_SETUP_TARGETS; Release-D did not cause it and it is outside apps/desktop suite, but future shell-wrapper regressions cannot be caught until adapted or explicitly waived."
+      },
+      {
+        "id": "M-2",
+        "severity": "medium",
+        "title": "packages/host-service unit suite is red on Windows",
+        "detail": "Pre-existing platform/fork debt: Dec-15 turbo log already had 535 fail/163 errors. Isolation experiments show cross-file SUPERSET_HOME_DIR pollution and slow-machine 5s timeouts rather than Release-D product regression. Windows-side regression detection is limited."
+      },
+      {
+        "id": "M-3",
+        "severity": "medium",
+        "title": "Production browser OAuth login click flow not end-to-end tested",
+        "detail": "Harness uses controld password auth plus persistToken. Real session establishment is genuine, but the production external-browser OAuth UI path is not CDP-accepted."
+      },
+      {
+        "id": "L-1",
+        "severity": "low",
+        "title": "Cloud workspace cold start is about 18.1s",
+        "detail": "explicitFileAccessMs=18114.7; hostTargetReady accounts for about 11.3s. Warm path is good, but the user-visible cold chain remains long."
+      },
+      {
+        "id": "L-2",
+        "severity": "low",
+        "title": "Terminal restoration latency after switching is unmeasured",
+        "detail": "terminalUsableSinceClickMs is null in 20/20 cycles because terminals were never opened in perf workspaces; agent input is null in about half. Raw report is honest, but acceptance summary originally omitted these nulls."
+      },
+      {
+        "id": "L-3",
+        "severity": "low",
+        "title": "remote-ide-connectors.json lacks restrictive permissions",
+        "detail": "File stores bridgeToken and hostServiceSecret with atomic tmp+rename but no chmod/mode restriction. Windows user-profile ACL mitigates; still should be fixed."
+      },
+      {
+        "id": "L-4",
+        "severity": "low",
+        "title": "cli-mode acceptance uses yanhuo.exe built 2026-12-19 from a dirty tree",
+        "detail": "The standalone CLI was not rebuilt or fully regressed as a Release-D artifact, though its hash is pinned consistently."
+      },
+      {
+        "id": "L-5",
+        "severity": "low",
+        "title": "workspace-client network behavior changed without end-to-end staleness evidence",
+        "detail": "STALE_TIME_MS 5000->20000 and slow-procedure batching lane separation have unit-test evidence but no end-to-end stale-window proof."
+      },
+      {
+        "id": "L-6",
+        "severity": "low",
+        "title": "10-minute test-to-build window is not cryptographically sealed",
+        "detail": "No tampering evidence and rc-d1 failed build occupied much of the window, but zero edits cannot be proven between test end and build start."
+      },
+      {
+        "id": "L-7",
+        "severity": "low",
+        "title": "macOS crash-port protection is absent",
+        "detail": "@lydell slim prebuilt distribution lacks the patched source tree and darwin prebuilds lack task_set_exception_ports. Windows/Linux unaffected."
+      },
+      {
+        "id": "L-8",
+        "severity": "low",
+        "title": "Bounded transitive main-process blocking blind spots remain",
+        "detail": "host-info machine-id execFileSync probe, legacy-home-move sync ps/Atomics.wait cold migration path, agent-setup plugin sync-fs, and the text-only ratchet scope are outside the Release-D fix guarantee."
+      },
+      {
+        "id": "L-9",
+        "severity": "low",
+        "title": "host-service tests leave fixture residue inside the repository tree",
+        "detail": "packages/host-service/undefined/worktrees accumulated 33 fixture worktrees during external test runs. 460 tracked M entries were unchanged, so the release freeze remains valid, but the undefined path is a robustness defect and the machine was not fully quiet."
+      },
+      {
+        "id": "L-10",
+        "severity": "low",
+        "title": "yanhuoCoderEngine synchronous file-lock spin can block bounded time",
+        "detail": "withFileLock uses Atomics.wait/busy-loop fallback, worst roughly 200 x 5ms = 1s; writeJsonFileAtomic rename retry worst roughly 150ms. Rare and outside ratchet scope."
+      },
+      {
+        "id": "L-11",
+        "severity": "low",
+        "title": "Inherited pre-existing disclosures",
+        "detail": "UNC leading double-backslash loss across Windows-to-MSYS argv, no click-level shell-chain CDP acceptance, no hard abort for single in-flight SSH/scp commands, PowerShell cmdlet semantics caveat."
+      },
+      {
+        "id": "L-12",
+        "severity": "low",
+        "title": "RendererRouter heaviest split test uses 84% of 5s budget",
+        "detail": "4200ms on this machine; slower or loaded machines may flake."
+      },
+      {
+        "id": "L-13",
+        "severity": "low",
+        "title": "Supply-chain notes",
+        "detail": "apps/relay-node adds third-party dependency superjson 2.2.6; pty-daemon 0.3.8 -> 0.3.10."
+      },
+      {
+        "id": "L-14",
+        "severity": "low",
+        "title": "Small synchronous preference-file IO remains on Electron main",
+        "detail": "Small JSON read/write in remote-ide-connector is milliseconds-scale and not a seconds-scale blocker, but should be async eventually."
+      }
+    ],
+    "cosmetic": [
+      "regression markdown originally said expect calls undefined; JSON/raw log correctly show 74790",
+      "WLU test roots YanhuoRcDWindowsUI-cli/-builtin each leave about 138MB evidence data in LOCALAPPDATA intentionally"
+    ],
+    "notVerified": [
+      "real external messaging platforms",
+      "real paid model calls",
+      "production browser OAuth click flow",
+      "macOS/Linux desktop behavior",
+      "host-service full unit suite green state",
+      "standalone CLI full regression on a fresh Release-D build",
+      "terminal restoration latency and cold-start target compliance",
+      "full independent re-execution of linux-e2e (read-only audit boundary; remote state was independently corroborated instead)"
+    ],
+    "processIntegrityNote": "An external process/user was actively running host-service integration tests on the machine during 03:36-03:48. This created untracked test residue but did not alter the 460 tracked modified entries; if a stricter zero-activity evidence chain is required, the machine was not completely silent."
+  },
+  "combinedConclusion": {
+    "verdict": "CONCERNS",
+    "releaseRecommendation": "CONDITIONAL-GO within declared Windows desktop + Linux remote scope; main-agent release verdict remains CONDITIONAL rather than RELEASE READY",
+    "blockingFindings": [],
+    "externalLinuxCorroboration": true,
+    "harnessAttempt1Diff": "justified strengthening, not relaxation",
+    "additionalConcernIds": [
+      "M-1",
+      "M-2",
+      "M-3",
+      "L-1",
+      "L-2",
+      "L-3",
+      "L-4",
+      "L-5",
+      "L-6",
+      "L-7",
+      "L-8",
+      "L-9",
+      "L-10",
+      "L-11",
+      "L-12",
+      "L-13",
+      "L-14"
+    ]
+  }
+}

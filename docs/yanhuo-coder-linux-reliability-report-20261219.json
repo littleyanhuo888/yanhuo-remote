@@ -1,0 +1,429 @@
+{
+  "overall": "PASS",
+  "counts": {
+    "SKIPPED": 0,
+    "PASS": 41,
+    "FAIL": 0,
+    "NOT TESTED": 0,
+    "BLOCKED": 0
+  },
+  "mandatoryTotal": 41,
+  "environment": {
+    "os": "Ubuntu 24.04.5 LTS",
+    "kernel": "Linux 6.18.0+",
+    "arch": "x86_64",
+    "hostname": "<redacted-host>",
+    "uid": 1000,
+    "glibc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39",
+    "python": "3.12.3",
+    "file": "<redacted-workdir>/bin/yanhuo: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, BuildID[sha1]=a9ea3707c32f242dc5ec7fee3c5fdd9bc99893b3, not stripped",
+    "ldd": [
+      "linux-vdso.so.1 (0x00007f7214246000)",
+      "libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f7214000000)",
+      "/lib64/ld-linux-x86-64.so.2 (0x00007f7214248000)",
+      "libpthread.so.0 => /lib/x86_64-linux-gnu/libpthread.so.0 (0x00007f721422f000)",
+      "libdl.so.2 => /lib/x86_64-linux-gnu/libdl.so.2 (0x00007f721422a000)",
+      "libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f7213f17000)"
+    ],
+    "binaryVersion": "yanhuo 0.2.0",
+    "binarySha256": "6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961",
+    "binarySize": 91236320,
+    "manifestPath": "/tmp/yanhuo-rel-20261219/build-manifest.json"
+  },
+  "telemetry": {
+    "isolation": {
+      "targetMockBaseUrl": "http://127.0.0.1:45965/v1",
+      "decoyMockRequests": 0,
+      "effectiveProviderId": "linux-mock",
+      "effectiveProviderBaseUrl": "http://127.0.0.1:45965/v1",
+      "effectiveProviderSource": "env",
+      "preInferenceGatePassed": true
+    },
+    "processLifecycle": {
+      "rec_d2": {
+        "pids": {
+          "SHELL": 1114301,
+          "CHILD": 1114302,
+          "GRANDCHILD": 1114304
+        },
+        "survivorsBeforeHarnessCleanup": [],
+        "reapMs": 3,
+        "tickBytesAfterKill": 5,
+        "tickBytesAfterWait": 5
+      },
+      "sigterm": {
+        "acpExitCode": 143,
+        "acpSurvivorsBeforeCleanup": [],
+        "cliExitCode": 143,
+        "cliSurvivorsBeforeCleanup": []
+      },
+      "sigkill_acp": {
+        "cliPid": 1114368,
+        "pids": {
+          "SHELL": 1114381,
+          "CHILD": 1114382,
+          "GRANDCHILD": 1114384
+        },
+        "survivorsBeforeHarnessCleanup": [],
+        "reapMs": 3,
+        "tickBytesBeforeKill": 15,
+        "tickBytesAfterKill": 15,
+        "tickBytesAfter1sWait": 15
+      },
+      "sigkill_cli": {
+        "cliPid": 1114388,
+        "pids": {
+          "SHELL": 1114399,
+          "CHILD": 1114400,
+          "GRANDCHILD": 1114402
+        },
+        "survivorsBeforeHarnessCleanup": [],
+        "reapMs": 3,
+        "tickBytesBeforeKill": 15,
+        "tickBytesAfterKill": 15,
+        "tickBytesAfter1sWait": 15
+      },
+      "session_isolation": {
+        "twoProcessSigkillSession1Reaped": true,
+        "twoProcessSession2Completed": true,
+        "singleProcessCancelSessionAReaped": true,
+        "singleProcessSessionBCompleted": true
+      }
+    },
+    "pythonGuard": {
+      "__debug__": true,
+      "optimizeFlag": 0,
+      "pythonOptimizeEnv": ""
+    }
+  },
+  "cases": [
+    {
+      "id": "ENV-01",
+      "name": "Linux arch, distro, glibc & ldd dynamic dependencies",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "os=Ubuntu 24.04.5 LTS; kernel=Linux 6.18.0+; arch=x86_64; glibc=ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39"
+    },
+    {
+      "id": "ENV-02",
+      "name": "Binary SHA-256, size, version & build manifest consistency",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "version=0.2.0; target=linux-x64; sha256=6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961; size=91236320; sourceHash=ac18182f0d8d20a7f0df06ece7c1ad09a8bfad9bce1a1bd62b68c8a89d13990d; gitDirty=True"
+    },
+    {
+      "id": "DEP-01",
+      "name": "Acceptance runtime dependencies (python3 >= 3.8)",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "python3=3.12.3; uid=1000"
+    },
+    {
+      "id": "DEP-02",
+      "name": "Python non-optimized runtime guard (__debug__ == True)",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "__debug__=True; optimize=0; PYTHONOPTIMIZE=''"
+    },
+    {
+      "id": "CLI-01",
+      "name": "CLI --version",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "rc=0; output=yanhuo 0.2.0"
+    },
+    {
+      "id": "CLI-02",
+      "name": "CLI --help",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "rc=0; contains run/acp/doctor/models/sessions"
+    },
+    {
+      "id": "CLI-03",
+      "name": "CLI doctor --json in isolated home & workspace",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 33,
+      "detail": "ok=true; checks=6; fails=0"
+    },
+    {
+      "id": "CLI-04",
+      "name": "CLI models --json via isolated providers file",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 29,
+      "detail": "loaded ONLY linux-mock::linux-m1 and linux-mock::linux-m2 via isolated YANHUO_CODER_PROVIDERS_PATH"
+    },
+    {
+      "id": "ISO-01",
+      "name": "Pre-inference model source & environment isolation gate",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 29,
+      "detail": "verified single effective provider linux-mock -> http://127.0.0.1:45965/v1 (source=env, active=linux-mock::linux-m1)"
+    },
+    {
+      "id": "ISO-02",
+      "name": "Two-mock conflict isolation test (zero non-target requests)",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 501,
+      "detail": "all 4 YANHUO_* provider overrides + proxy + legacy HOME blocked; target_requests=2; decoy_requests=0"
+    },
+    {
+      "id": "CLI-05",
+      "name": "CLI single-turn run --json",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 45,
+      "detail": "rc=0; stopReason=end_turn; token=18c9424191f1 verified"
+    },
+    {
+      "id": "CLI-06",
+      "name": "CLI real incremental streaming output",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 1045,
+      "detail": "json_deltas=4 over 360ms; human_reads=6 over 481ms"
+    },
+    {
+      "id": "CLI-07",
+      "name": "CLI file read_file / write_file / edit_file",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 59,
+      "detail": "read_file + write_file + edit_file verified on disk (acceptEdits, tok=8287aa994770)"
+    },
+    {
+      "id": "CLI-08",
+      "name": "CLI Linux shell run_command execution",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 55,
+      "detail": "run_command executed on Linux shell; side effect & stdout verified (tok=2870b1b96c9e)"
+    },
+    {
+      "id": "CLI-09",
+      "name": "CLI run_command uname/hostname/pwd ground-truth verification",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "uname_s=Linux; uname_m=x86_64; hostname_exact_match=true (<redacted-host>); pwd_exact_match=true (<redacted-workdir>/case_cli08_09/workspace)"
+    },
+    {
+      "id": "CLI-10",
+      "name": "CLI Chinese input, Chinese filename & space-containing path",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 114,
+      "detail": "Chinese prompt + Chinese/space workspace & file create/edit/read/shell verified (tok=a3153167)"
+    },
+    {
+      "id": "CLI-11",
+      "name": "CLI exit codes, error handling & clean process release",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 112,
+      "detail": "unknown_flag=2; unknown_cmd=2; missing_cwd=2; http_500=1 (stopReason=error); clean exit"
+    },
+    {
+      "id": "CLI-12",
+      "name": "CLI Linux file permissions & unwritable directory EACCES",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 83,
+      "detail": "0555 dir write -> EACCES; 0000 file read -> EACCES; unwritable --home -> doctor fail"
+    },
+    {
+      "id": "CLI-13",
+      "name": "CLI session persistence & cross-process resume",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 111,
+      "detail": "session=yc-84b753585407a0e7; cross-process resume recalled tok=5d0aecd706dd; model=linux-m2; effort=high"
+    },
+    {
+      "id": "ACP-CANCEL-01",
+      "name": "ACP v2 session/cancel during model streaming generation",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 554,
+      "detail": "mid=user-a89765fb0dfb cancelled mid-stream; no continuation; follow-up tok=af71d982 end_turn"
+    },
+    {
+      "id": "ACP-CANCEL-02",
+      "name": "ACP v2 session/cancel during tool execution (no follow-up write)",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 1060,
+      "detail": "tool1 pid=1114142 killed; tool2 skipped (no write); follow-up tok=8081424d end_turn"
+    },
+    {
+      "id": "ACP-CANCEL-03",
+      "name": "ACP v2 session/cancel while waiting for permission approval",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 657,
+      "detail": "perm request perm-1 cancelled cleanly; target absent; follow-up tok=6f0489f0 end_turn"
+    },
+    {
+      "id": "ACP-CANCEL-04",
+      "name": "ACP v2 session/cancel during long shell command (process tree exit)",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 1115,
+      "detail": "SHELL/CHILD/GRANDCHILD {'SHELL': 1114171, 'CHILD': 1114172, 'GRANDCHILD': 1114175} all exited; tickfile frozen at 5B; follow-up tok=784f573e end_turn"
+    },
+    {
+      "id": "REC-A",
+      "name": "Recovery A: normal completion -> stdin EOF -> restart & resume",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 136,
+      "detail": "clean exit + resume ok; 2 completed tools replayed; cmd count=1; model=linux-m2; effort=high"
+    },
+    {
+      "id": "REC-B",
+      "name": "Recovery B: abrupt client disconnect mid-model streaming -> resume",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 124,
+      "detail": "abrupt disconnect mid-stream exited cleanly; history/model/effort preserved; follow-up succeeded"
+    },
+    {
+      "id": "REC-C",
+      "name": "Recovery C: abrupt client disconnect mid-tool -> orphan cleanup & resume",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 167,
+      "detail": "mid-tool disconnect killed tree {'SHELL': 1114242, 'CHILD': 1114243, 'GRANDCHILD': 1114246}; replayed tool status=failed; exec_count=1; resumed ok"
+    },
+    {
+      "id": "REC-D1",
+      "name": "Recovery D1+E: SIGKILL in round 2 after edit + human edit -> stale lock reclaim & resume",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 120,
+      "detail": "SIGKILL in round2 (stale_lock=True reclaimed); 2 completed tools intact; cmd_count=1; human edit preserved & read back; model=linux-m2; effort=high"
+    },
+    {
+      "id": "REC-D2",
+      "name": "Recovery D2+E: SIGKILL mid-tool -> product self-reap, interrupted state & resume",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 901,
+      "detail": "SIGKILL mid-tool: product self-reaped SHELL/CHILD/GRANDCHILD {'SHELL': 1114301, 'CHILD': 1114302, 'GRANDCHILD': 1114304} in 3ms (survivors_before_cleanup=0; ticks frozen at 5B); resumed status=failed ('interrupted'); exec_count=1"
+    },
+    {
+      "id": "PROC-EXIT",
+      "name": "Process lifecycle B: CLI normal exit leaves zero child processes",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 158,
+      "detail": "normal CLI exit rc=0; SHELL/CHILD {'SHELL': 1114328, 'CHILD': 1114329} exited cleanly (0 survivors)"
+    },
+    {
+      "id": "PROC-SIGTERM",
+      "name": "Process lifecycle D: CLI run & ACP SIGTERM cleanly terminate 3-layer tree",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 1821,
+      "detail": "ACP SIGTERM (rc=143, 0 survivors, ticks=5B) & CLI SIGTERM (rc=143, 0 survivors, ticks=5B)"
+    },
+    {
+      "id": "PROC-SIGKILL-ACP",
+      "name": "Process lifecycle E-I (ACP): SIGKILL terminates 3-layer tree & stops writes before harness cleanup",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 1237,
+      "detail": "ACP SIGKILL: SHELL/CHILD/GRANDCHILD {'SHELL': 1114381, 'CHILD': 1114382, 'GRANDCHILD': 1114384} self-exited in 3ms (0 survivors before cleanup); writes stopped at 15B"
+    },
+    {
+      "id": "PROC-SIGKILL-CLI",
+      "name": "Process lifecycle E-I (CLI run): SIGKILL terminates 3-layer tree & stops writes before harness cleanup",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 1255,
+      "detail": "CLI run SIGKILL: SHELL/CHILD/GRANDCHILD {'SHELL': 1114399, 'CHILD': 1114400, 'GRANDCHILD': 1114402} self-exited in 3ms (0 survivors before cleanup); writes stopped at 15B"
+    },
+    {
+      "id": "PROC-ISOLATION",
+      "name": "Process lifecycle J: terminating one session never impacts another concurrent session",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 4556,
+      "detail": "2-process SIGKILL (S1 dead, S2 completed) & 1-process 2-session cancel (SA dead, SB completed) both isolated"
+    },
+    {
+      "id": "PROC-BG-DISTINCTION",
+      "name": "Process lifecycle: persistent background_tasks separated from ordinary supervised commands",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 125,
+      "detail": "background task bg-679ee11fbe96 (pid=1114486) survived turn end and exited cleanly on background_tasks stop"
+    },
+    {
+      "id": "PERM-01",
+      "name": "Permission allow_once via real session/request_permission",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 118,
+      "detail": "real session/request_permission fired 2x on turn1 and 2x again on turn2; write & cmd succeeded"
+    },
+    {
+      "id": "PERM-02",
+      "name": "Permission reject_once via real session/request_permission (zero side effect)",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 65,
+      "detail": "2x reject_once enforced: target file SHA-256 unchanged; denied command flag absent"
+    },
+    {
+      "id": "PERM-03",
+      "name": "Permission cancel while awaiting approval (not mistakenly approved)",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 559,
+      "detail": "cancelled pending perm id=perm-1; late stale allow_once ignored; target absent; follow-up tok=b1175181"
+    },
+    {
+      "id": "PERM-04",
+      "name": "Permission allow_always session-level grant scoping",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 131,
+      "detail": "allow_always auto-approved same file & exact cmd; different file & different cmd still prompted"
+    },
+    {
+      "id": "PERM-05",
+      "name": "Permission outside-workspace request & hard boundary enforcement",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 69,
+      "detail": "outside-workspace prompted even in acceptEdits; reject_once blocked; allow_once blocked by hard workspace boundary"
+    },
+    {
+      "id": "PERM-06",
+      "name": "Permission post-restart authorization state (in-memory grants reset)",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 71,
+      "detail": "post-restart resume cleared prior in-memory allow_always grants; both file write & cmd prompted again"
+    },
+    {
+      "id": "PROC-CLEANUP",
+      "name": "Zero lingering child/orphan processes at suite end",
+      "mandatory": true,
+      "status": "PASS",
+      "duration_ms": 0,
+      "detail": "all 84 tracked spawned PIDs exited cleanly"
+    }
+  ]
+}

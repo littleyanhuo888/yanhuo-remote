@@ -1,0 +1,696 @@
+{
+  "schemaVersion": 1,
+  "auditType": "independent-release-candidate-audit",
+  "auditor": "independent subagent (not involved in development)",
+  "auditedAt": "2026-12-22T17:20:00Z",
+  "candidate": "paradev-build/apps/desktop/.cache/yanhuo-electron-rc-c3-20261222/",
+  "installer": {
+    "path": "paradev-build/apps/desktop/.cache/yanhuo-electron-rc-c3-20261222/release/YanhuoRemote-2.0.12-x64.exe",
+    "expectedSha256": "eb13b3dfbc3436fce6eef58d51b6f7262e4611f3ffbb381a3c8f8802322a10a7",
+    "recomputedSha256": "eb13b3dfbc3436fce6eef58d51b6f7262e4611f3ffbb381a3c8f8802322a10a7",
+    "match": true
+  },
+  "verdict": "CONDITIONAL",
+  "confidence": "high",
+  "verdictRationale": "Candidate evidence is strong and independently recomputed; no test weakening found; no evidence-level blocking defect in the core validated Yanhuo Coder path. Conditional because 19 unresolved real test risks must ship as disclosed known issues, the warm-reconnect <=5s target is missed, remote test-host leftovers need an authorized disposition, and a peripheral legacy/custom-agent open-as-chat product inconsistency remains open as an explicitly disclosed/accepted risk. COND-1 and COND-6 are closed; COND-5 disclosure/scope-acceptance is satisfied but the underlying product risk is not fixed.",
+  "blockingIssues": [],
+  "conditionalRequirements": [
+    {
+      "id": "COND-1",
+      "title": "Top-level release-c final report missing",
+      "detail": "At the initial audit, docs/yanhuo-release-c-final.md/.json did not exist. Before release they had to be produced and disclose at minimum: the c3-final first-run failure and its infrastructure attribution; warm-reconnect <=5s target missed (8188/5213ms scenario A, 18463ms cold file access, D-first-deploy P50 40.54s); the 19 unresolved real risks (main-process blocking 2, Windows shell quoting 9, browser extension patch 8); WLU non-pure-UI boundaries (persistToken sign-in, engine-via-host-API); realExternalMessagingPlatform=NOT TESTED scope limit.",
+      "status": "satisfied",
+      "resolutionNote": "Closed 2026-12-22T17:37Z by verified existence and content of docs/yanhuo-release-c-final.md/.json; all five required disclosures located and fact-checked (see postAuditReReview)."
+    },
+    {
+      "id": "COND-2",
+      "title": "19 unresolved real test risks must be tracked as known issues",
+      "detail": "main/lib/remote-ide-connector.ts (3>0) and main/lib/remote-ide-runtime.ts (4>0) sync recursive fs ratchet violations sit inside this release's new remote-runtime code; terminal-host/client.ts (3>2), windows-child-process-patch.ts (3>0), windows-console-hide-preload.ts (3>0) sync subprocess violations; 9 shell-quoting cross-platform risks; 8 browser-extension patch verification inconsistencies. None may be described as 'all passing'; severity assessment (cold vs hot path) recommended before release.",
+      "status": "disclosure-satisfied-risk-open",
+      "resolutionNote": "Disclosure obligation now landed in final report sections 7.1/10.2-4; the 19 risks themselves remain unresolved, which is the substance of the CONDITIONAL verdict."
+    },
+    {
+      "id": "COND-3",
+      "title": "Performance targets missed must be honestly presented",
+      "detail": "Warm reconnect <=5s NOT achieved (scenario A: 8188ms/5213ms). If <=5s is a hard release gate, verdict should be NOT_READY instead; this audit treats it as a disclosure-type metric because no evidence was found that it is a hard gate.",
+      "status": "disclosure-satisfied-target-still-missed",
+      "resolutionNote": "Missed target now explicitly stated in final report sections 6.2/10.1/13.4 including the hard-gate caveat; the performance gap itself is unchanged."
+    },
+    {
+      "id": "COND-4",
+      "title": "Remote test-host resource leftovers need authorized disposition",
+      "detail": "At the original postrun snapshot, five 2-3 day old pty-daemons, two residual formal yanhuo acp sessions, nested coldstart sshd and nested runtime processes were present. Fresh read-only ps verification at 2026-12-22T18:33Z shows the two formal yanhuo acp processes are gone, but formal host-service 1998812, five old pty-daemons and handoff daemon 1702577 remain; nested sshd 2006510 and nested host-service 2009862 remain (then childless); managed-test host 1233968 plus its pty-daemon/mock provider and 14 yanhuo acp processes remain. Not cleaning them was correct under the no-kill constraint, but release closure should include cleanup or written acceptance.",
+      "status": "documented-disposition-pending",
+      "resolutionNote": "Tracked in final report sections 9.4/10.11; physical cleanup/acceptance decision still pending authorized action. Fresh state drift verified in supplemental review section 12.4."
+    },
+    {
+      "id": "COND-5",
+      "title": "Peripheral legacy/custom-agent open-as-chat effective-preset inconsistency",
+      "detail": "A pi config overridden to run omp is still routed into pi-acp chat when ACP chat is enabled by terminal-preset/direct-chat renderer paths that use raw presetId (usePresetExecution.ts:207-218, useAgentSessionLauncher.ts:85-99, AcpChatPane.tsx:197/283-291), instead of falling back to terminal omp per resolveAgentLaunchPresetId. The host then drops that config env because chatLaunchPresetId(config)=omp does not match harness preset pi (packages/host-service/src/chat-v3/agentEnv.ts:68-79). Conversely host chatLaunchTarget plus packages/host-service/src/terminal-agents/agent-config.ts:112-130 supports custom agents running claude/codex/vibe, but normal renderer paths cannot reach it because custom has no harness and resolveAgentLaunchPresetId only special-cases omp. This does not affect the validated yanhuo-coder path and is not evidence of test weakening, but it contradicts broad claims that the open-as-chat contract is fixed.",
+      "status": "disclosure-satisfied-risk-open",
+      "resolutionNote": "Disposition verified 2026-12-22T19:19Z: final.md sections 3.5/7/10.12/11/13.1/13.10 and final.json desktopRemainingFixes.openAsChat explicitly narrow the fixed scope and disclose/accept this as a legacy/custom peripheral-path known issue. This satisfies the explicit-scope-acceptance branch; the product inconsistency itself remains unfixed and must not be described as fixed. If acceptance is withdrawn, source fix + rebuild + revalidation is required."
+    },
+    {
+      "id": "COND-6",
+      "title": "WLU Host API boundary wording must be corrected",
+      "detail": "In addition to the disclosed persistToken and engine-configuration boundaries, tools/windows-local-ui/wlu-harness.mjs:659-674 uses workspace.update POST to rename auto-generated workspaces for sidebar disambiguation. This is fixture hygiene, not impersonation of import or acceptance interactions, but it contradicts the literal final-report wording that Host API is only used for independent final-state verification.",
+      "status": "satisfied",
+      "resolutionNote": "Closed 2026-12-22T19:19Z: final.md lines 103-104 and 393, windows-local-ui-final.md lines 24-30, and final.json windowsLocalUi.disclosures[2]/hostApiBoundary now disclose workspace.update fixture rename as the third Host API boundary; harness fallback wording matches wlu-harness.mjs:667-672."
+    }
+  ],
+  "nonBlockingIssues": [
+    {
+      "id": "NB-1",
+      "severity": "low",
+      "title": "Quantile method inconsistency for coldstart D/E tables",
+      "detail": "Hot-switch stats use type-7 linear interpolation as documented; coldstart D/E summaries use nearest-rank ceiling so P95 equals max at n=5. Direction is conservative (overestimates tail), but yanhuo-cloud-cold-start-final.md section 2 states type-7 as the general method."
+    },
+    {
+      "id": "NB-2",
+      "severity": "low",
+      "title": "Hot-switch actionable measures editor interactivity only",
+      "detail": "terminalUsableSinceClickMs is null in all 20 cycles; agentUsableSinceClickMs null in 10/20. Methodology section discloses 'absence is not zero', but release material must not equate actionable P50 with full-panel usability."
+    },
+    {
+      "id": "NB-3",
+      "severity": "low",
+      "title": "chat-runtime flaky timeout",
+      "detail": "First full run had 1 failure (resuming-chats idle-background test hit the 5000ms bun budget under load); full independent rerun passed 575/0. Transparently disclosed; per repo policy a flaky test is a broken test - test-health debt, not a release blocker."
+    },
+    {
+      "id": "NB-4",
+      "severity": "low",
+      "title": "pty-daemon POSIX integration suite never run green on Linux in evidence",
+      "detail": "58/59 fail on Windows is platform-inapplicability (honestly classified). Linux PTY semantics are covered only through the packaged e2e single path; no Linux run of the integration suite itself is in evidence."
+    },
+    {
+      "id": "NB-5",
+      "severity": "trivial",
+      "title": "yanhuo-coder-acp typecheck variant log lacks exit marker",
+      "detail": "yanhuo-coder-acp-typecheck-after-unicode.log is 15 bytes with no EXIT line; the authoritative yanhuo-coder-acp-typecheck-c3-final.log does record EXIT=0."
+    },
+    {
+      "id": "NB-6",
+      "severity": "trivial",
+      "title": "One real whitespace error in paradev diff-check",
+      "detail": "packages/host-service/test/setup-env.ts:35 blank line at EOF existed in the evidence capture amid LF/CRLF warnings. Fresh checks show the EOF blank line is gone; docs/yanhuo-git-commit-plan.md:420 now correctly says current root/paradev diff-check are rc=0 but must be rerun before commit. Independent read-only recheck in the 19:19Z disposition review also returned root_rc=0 and paradev_rc=0. The file is test-only.",
+      "status": "resolved"
+    },
+    {
+      "id": "NB-7",
+      "severity": "low",
+      "title": "macOS leftover label in Windows UI",
+      "detail": "File-tree context menu still shows '在Finder中显示' on Windows; disclosed in yanhuo-windows-local-ui-final.md section 7."
+    },
+    {
+      "id": "NB-8",
+      "severity": "info",
+      "title": "Build not bitwise reproducible for renderer sourcemaps",
+      "detail": "8 renderer .js.map files differ C2/C3 only in ROLLDOWN_FILE_URL virtual-module nonces; .js.map files are absent from app.asar (0 of 7089 entries) so runtime is unaffected. Already self-disclosed as follow-up engineering item."
+    },
+    {
+      "id": "NB-9",
+      "severity": "low",
+      "title": "WLU harness chain-of-custody gap",
+      "detail": "No frozen copy of tools/windows-local-ui/wlu-harness.mjs exists in either WLU run directory. Current mtime 15:41:42Z falls inside the cli run; that run executed the bytes read at process start (possibly identical to current bytes, possibly a pre-edit version), and those startup bytes are not archived. Builtin run presumably used the current bytes by mtime, but there is no hash snapshot. The harness is also currently untracked in the root git repository, so no Git object identity anchors custody. WLU PASS remains corroborated by logs/screenshots/process/file evidence; custody is weaker than the Linux e2e harness."
+    },
+    {
+      "id": "NB-10",
+      "severity": "trivial",
+      "title": "Archived freshness scan root mismatch",
+      "detail": "post-build-source-freshness.json lists paradev-build/apps/yanhuo-subagent-mcp/src, which does not exist; the real package root has two files. Independent corrected recursive scan covered 9805 current files and found zero post-build mtimes, so the conclusion is supported, but the archived scan description/filtering is imperfect."
+    },
+    {
+      "id": "NB-11",
+      "severity": "low",
+      "title": "Pre-existing validation potentially-sensitive/state files remain in workspace",
+      "detail": "yanhuo-remote-v2/.tmp-validation/control-copy/jwt-rsa.pem, control.db, and paradev-build/.tmp-validation/connector-2cycle-after-token.json remain from Dec 18 validation work. They are not Release-C build artifacts and commit-plan exclusions cover .tmp-* key/database/token-shaped files. Final report section 10.13 and final.json gitAndEnvironment.sensitiveValidationLeftovers now disclose the leftover state, but physical release/archive hygiene still requires authorized confirmation that they are not published. This audit checked only existence, mtimes, and sizes; it did not read pem/key or token contents."
+    }
+  ],
+  "evidenceChecks": [
+    {
+      "area": "build/installer",
+      "check": "installer sha256 recompute",
+      "method": "recomputed",
+      "result": "match eb13b3df...10a7",
+      "pass": true
+    },
+    {
+      "area": "build/installer",
+      "check": "app.asar size>50MB and sha256",
+      "method": "recomputed",
+      "result": "148272244 bytes, 792239e4...44b1",
+      "pass": true
+    },
+    {
+      "area": "build/structure",
+      "check": "no resources/app directory, no mobile web payload",
+      "method": "recomputed",
+      "result": "resources/app absent; resources tree contains only bin/migrations/remote-host etc.",
+      "pass": true
+    },
+    {
+      "area": "build/sha256sums",
+      "check": "full sha256sum -c of all 6699 entries",
+      "method": "recomputed",
+      "result": "exit=0, 6699 OK, zero failures",
+      "pass": true
+    },
+    {
+      "area": "build/delta",
+      "check": "C2->C3 delta independently recomputed via join/comm",
+      "method": "recomputed",
+      "result": "exactly 17 differing entries, no added/removed files; functional delta limited to yanhuo-coder-acp.mjs plus derived installer/metadata; matches archived delta json",
+      "pass": true
+    },
+    {
+      "area": "build/delta",
+      "check": "js.map diff substance and asar sourcemap absence",
+      "method": "recomputed",
+      "result": "only ROLLDOWN_FILE_URL nonces differ; asar header parse shows 0 .js.map of 7089 files",
+      "pass": true
+    },
+    {
+      "area": "build/unicode-fix",
+      "check": "bundle and source use powershell+UTF8 prefix, no cmd.exe",
+      "method": "verified-at-source",
+      "result": "sandbox.ts:317-321 matches bundle; C2 bundle used cmd.exe",
+      "pass": true
+    },
+    {
+      "area": "build/freshness",
+      "check": "post-build source freshness scan",
+      "method": "recomputed",
+      "result": "archived scan: 8613 files/0 post-build; independent corrected all-file recursive scan: 9805 files/0 post-build; archived yanhuo-subagent-mcp/src root did not exist but corrected real package root was covered",
+      "pass": true,
+      "note": "count not directly comparable because archived scanner filtering was not preserved"
+    },
+    {
+      "area": "e2e/c3-final-r2",
+      "check": "14/14 steps PASS and hard-throw gate design",
+      "method": "verified-at-source",
+      "result": "overallVerdict requires every step PASS; 93 hard throws; no soft-fail patterns",
+      "pass": true
+    },
+    {
+      "area": "e2e/identity",
+      "check": "machine/workspace/chatSession/harnessSession/turn/Host PID continuity",
+      "method": "recomputed",
+      "result": "1dd5cdce.../yc-fbd55eceb4ceaf08/cf94de10.../pid 1998812 consistent across steps and forensics",
+      "pass": true
+    },
+    {
+      "area": "e2e/bot",
+      "check": "approve dedupe/cancel/continue semantics",
+      "method": "recomputed",
+      "result": "tool executed exactly once after duplicate approve; counter frozen 108->108 after cancel; duplicate cancel idempotent; continue created new turn 5bee6b20 with HISTORY_VERIFIED",
+      "pass": true
+    },
+    {
+      "area": "e2e/desktop-close",
+      "check": "counter strictly grows while desktop closed; relaunch takeover",
+      "method": "recomputed",
+      "result": "36->43->50->58 strictly growing, pid alive, host pid unchanged, count 77 at relaunch, sessionStatus running",
+      "pass": true
+    },
+    {
+      "area": "e2e/offline",
+      "check": "strict offline rejection and recovery",
+      "method": "read-archive",
+      "result": "no local fallback, writes/terminal/bot refused, original session recovered with unchanged host pid; recovery write verified remote via independent SSH",
+      "pass": true
+    },
+    {
+      "area": "e2e/screenshots",
+      "check": "visual inspection of key screenshots",
+      "method": "recomputed",
+      "result": "09 pending-approval and 14 offline-no-fallback show exactly the claimed states with matching ids/tokens",
+      "pass": true
+    },
+    {
+      "area": "e2e/first-failure",
+      "check": "c3-final failure preservation and direct evidence",
+      "method": "recomputed",
+      "result": "FAIL verdict preserved; harness-stdout.log lines 71-78 show repeated 'Connection closed by 198.18.6.42 port 19978'; FAILURE-ANALYSIS.md consistent",
+      "pass": true
+    },
+    {
+      "area": "e2e/harness-diff",
+      "check": "harness diff between c3-final and c3-final-r2",
+      "method": "recomputed",
+      "result": "981-byte diff limited to RC_SSH_ALIAS override, ssh keepalive, ensureHop1Tunnel infra-restart; zero assertion/threshold changes",
+      "pass": true
+    },
+    {
+      "area": "e2e/harness-integrity",
+      "check": "harness files unmodified after run",
+      "method": "recomputed",
+      "result": "current sha256 of all 3 harness files match runner-chain-of-custody.json",
+      "pass": true
+    },
+    {
+      "area": "wlu",
+      "check": "both runs 11/11 PASS with strict gate",
+      "method": "verified-at-source",
+      "result": "overall requires 0 fail and 0 partial; cli engineMode=cli with live yanhuo.exe pid 9788; builtin engineMode=builtin with no external cli and cmdline pointing at packaged acp bundle",
+      "pass": true
+    },
+    {
+      "area": "wlu/unicode",
+      "check": "Chinese output unmangled in both modes",
+      "method": "read-archive",
+      "result": "cjkProbe decoded exactly 中文输出测试_WLU, transcriptChineseMangled=false in both runs",
+      "pass": true
+    },
+    {
+      "area": "wlu/boundaries",
+      "check": "non-pure-UI boundary disclosure",
+      "method": "read-archive",
+      "result": "authNote, configurationNote, and the workspace.update fixture rename boundary are now disclosed in the final Windows UI documentation; import itself remains UI-driven",
+      "pass": true
+    },
+    {
+      "area": "perf/hot-switch",
+      "check": "10+10 cycles, p50 recompute, leaks",
+      "method": "recomputed",
+      "result": "20 cycles exactly 10+10; p50 matches type-7 within rounding (430/764/330/640); zero leak windows; 3496ms outlier retained",
+      "pass": true
+    },
+    {
+      "area": "perf/hot-switch-methodology",
+      "check": "1200ms trailing window not serialized into actionable",
+      "method": "verified-at-source",
+      "result": "firstCorrect-gated Promise.all parallelism confirmed in harness; gates unchanged",
+      "pass": true
+    },
+    {
+      "area": "perf/coldstart-n5",
+      "check": "n=5 file exists complete; D/E stats recompute",
+      "method": "recomputed",
+      "result": "completedAt present, errors=[], D n=5 p50 40543.58ms, E n=5 p50 29806.24ms match; p95 uses nearest-rank (see NB-1)",
+      "pass": true
+    },
+    {
+      "area": "perf/coldstart-payload",
+      "check": "measured runtime payload identical to C3 candidate runtime",
+      "method": "recomputed",
+      "result": "tgz extracted; host-service/pty-daemon/yanhuo-coder-acp/host-worker hashes all match candidate",
+      "pass": true
+    },
+    {
+      "area": "perf/connect-traces",
+      "check": "scenario coverage exaggeration",
+      "method": "recomputed",
+      "result": "only scenario A n=2 in authoritative report; final docs explicitly do not claim B/C coverage - no exaggeration found",
+      "pass": true
+    },
+    {
+      "area": "perf/network-baseline",
+      "check": "RTT/ssh-cost attribution data support",
+      "method": "recomputed",
+      "result": "ssh true p50 recomputed 4343.38ms matches; parallel-vs-serial 4208 vs 8218.5 documented with raw samples",
+      "pass": true
+    },
+    {
+      "area": "regression/counts",
+      "check": "suite counts vs raw logs",
+      "method": "recomputed",
+      "result": "desktop-full 9593/77/1err, workspace 1343, preset 27, open-as-chat 27, yanhuo-coder 408, acp 21, host-service win 3229 linux 3301, i18n 8290x0-missing all match raw logs",
+      "pass": true
+    },
+    {
+      "area": "regression/77-classification",
+      "check": "all 77 failures classified, real risks disclosed",
+      "method": "recomputed",
+      "result": "group counts sum to 77, 0 unassigned, all 77 failure names covered; 19 real risks (2+9+8) labeled unresolved",
+      "pass": true
+    },
+    {
+      "area": "regression/ratchet",
+      "check": "main-process blocking ratchet not raised",
+      "method": "verified-at-source",
+      "result": "test still fails with offenders listed; allowedCounts unchanged",
+      "pass": true
+    },
+    {
+      "area": "regression/approval-stress",
+      "check": "100-round stress test substance",
+      "method": "verified-at-source",
+      "result": "rounds=100, 4 race scenarios, journal-level invariants; passes in 5.47s",
+      "pass": true
+    },
+    {
+      "area": "agent-preset",
+      "check": "fail-closed on catalog miss; execution-entry defense",
+      "method": "verified-at-source",
+      "result": "gatedPresetBinaries seeds preset id itself; executePreset re-checks isLinkedPresetLaunchable; tests cover catalog-absent gating",
+      "pass": true
+    },
+    {
+      "area": "git",
+      "check": "HEADs match expectation",
+      "method": "recomputed",
+      "result": "root 8ddb28491bfa..., paradev-build detached 9de33c96e7... verified via git rev-parse",
+      "pass": true
+    },
+    {
+      "area": "git/plan",
+      "check": "commit plan completeness and exclusions",
+      "method": "read-archive",
+      "result": "C3 unicode fix in commit 06, harness fixes in commit 15, secrets/binaries/cache/worktrees excluded; references missing yanhuo-release-c-final.md (COND-1) and stale c1 inventory (INC-2)",
+      "pass": true
+    },
+    {
+      "area": "leftovers",
+      "check": "remote residue disclosure",
+      "method": "read-archive",
+      "result": "postrun snapshot transparently lists all resident processes; 14/14 managed CLI processes correlated to known sessions; no unauthorized cleanup detected",
+      "pass": true
+    },
+    {
+      "area": "agent/open-as-chat",
+      "check": "effective launch preset consistency across renderer entry points",
+      "method": "verified-at-source",
+      "result": "FAIL at source and still unfixed: pi-overridden-to-omp bypasses resolveAgentLaunchPresetId in terminal-preset/direct-chat paths and enters pi-acp when ACP chat is enabled with config env dropped; host-supported custom claude/codex/vibe chat is unreachable from normal renderer paths. 19:19Z documentation review verified explicit disclosure/scope acceptance, but the product behavior remains an accepted open risk",
+      "pass": false,
+      "conditionalId": "COND-5",
+      "inconsistencyId": "INC-5",
+      "disposition": "disclosed-and-scope-accepted-product-risk-open"
+    },
+    {
+      "area": "wlu/boundaries",
+      "check": "Host API write operations versus final-report boundary wording",
+      "method": "verified-at-source",
+      "result": "originally FAIL at 18:35Z because workspace.update fixture renames were omitted; corrected by 19:19Z in final.md lines 103-104/393, windows-local-ui-final.md lines 24-30, and final.json windowsLocalUi disclosures. Import itself remains UI-driven; fixture write is now accurately bounded",
+      "pass": true,
+      "conditionalId": "COND-6",
+      "inconsistencyId": "INC-6",
+      "disposition": "documentation-corrected"
+    },
+    {
+      "area": "wlu/custody",
+      "check": "harness frozen-byte chain of custody",
+      "method": "filesystem-metadata-and-archive-inspection",
+      "result": "no frozen harness copy in either run; current mtime falls inside cli run, startup bytes unavailable (possibly current or pre-edit); builtin likely current bytes but unproven by hash; harness itself untracked in root git repo",
+      "pass": null,
+      "severity": "low-evidence-limitation"
+    },
+    {
+      "area": "remote/resources",
+      "check": "fresh remote process state",
+      "method": "read-only-ssh-ps-reverification",
+      "result": "2026-12-22T18:33Z: formal acp leftovers gone; formal host+5 old pty-daemons+handoff remain; nested sshd+host-service remain childless; managed-test host+pty/mock+14 acp remain",
+      "pass": null,
+      "conditionalId": "COND-4"
+    },
+    {
+      "area": "git/whitespace",
+      "check": "current diff-check state",
+      "method": "recomputed",
+      "result": "root rc=0 and paradev-build rc=0 at 18:33Z; archived setup-env.ts EOF whitespace fixed; commit-plan line 420 stale",
+      "pass": true
+    },
+    {
+      "area": "build/sha256sums",
+      "check": "second independent full sha256sum -c rerun during supplemental review",
+      "method": "recomputed",
+      "result": "exit=0, 6699/6699 OK, bad=0",
+      "pass": true
+    },
+    {
+      "area": "build/delta",
+      "check": "second independent C2/C3 SHA256SUMS comparison",
+      "method": "recomputed",
+      "result": "c2=6699 c3=6699 different=17 added=0 deleted=0",
+      "pass": true
+    }
+  ],
+  "inconsistencies": [
+    {
+      "id": "INC-1",
+      "severity": "medium",
+      "title": "Authoritative r2 report omits the first-run failure entirely",
+      "detail": "c3-final-r2/rc-final-e2e-report.json contains no reference to the c3-final failure (infrastructureEvents empty, no priorRun field); release-c-regression-summary.json mentions only that c3-final-r2 is authoritative. Disclosure exists only at evidence-directory level (FAILURE-ANALYSIS.md). Because docs/yanhuo-release-c-final.md does not exist, whether the final report will disclose this is unverifiable. Not concealment of evidence, but an aggregate-level transparency gap.",
+      "status": "resolved",
+      "resolutionNote": "Post-audit correction verified 2026-12-22T17:37Z: docs/yanhuo-release-c-final.md/.json now exist. Section 5 opening paragraph and packagedLinuxBotE2e.firstRunTransparency disclose the c3-final first-run failure (window, 10 passed stages, direct cause 198.18.6.42:19978, harness-delta scope, rerun-not-first-pass framing) matching independently verified facts. New section 5.3 additionally discloses a harness evidence gap this audit had not found (recorder not persistent across relaunch); its factual claims independently spot-verified (first network event epoch ms 1797955759526 = 16:09:19.526Z exactly, 471/471 input events isTrusted=true, respondToApproval count 0). Disclosure sufficient; INC-1 closed."
+    },
+    {
+      "id": "INC-2",
+      "severity": "low",
+      "title": "Commit plan references stale c1 inventory snapshot",
+      "detail": "Plan header cites git-inventory-c1/status-summary-final.json (13:34Z, untracked-all counting 1793) while git-inventory-c3-final uses collapsed-dir counting (root 82 untracked entries). Numbers are not comparable across inventories; plan section 7 itself mandates re-inventory before committing, and plan mtime (00:36) postdates C3 completion, so impact is limited to internal inconsistency.",
+      "status": "resolved",
+      "resolutionNote": "Post-audit correction verified 2026-12-22T17:37Z: yanhuo-git-commit-plan.md line 5 now states the C3 snapshot uses Git default collapsed untracked directories and line counts are not directly comparable to the C1 -uall expanded count; line 420 documents setup-env.ts:35 EOF whitespace as a known trivial item with pre-commit cleanup requirement. INC-2 closed."
+    },
+    {
+      "id": "INC-3",
+      "severity": "low",
+      "title": "Quantile method mismatch between stated methodology and coldstart implementation",
+      "detail": "yanhuo-cloud-cold-start-final.md states type-7 linear interpolation; coldstart-isolated-sshd.mjs percentile() uses nearest-rank ceiling. P50 values are unaffected at n=5 odd count; P95 equals max (conservative). Hot-switch stats do use type-7 as stated.",
+      "status": "resolved",
+      "resolutionNote": "Post-audit correction verified 2026-12-22T17:37Z: yanhuo-cloud-cold-start-final.md lines 25/113 now explicitly scope nearest-rank ceiling to D/E isolated-deployment samples (P95=max at n=5, conservative direction) and type-7 to hot-switch/network baseline; json performance.methodology.quantileMethod changed to mixed-see-quantileMethods. Statement now matches implementation. INC-3 closed."
+    },
+    {
+      "id": "INC-4",
+      "severity": "info",
+      "title": "Approval reply latency vs counter start ordering",
+      "detail": "Counter first line 16:08:15Z precedes harness-logged approve reply 16:08:17Z; explained by bot reply propagation latency (host journal records decision before reply roundtrip). Not a contradiction but noted for completeness.",
+      "status": "unchanged",
+      "resolutionNote": "Not affected by post-audit corrections; remains an info-level timing observation."
+    },
+    {
+      "id": "INC-5",
+      "severity": "medium",
+      "status": "open-accepted-risk",
+      "title": "Open-as-chat effective launch preset resolution differs by entry point",
+      "detail": "The helper contract is correct and even tested for pi-overridden-to-omp, but terminal-preset/direct-chat paths bypass it and use raw presetId. Result: a pi config running omp can enter pi-acp chat (wrong CLI or startup failure) and loses its config env; conversely host-supported custom claude/codex/vibe chat is unreachable from normal renderer entry points. Coverage gap/product consistency defect, not deliberate test weakening.",
+      "resolutionNote": "Disclosure and explicit scope acceptance verified in final report/json on 2026-12-22T19:19Z. This is not a product fix: the peripheral legacy/custom open-as-chat inconsistency remains open as an accepted risk (see markdown section 12.6).",
+      "evidence": ""
+    },
+    {
+      "id": "INC-6",
+      "severity": "low",
+      "status": "resolved",
+      "title": "WLU Host API boundary overstates verification-only use",
+      "detail": "workspace.update POST is used for fixture rename but is absent from the two disclosed non-pure-UI boundaries and contradicts the literal Host-API-only-for-verification wording in final reports.",
+      "resolutionNote": "Resolved by final-report and Windows-UI-report corrections verified on 2026-12-22T19:19Z: workspace.update fixture rename is now disclosed as the third Host API boundary."
+    }
+  ],
+  "recommendations": [
+    "Produce docs/yanhuo-release-c-final.md/.json before any release announcement, with the mandatory disclosures listed in COND-1; link c3-final/FAILURE-ANALYSIS.md explicitly.",
+    "Track the 19 unresolved real risks as owned known issues; assess whether remote-ide-connector/remote-ide-runtime sync recursive fs call sites can hit warm paths (e.g. large runtime cleanup during reconnect) and schedule worker/async refactor.",
+    "Decide whether warm-reconnect <=5s is a hard release metric; if yes, hold the release; if no, publish the measured numbers (8188/5213ms) as known performance characteristics.",
+    "Have an authorized operator clean or formally accept the remote-host resident processes (old pty-daemons, handoff daemon, nested coldstart sshd/host-service, managed-test host and its remaining acp sessions).",
+    "Unify quantile methods or annotate the D/E tables with the actual nearest-rank method.",
+    "Consider a Linux run of the pty-daemon POSIX integration suite to remove the single-path coverage dependency.",
+    "Fix the flaky chat-runtime resume test root cause (timing budget under load) rather than relying on rerun.",
+    "Future hot-switch measurement should cover terminal/agent surface restoration, or state clearly that editor-interactive is the measured proxy.",
+    "INC-5 is now explicitly disclosed/scope-accepted for this conditional candidate, but the product inconsistency remains unfixed; if broader release acceptance is insufficient, fix terminal-preset/direct-chat effective-preset resolution in a future source cycle and rebuild/revalidate.",
+    "[closed] WLU/final reports now disclose the workspace.update fixture rename as the third Host API boundary.",
+    "Future UI harness runs should freeze a byte-identical copy/hash of the harness before execution and preserve it with the run evidence; the harness itself should also be tracked or otherwise content-addressed.",
+    "Before release archiving or any authorized commit, reconfirm that .tmp-validation key/database/token-shaped state files are excluded and not published."
+  ],
+  "unverifiableItems": [
+    "network stability of the measurement host during the coldstart n=5 window (no control measurement)",
+    "realExternalMessagingPlatform end-to-end path (honestly marked NOT TESTED in all three reports)",
+    "renderer-network-events.jsonl content not replayed line-by-line (1.1MB); spot consistency only",
+    "exact pre-edit bytes of wlu-harness.mjs executed by the first WLU cli run (no frozen harness copy)",
+    "renderer input/network provenance during the 16:08 approval instant before recorder persistence resumed after relaunch (disclosed in final report section 5.3)"
+  ],
+  "auditConstraintsHonored": {
+    "noSourceModified": true,
+    "noGitMutation": true,
+    "noProcessKilled": true,
+    "noFilesDeleted": true,
+    "onlyWrote": [
+      "docs/yanhuo-release-c-independent-audit.md",
+      "docs/yanhuo-release-c-independent-audit.json"
+    ],
+    "notes": "Only the two audit deliverable files were intentionally modified in the repository. Temporary checksum output/scratch was written only under /tmp outside the repository and removed; remote access was read-only ps/date output."
+  },
+  "postAuditReReview": {
+    "checkedAt": "2026-12-22T17:37Z",
+    "scope": "read-only verification of documentation-only corrections made by the main agent after the audit; no tests/builds/e2e rerun; no product/test/harness source modified; no git mutations; no installs/deletions/process kills",
+    "correctionsVerified": [
+      "network baseline corrected to 4388/4471/4294ms — recomputed from network-baseline.json raw samples (echo 4387.80/probe 4471.27/inspection 4293.74 type-7); ssh true 4343ms unchanged and correct",
+      "340ms RTT relabeled as secondary attribution from ssh -v hop analysis, not a direct n=8 baseline sample (md line 58; json effectiveEndToEndRttEvidence)",
+      "D/E quantile method explicitly nearest-rank ceiling, P95=max at n=5 (md lines 25/113; json quantileMethod mixed)",
+      "parallel/serial comparison marked as 06:23Z warm-cache measurement window from warm-path-live.json, not the C3 n=5 deployment samples (md line 66; json parallelSerialComparison source/measuredAt/shape)",
+      "E synthetic upgrade payload with whitespace sentinel disclosed (md line 109; json limits.syntheticUpgradePayload=true)",
+      "chat-runtime first-run timeout reworded to unrootcaused flake/test-health debt (small-suites-rc1-analysis.md line 8, mtime post-audit); first-run exit=1 structure FAIL_FIRST_THEN_PASS_RERUN preserved in regression summary",
+      "git plan C1-vs-C3 counting incomparability explained (line 5) and setup-env.ts EOF whitespace recorded (line 420)",
+      "release-c-final.json independentAudit/performance/packagedLinuxBotE2e.firstRunTransparency synchronized and consistent with markdown",
+      "evidence copy coldstart-isolated/network-baseline.json byte-identical to tools/perf-switch original (sha256 1b0149ff...)"
+    ],
+    "positiveBeyondRequirements": [
+      "final report section 5.3 discloses a harness evidence gap not found by this audit (renderer network/input recorder not persistent across Electron relaunch); its factual claims independently spot-verified exact (first network event 16:09:19.526Z; 471/471 isTrusted; respondToApproval 0); also listed as known issue 10.9"
+    ],
+    "resolvedInconsistencies": [
+      "INC-1",
+      "INC-2",
+      "INC-3"
+    ],
+    "remainingInconsistencies": [
+      "INC-4"
+    ],
+    "newInconsistenciesFound": [],
+    "verdictUnchanged": true,
+    "verdict": "CONDITIONAL",
+    "confidence": "high",
+    "verdictRationale": "Historical 17:37Z review conclusion: all then-claimed corrections were documentation-level; substantive conditions then known were unchanged (19 real risks unresolved, warm-reconnect <=5s missed, remote leftovers pending). This is superseded as final state by supplementalReview, which added COND-5/COND-6.",
+    "minorFollowUp": "Historical note accurate at 17:37Z: release-c-final.json independentAudit.postAuditCorrectionsNotFullyReaudited=true and related md notes were then accurate but stale after that re-review. Final audit state is in supplementalReview.",
+    "minorCorrections": [
+      {
+        "id": "MINOR-1",
+        "recordedAt": "2026-12-22T17:44Z",
+        "type": "path-terminology-precision",
+        "fact": "Windows builtin ACP physical path in release/win-unpacked is resources/resources/bin/yanhuo-coder-acp.mjs (outer Electron resources dir + app extra-resources resources/bin tree); resources/bin/yanhuo-coder-acp.mjs is the logical resource shorthand. Verified read-only: wlu-report.json builtin command line references release\\win-unpacked\\resources\\resources\\bin\\yanhuo-coder-acp.mjs; physical file exists (260,947 bytes). Main agent corrections in yanhuo-release-c-final.md lines 85/97 and yanhuo-windows-local-ui-final.md lines 12/51 verified accurate.",
+        "auditFilesUpdated": "independent-audit.md section 3 identity-verification line and any matching evidenceChecks entries now distinguish logical vs physical path",
+        "verdictImpact": "none — terminology precision only; the underlying identity-distinction evidence is unchanged and was already correct"
+      },
+      {
+        "id": "MINOR-2",
+        "recordedAt": "2026-12-22T17:52Z",
+        "type": "metadata-sync",
+        "fact": "Post-MINOR-1 metadata-only changes to docs/yanhuo-release-c-final.json verified read-only: (1) evidenceIndex gains independentAuditMarkdown/independentAuditJson pointing to the real audit file paths; (2) generatedAt updated to 2026-12-22T17:49:27.848Z. releaseJudgement still CONDITIONAL, packagedLinuxBotE2e.firstRunTransparency intact, no other substantive change. Separately, final.md line 427 sensitive-scan description reworded from literal token=/password= to the phrase meaning token/password assignment-shape, avoiding scanner self-hits without changing meaning. No inconsistency introduced.",
+        "auditFilesUpdated": "none required beyond this record",
+        "verdictImpact": "none — metadata synchronization only"
+      }
+    ],
+    "supersededBy": "supplementalReview",
+    "supersededNote": "This object remains accurate as the historical 2026-12-22T17:37Z documentation-correction review. It is not the final audit state: the 18:35Z supplemental review added INC-5/INC-6 and COND-5/COND-6, and the 19:19Z disposition review then closed INC-6/COND-6 and marked INC-5 as open-accepted-risk. Final state is in postSupplementalDispositionReview.",
+    "finalStateIn": "postSupplementalDispositionReview"
+  },
+  "supplementalReview": {
+    "checkedAt": "2026-12-22T18:35Z",
+    "scope": "read-only supplemental cross-check of agent open-as-chat call chain, WLU harness boundary/custody, post-build freshness, full checksum rerun, git diff-check current state, remote process state, and sensitive validation leftovers; no tests/builds/e2e rerun; no source/git/remote mutation; no process kill",
+    "independentRechecks": {
+      "sha256sumFull": {
+        "exitCode": 0,
+        "lines": 6699,
+        "ok": 6699,
+        "bad": 0
+      },
+      "c2c3Delta": {
+        "c2": 6699,
+        "c3": 6699,
+        "different": 17,
+        "added": 0,
+        "deleted": 0
+      },
+      "postBuildFreshness": {
+        "correctedScanFiles": 9805,
+        "postBuildModifiedCount": 0,
+        "archivedRootMismatch": "paradev-build/apps/yanhuo-subagent-mcp/src does not exist"
+      },
+      "gitDiffCheck": {
+        "rootRc": 0,
+        "paradevRc": 0,
+        "setupEnvEofWhitespace": "fixed-currently"
+      },
+      "remoteProcessStateAt": "2026-12-22T18:33Z"
+    },
+    "newInconsistencies": [
+      "INC-5",
+      "INC-6"
+    ],
+    "newConditionalRequirements": [
+      "COND-5",
+      "COND-6"
+    ],
+    "evidenceQualityNotes": [
+      "WLU harness chain-of-custody gap",
+      "archived freshness scan root mismatch",
+      "pre-existing .tmp-validation sensitive/state files remain excluded-but-present"
+    ],
+    "verdictUnchanged": true,
+    "verdict": "CONDITIONAL",
+    "confidence": "high",
+    "rationale": "No fabrication or test weakening found; core validated Yanhuo Coder evidence remains strong. The new findings affect peripheral legacy/custom agent behavior and release-document precision, so they are conditions rather than evidence-level blockers.",
+    "supersededBy": "postSupplementalDispositionReview",
+    "supersededNote": "This object remains accurate as the historical 2026-12-22T18:35Z discovery review. It is not the final disposition state: the 19:19Z post-supplemental disposition review verified the main agent documentation response and updated INC/COND statuses."
+  },
+  "postSupplementalDispositionReview": {
+    "checkedAt": "2026-12-22T19:19Z",
+    "scope": "read-only verification of the main agent's documentation disposition for INC-5/INC-6 and related document state; no tests/builds/e2e rerun; no product/test/harness source modified; no git mutations; no installs/deletions/process kills",
+    "methods": [
+      "read final.md/final.json, windows-local-ui-final.md, and git-commit-plan.md",
+      "read-only git diff --check in root and paradev-build (not a test/build): root_rc=0, paradev_rc=0",
+      "read-only existence/mtime/size check of three .tmp-validation files; contents not read",
+      "no remote process re-probe; comparison uses the 18:33Z snapshot already independently observed"
+    ],
+    "verifiedClaims": {
+      "inc5OpenAsChatScope": {
+        "verified": true,
+        "evidence": [
+          "final.md:77-85 states pi-overridden-to-omp should fall back to terminal, terminal-preset/direct-chat still uses raw presetId, and custom claude/codex/vibe host chat is renderer-unreachable",
+          "final.md:226 narrows the 27/27 open-as-chat suite to helper/contract scope; final.md:324/385/427 keep the peripheral inconsistency visible",
+          "final.md:352 explicitly chooses disclosure/acceptance as a legacy/custom peripheral-path leftover rather than post-build source modification",
+          "final.json desktopRemainingFixes.openAsChat.status=helper-contract-fixed-peripheral-entrypoints-open and independentAudit.supplementalReview.inc5Disposition match"
+        ],
+        "assessment": "disclosure and explicit scope acceptance are sufficient for the conditional candidate; the product defect remains unfixed/open"
+      },
+      "inc6WluHostApiBoundary": {
+        "verified": true,
+        "evidence": [
+          "final.md:103-104 and :393 disclose three Host API boundaries including workspace.update fixture rename",
+          "windows-local-ui-final.md:24-30 gives the same three-boundary disclosure and fallback behavior",
+          "final.json windowsLocalUi.disclosures[2] and hostApiBoundary are synchronized",
+          "wlu-harness.mjs:667-672 falls back to positional sidebar clicking if rename fails"
+        ],
+        "assessment": "documentation correction sufficient; INC-6 resolved and COND-6 satisfied"
+      },
+      "gitPlanWhitespace": {
+        "verified": true,
+        "evidence": [
+          "git-commit-plan.md:420 now accurately records current rc=0 and still requires rerun before commit",
+          "independent read-only recheck: root_rc=0, paradev_rc=0"
+        ]
+      },
+      "remoteAndTmpValidationState": {
+        "verified": true,
+        "evidence": [
+          "final.md:305-309/323/325 and final.json gitAndEnvironment.remoteLeftoversFreshState match the 18:33Z remote-state snapshot already observed by this audit",
+          "final.json gitAndEnvironment.sensitiveValidationLeftovers and final.md section 10.13 disclose .tmp-validation key/database/token-state leftovers",
+          "the three .tmp-validation files still exist with Dec 18 mtimes; only existence/mtime/size checked"
+        ],
+        "assessment": "documentation updated accurately; physical remote cleanup/acceptance and sensitive-file hygiene remain open"
+      }
+    },
+    "statusUpdates": {
+      "COND-5": {
+        "from": "open-needs-fix-or-explicit-scope-acceptance",
+        "to": "disclosure-satisfied-risk-open",
+        "note": "explicit disclosure/scope acceptance verified; product risk remains open"
+      },
+      "COND-6": {
+        "from": "open-documentation-correction-required",
+        "to": "satisfied",
+        "note": "third Host API boundary now disclosed"
+      },
+      "INC-5": {
+        "from": "open",
+        "to": "open-accepted-risk",
+        "note": "not fixed; accepted as legacy/custom peripheral-path known issue"
+      },
+      "INC-6": {
+        "from": "open",
+        "to": "resolved",
+        "note": "documentation wording corrected"
+      },
+      "NB-6": {
+        "from": "resolved-in-working-tree-plan-text-stale",
+        "to": "resolved",
+        "note": "commit-plan text corrected and diff-check rechecked read-only"
+      }
+    },
+    "minorDocumentationNits": [],
+    "newInconsistenciesFound": [],
+    "verdictUnchanged": true,
+    "verdict": "CONDITIONAL",
+    "confidence": "high",
+    "rationale": "INC-6/COND-6 are closed. INC-5 is not fixed, but the final report now explicitly narrows scope and accepts it as a legacy/custom peripheral-path risk, satisfying COND-5 only at the disclosure/scope-acceptance level. Substantive COND-2/3/4 and the accepted INC-5 product risk keep the verdict conditional.",
+    "minorDocumentationNitsFollowUp": "Resolved in a minimal read-only recheck at 2026-12-22T19:27Z: docs/yanhuo-release-c-final.json parses successfully, independentAudit.postAuditCorrectionsNotFullyReaudited is false, and independentAudit.postSupplementalDispositionReview is present. No verdict impact."
+  },
+  "lastUpdatedAt": "2026-12-22T19:27:41Z"
+}

@@ -1,0 +1,390 @@
+{
+  "bridgeNote": "the bridge is the host end of controld's /v2/control protocol (same framing as the Host Service TunnelClient); every request/frame is forwarded verbatim to the real Linux host",
+  "bridgeRequests": {
+    "cancelTurn": 6,
+    "createSession": 1,
+    "prompt": 2,
+    "respondToApproval": 5,
+    "streams": 7
+  },
+  "catalog": {
+    "agents": [
+      {
+        "agentConfigId": "eb7b5d7f-bd02-44d0-884a-bc6f012ba8b3",
+        "command": "yanhuo-coder-acp",
+        "harness": "yanhuo-coder-acp",
+        "label": "Yanhuo Coder",
+        "presetId": "yanhuo-coder"
+      },
+      {
+        "agentConfigId": "899396b8-60bc-440c-bff5-c47c91b5879c",
+        "command": "islo",
+        "harness": "islo-acp",
+        "label": "Islo",
+        "presetId": "islo"
+      },
+      {
+        "agentConfigId": "029f902e-6018-40ab-9b3e-9686e3b723ff",
+        "command": "claude",
+        "harness": "claude-code",
+        "label": "Claude Code",
+        "presetId": "claude"
+      },
+      {
+        "agentConfigId": "0973b329-d9e3-4526-8ffb-c99b28240331",
+        "command": "codex",
+        "harness": "codex-acp",
+        "label": "Codex",
+        "presetId": "codex"
+      },
+      {
+        "agentConfigId": "e36373a1-a19a-4410-9961-2262a2c23e27",
+        "command": "gemini",
+        "harness": "gemini-acp",
+        "label": "Gemini CLI",
+        "presetId": "gemini"
+      },
+      {
+        "agentConfigId": "4c673c8c-d471-4136-bcab-f500ef5b0dac",
+        "command": "opencode",
+        "harness": "opencode-acp",
+        "label": "OpenCode",
+        "presetId": "opencode"
+      },
+      {
+        "agentConfigId": "d0ed49ca-82d2-4266-b94b-2e235152977c",
+        "command": "vibe",
+        "harness": "vibe-acp",
+        "label": "Mistral Vibe",
+        "presetId": "vibe"
+      }
+    ],
+    "availability": "reported",
+    "catalogAgent": "yanhuo-coder",
+    "machineId": "linux-rc-unified-01",
+    "models": [
+      {
+        "efforts": [],
+        "id": "yanhuo-linux-mock::linux-mock-m1",
+        "label": "linux-mock-m1"
+      },
+      {
+        "efforts": [],
+        "id": "yanhuo-linux-mock::linux-mock-m2",
+        "label": "linux-mock-m2"
+      }
+    ],
+    "organizationId": "8832d1a0-1cf6-4437-b260-6d4d01d1b685",
+    "paidInferenceRun": false,
+    "workspaceId": "50dbdb18-e280-4302-a087-7bd9ff11be07"
+  },
+  "chain": "bot (controld) → relay → test-side relay bridge → SSH tunnel → Linux Host Service (chat-v3) → Chat Runtime → ACP → Yanhuo engine on Linux",
+  "checkedAt": "2026-12-20T06:53:46.3986622Z",
+  "desktopActor": "direct chat-v3 over the SSH tunnel with the host PSK (the Electron chat pane's transport); Electron UI itself is verified by the desktop workstream",
+  "engineBefore": {
+    "builtinAvailable": false,
+    "customCliPath": "/home/boxd/.yanhuo-managed-test/releases/v2.0.12-24e9a670-cli6b6aa917/bin/yanhuo",
+    "detectedCandidates": [
+      {
+        "path": "/home/boxd/.yanhuo-managed-test/releases/v2.0.12-24e9a670-cli6b6aa917/bin/yanhuo",
+        "source": "custom",
+        "valid": true
+      }
+    ],
+    "discoverySource": "custom",
+    "hostId": "linux-rc-unified-01",
+    "machineId": "linux-rc-unified-01",
+    "mode": "cli",
+    "platform": "linux",
+    "resolvedCliPath": "/home/boxd/.yanhuo-managed-test/releases/v2.0.12-24e9a670-cli6b6aa917/bin/yanhuo",
+    "updatedAt": "2026-12-20T05:10:43.369Z"
+  },
+  "hostRestarts": 0,
+  "isolation": {
+    "failFastVerified": true,
+    "homeIsolated": true,
+    "localModelSelectionAvailable": false,
+    "operatorProvidersRead": false,
+    "seedKind": "host-workspace",
+    "seedMachineId": "linux-rc-unified-01",
+    "seedWorkspaceId": "50dbdb18-e280-4302-a087-7bd9ff11be07"
+  },
+  "machineId": "linux-rc-unified-01",
+  "paidModelCalls": 0,
+  "projectId": "99ea32b1-d7de-4f38-96cc-6ad48dc238e5",
+  "realMessagePlatform": "NOT TESTED",
+  "scenarioA": {
+    "details": {
+      "attachTurn": {
+        "followUpApprovalId": "approval:call_mock_20",
+        "hostTurnStatus": "interrupted",
+        "status": "interrupted",
+        "turnId": "e41fd5c8-08fd-409f-99d0-b52866f0b04d"
+      },
+      "botProgressQuery": {
+        "activeTurnId": "8a800791-e8de-4134-99bf-7bd699618a8f",
+        "engine": "yanhuo-coder-acp",
+        "harnessSessionId": "yc-4908a7ffe90e53db",
+        "pendingApprovals": [
+          {
+            "id": "approval:call_mock_19",
+            "options": [
+              {
+                "kind": "allow_once",
+                "label": "Allow once",
+                "optionId": "allow_once"
+              },
+              {
+                "kind": "allow_always",
+                "label": "Allow for this session",
+                "optionId": "allow_always"
+              },
+              {
+                "kind": "reject_once",
+                "label": "Deny",
+                "optionId": "reject_once"
+              },
+              {
+                "kind": "reject_always",
+                "label": "Always deny",
+                "optionId": "reject_always"
+              }
+            ],
+            "startedAtMs": 1797749671402,
+            "status": "pending",
+            "title": "Allow write_file (write)?",
+            "turnId": "8a800791-e8de-4134-99bf-7bd699618a8f"
+          }
+        ],
+        "toolSummary": [
+          {
+            "completedAtMs": 0,
+            "id": "call_mock_19",
+            "startedAtMs": 1797749671399,
+            "status": "running",
+            "title": "write_file",
+            "turnId": "8a800791-e8de-4134-99bf-7bd699618a8f"
+          }
+        ],
+        "workspaceId": "50dbdb18-e280-4302-a087-7bd9ff11be07"
+      },
+      "desktopSawResult": {
+        "approvalStatus": "answered",
+        "decision": "accept",
+        "linuxFile": {
+          "content": "LEVEL5-A-26398",
+          "exists": true,
+          "path": "/tmp/yanhuo-level5-bot/project-b/level5-a-26398.txt",
+          "sha256": "7b4082ad2b5e3ef721ed110476bdb25db3797af258fed9c763143f8285e129e3",
+          "verifiedVia": "ssh cat + sha256sum"
+        },
+        "toolItemId": "call_mock_19",
+        "toolStatus": "completed"
+      }
+    },
+    "result": "PASS"
+  },
+  "scenarioB": {
+    "details": {
+      "approvedWrite": {
+        "content": "LEVEL5-B-26398",
+        "exists": true,
+        "path": "/tmp/yanhuo-level5-bot/project-b/level5-b-26398.txt",
+        "sha256": "47454fc91be9637864f8c7d620db1a9b40a2e1a2fb881d58711f7d66445541aa",
+        "verifiedVia": "ssh cat + sha256sum"
+      },
+      "botAttachAnswer": "已接管主机会话 \"MOCK_WRITE:/tmp/yanhuo-level5-bot/project-b/level5-b-26398.txt|LEVEL5-B-26398\"（yanhuo-coder-acp，状态 idle）；当前没有正在执行的任务。",
+      "botAttachIdentity": {
+        "agentConfigId": "",
+        "attachedAtMs": 1797749661755,
+        "channel": "host-service-chat-v3",
+        "chatSessionId": "94a5d2f3-21b3-46a4-9edc-f535715ed280",
+        "engine": "yanhuo-coder-acp",
+        "epoch": "0448b398-9334-4caf-9531-96d8a6da12d1",
+        "explicitChatSessionId": true,
+        "harness": "yanhuo-coder-acp",
+        "harnessSessionId": "yc-a3937cd56bc591fe",
+        "hostPromptItemId": "",
+        "hostTurnId": "",
+        "machineId": "linux-rc-unified-01",
+        "operation": "attach",
+        "projectId": "99ea32b1-d7de-4f38-96cc-6ad48dc238e5",
+        "turnId": "083d0303-474b-48a2-9490-07b6988bf83b",
+        "turnStatus": "completed",
+        "workspaceId": "50dbdb18-e280-4302-a087-7bd9ff11be07"
+      },
+      "botContinuation": {
+        "chatSessionId": "94a5d2f3-21b3-46a4-9edc-f535715ed280",
+        "harnessSessionId": "yc-a3937cd56bc591fe",
+        "response": "MOCK_REPLY:MOCK_REPLY: bot continues 26398",
+        "turnId": "5eda26a5-2682-4226-9151-af8a0feb68ef"
+      },
+      "createdSession": {
+        "approvalId": "approval:call_mock_15",
+        "botJournalMirrored": true,
+        "botTurnId": "ca0e2285-d01a-4409-9f2c-b5382f3597cd",
+        "chatSessionId": "94a5d2f3-21b3-46a4-9edc-f535715ed280",
+        "harnessSessionId": "yc-a3937cd56bc591fe",
+        "hostTurnId": "cf97df80-9c95-4d1f-912d-a572ae8af204"
+      },
+      "desktopContinued": {
+        "harnessSessionIdUnchanged": true,
+        "hostTurnId": "6eb38af5-0e0d-4d41-b428-06950bc49d1e",
+        "reply": "MOCK_REPLY:MOCK_REPLY: desktop continues 26398"
+      },
+      "desktopHistoryRow": {
+        "agentConfigId": "",
+        "chatSessionId": "94a5d2f3-21b3-46a4-9edc-f535715ed280",
+        "closedAt": 0,
+        "closedByUser": false,
+        "engine": "yanhuo-coder-acp",
+        "epoch": "0448b398-9334-4caf-9531-96d8a6da12d1",
+        "harness": "yanhuo-coder-acp",
+        "harnessSessionId": "yc-a3937cd56bc591fe",
+        "live": true,
+        "queuedCount": 0,
+        "status": "idle",
+        "terminalId": "",
+        "title": "MOCK_WRITE:/tmp/yanhuo-level5-bot/project-b/level5-b-26398.txt|LEVEL5-B-26398",
+        "updatedAt": 1797749653266,
+        "workspaceId": "50dbdb18-e280-4302-a087-7bd9ff11be07"
+      },
+      "followUpApprovalCancelled": {
+        "approvalId": "approval:call_mock_16",
+        "botTurnStatus": "interrupted",
+        "hostTurnStatus": "interrupted"
+      }
+    },
+    "result": "PASS"
+  },
+  "scenarioC": {
+    "details": {
+      "botAttachTurn": {
+        "hostTurnStatus": "interrupted",
+        "status": "interrupted",
+        "turnId": "95accad1-bd17-4d97-98c6-8603a962b1ab"
+      },
+      "botDroveTaskWhileDesktopAway": {
+        "content": "LEVEL5-C-26398",
+        "exists": true,
+        "path": "/tmp/yanhuo-level5-bot/project-b/level5-c-26398.txt",
+        "sha256": "2f2e8ebce3e68ae7a768fb4aa1003ff17a9c740969d05d8096204e78950e8574",
+        "verifiedVia": "ssh cat + sha256sum"
+      },
+      "desktopReconnected": {
+        "approvalStatus": "answered",
+        "botAttachTurnStatus": "interrupted",
+        "continuedReply": "MOCK_REPLY:MOCK_REPLY: desktop back 26398",
+        "decision": "accept",
+        "followUpApprovalId": "approval:call_mock_22",
+        "sessionLive": true,
+        "toolStatus": "completed"
+      },
+      "stateWhileDesktopAway": {
+        "activeTurnId": "620add55-e625-470b-8477-2f980cce3988",
+        "live": true,
+        "pendingApprovals": [
+          {
+            "id": "approval:call_mock_21",
+            "options": [
+              {
+                "kind": "allow_once",
+                "label": "Allow once",
+                "optionId": "allow_once"
+              },
+              {
+                "kind": "allow_always",
+                "label": "Allow for this session",
+                "optionId": "allow_always"
+              },
+              {
+                "kind": "reject_once",
+                "label": "Deny",
+                "optionId": "reject_once"
+              },
+              {
+                "kind": "reject_always",
+                "label": "Always deny",
+                "optionId": "reject_always"
+              }
+            ],
+            "startedAtMs": 1797749698647,
+            "status": "pending",
+            "title": "Allow write_file (write)?",
+            "turnId": "620add55-e625-470b-8477-2f980cce3988"
+          }
+        ]
+      }
+    },
+    "result": "PASS"
+  },
+  "scenarioD": {
+    "details": {
+      "d1BotAnsweredDesktopSynced": {
+        "approvalId": "approval:call_mock_24",
+        "attachTurnStatus": "interrupted",
+        "hostTurnStatus": "interrupted",
+        "linuxFile": {
+          "content": "LEVEL5-D1-26398",
+          "exists": true,
+          "path": "/tmp/yanhuo-level5-bot/project-b/level5-d1-26398.txt",
+          "sha256": "ed8f8e8bddeeb620e642db6f9b74e5dd3da57b615877031a1afbbb33901c7338",
+          "verifiedVia": "ssh cat + sha256sum"
+        }
+      },
+      "d2DesktopAnsweredBotRefused": {
+        "approvalId": "approval:call_mock_26",
+        "attachTurnStatus": "interrupted",
+        "botJournalState": "answered/accept",
+        "hostDecision": "accept",
+        "hostTurnStatus": "interrupted",
+        "lateBotAnswerRefusal": "approval request has already been answered",
+        "linuxFile": {
+          "content": "LEVEL5-D2-26398",
+          "exists": true,
+          "path": "/tmp/yanhuo-level5-bot/project-b/level5-d2-26398.txt",
+          "sha256": "e48977bfc4b1705fd4c1964a2121c85db2e28718d6ecf04557e14fc193e24ac3",
+          "verifiedVia": "ssh cat + sha256sum"
+        }
+      }
+    },
+    "result": "PASS"
+  },
+  "scenarioE": {
+    "details": {
+      "botAttachTurn": {
+        "status": "interrupted",
+        "turnId": "64028911-acda-4df0-8c60-beed7c481ba2"
+      },
+      "desktopSaw": {
+        "hostTurnId": "845badac-1e98-44d6-aa8e-f6a95992275d",
+        "journalStatus": "interrupted",
+        "streamStatus": "interrupted"
+      },
+      "linuxToolProcessAfterCancel": "0",
+      "linuxToolProcessBeforeCancel": "1247265 1247266 1247267 1247268"
+    },
+    "result": "PASS"
+  },
+  "scenarioF": {
+    "hostSessionsAfter": {
+      "50dbdb18-e280-4302-a087-7bd9ff11be07": 10,
+      "e6629b57-ff95-4798-89fa-1f0346ca259a": 1
+    },
+    "hostSessionsBefore": {
+      "50dbdb18-e280-4302-a087-7bd9ff11be07": 10,
+      "e6629b57-ff95-4798-89fa-1f0346ca259a": 1
+    },
+    "refusals": {
+      "continue-other-workspace": "host chat session \"b762ff08-4b09-44d2-b7c6-b3b09f392608\" belongs to workspace \"e6629b57-ff95-4798-89fa-1f0346ca259a\", not workspace \"50dbdb18-e280-4302-a087-7bd9ff11be07\"; refusing to continue it under another workspace",
+      "no-host-access": "acting user \"be0ade5f-4b91-4b20-b089-c8a0239838b3\" does not have access to host-workspace target machine \"linux-rc-unified-01\"",
+      "other-workspace-session": "host chat session \"94a5d2f3-21b3-46a4-9edc-f535715ed280\" belongs to workspace \"50dbdb18-e280-4302-a087-7bd9ff11be07\", not workspace \"e6629b57-ff95-4798-89fa-1f0346ca259a\"",
+      "unknown-machine": "host-workspace target machine \"level5-unknown-machine\" is not registered in organization \"8832d1a0-1cf6-4437-b260-6d4d01d1b685\"",
+      "unknown-session": "host chat session \"level5-no-such-session\" does not exist on machine \"linux-rc-unified-01\""
+    },
+    "result": "PASS"
+  },
+  "sharedEnvironmentModified": "reused/created only /tmp/yanhuo-level5-bot/project-b and its local workspaces; no restart/clean of the shared environment",
+  "status": "PASS",
+  "workspaceId": "50dbdb18-e280-4302-a087-7bd9ff11be07"
+}

@@ -1,0 +1,257 @@
+{
+  "results": [
+    {
+      "id": "NEG-01",
+      "description": "PYTHONOPTIMIZE=1 blocked before execution",
+      "ok": true,
+      "exitCode": 3,
+      "verdict": "BLOCKED (DEP-02: PYTHONOPTIMIZE=1 disables Python assertions; refusing to execute acceptance in optimized mode; mandatory tests NOT executed)",
+      "counts": null,
+      "excerpt": [
+        "ENV-02              | BLOCKED    | yes       | manifest JSON verification blocked (PYTHONOPTIMIZE=1 disables Python assertions; refusing to execute acceptance in optimized mode); sha256=6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961; size=91236320",
+        "DEP-02              | BLOCKED    | yes       | PYTHONOPTIMIZE=1 detected in caller environment; optimized mode is forbidden",
+        "CLI-03              | BLOCKED    | yes       | PYTHONOPTIMIZE=1 disables Python assertions; refusing to execute acceptance in optimized mode",
+        "CLI-04              | BLOCKED    | yes       | PYTHONOPTIMIZE=1 disables Python assertions; refusing to execute acceptance in optimized mode",
+        "ISO-01              | BLOCKED    | yes       | PYTHONOPTIMIZE=1 disables Python assertions; refusing to execute acceptance in optimized mode",
+        "ISO-02              | BLOCKED    | yes       | PYTHONOPTIMIZE=1 disables Python assertions; refusing to execute acceptance in optimized mode",
+        "CLI-05              | BLOCKED    | yes       | PYTHONOPTIMIZE=1 disables Python assertions; refusing to execute acceptance in optimized mode",
+        "CLI-06              | BLOCKED    | yes       | PYTHONOPTIMIZE=1 disables Python assertions; refusing to execute acceptance in optimized mode"
+      ]
+    },
+    {
+      "id": "NEG-02",
+      "description": "PYTHONOPTIMIZE=2 blocked before execution",
+      "ok": true,
+      "exitCode": 3,
+      "verdict": "BLOCKED (DEP-02: PYTHONOPTIMIZE=2 disables Python assertions; refusing to execute acceptance in optimized mode; mandatory tests NOT executed)",
+      "counts": null,
+      "excerpt": [
+        "ENV-02              | BLOCKED    | yes       | manifest JSON verification blocked (PYTHONOPTIMIZE=2 disables Python assertions; refusing to execute acceptance in optimized mode); sha256=6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961; size=91236320",
+        "DEP-02              | BLOCKED    | yes       | PYTHONOPTIMIZE=2 detected in caller environment; optimized mode is forbidden",
+        "CLI-03              | BLOCKED    | yes       | PYTHONOPTIMIZE=2 disables Python assertions; refusing to execute acceptance in optimized mode",
+        "CLI-04              | BLOCKED    | yes       | PYTHONOPTIMIZE=2 disables Python assertions; refusing to execute acceptance in optimized mode",
+        "ISO-01              | BLOCKED    | yes       | PYTHONOPTIMIZE=2 disables Python assertions; refusing to execute acceptance in optimized mode",
+        "ISO-02              | BLOCKED    | yes       | PYTHONOPTIMIZE=2 disables Python assertions; refusing to execute acceptance in optimized mode",
+        "CLI-05              | BLOCKED    | yes       | PYTHONOPTIMIZE=2 disables Python assertions; refusing to execute acceptance in optimized mode",
+        "CLI-06              | BLOCKED    | yes       | PYTHONOPTIMIZE=2 disables Python assertions; refusing to execute acceptance in optimized mode"
+      ]
+    },
+    {
+      "id": "NEG-03",
+      "description": "Python -O wrapper blocked (__debug__ == False)",
+      "ok": true,
+      "exitCode": 3,
+      "verdict": "BLOCKED",
+      "counts": {
+        "NOT TESTED": 0,
+        "BLOCKED": 37,
+        "FAIL": 0,
+        "PASS": 4,
+        "SKIPPED": 0
+      },
+      "excerpt": [
+        "  [BLOCKED   ] ENV-02              | Binary SHA-256, size, version & build manifest consistency (0ms)",
+        "  [BLOCKED   ] DEP-02              | Python non-optimized runtime guard (__debug__ == True) (0ms)",
+        "  [BLOCKED   ] CLI-03              | Blocked by DEP-02 (CLI-03) (0ms)",
+        "  [BLOCKED   ] CLI-04              | Blocked by DEP-02 (CLI-04) (0ms)",
+        "  [BLOCKED   ] ISO-01              | Blocked by DEP-02 (ISO-01) (0ms)",
+        "  [BLOCKED   ] ISO-02              | Blocked by DEP-02 (ISO-02) (0ms)",
+        "  [BLOCKED   ] CLI-05              | Blocked by DEP-02 (CLI-05) (0ms)",
+        "  [BLOCKED   ] CLI-06              | Blocked by DEP-02 (CLI-06) (0ms)"
+      ]
+    },
+    {
+      "id": "NEG-04",
+      "description": "Missing Python blocked (never false PASS)",
+      "ok": true,
+      "exitCode": 3,
+      "verdict": "BLOCKED (DEP-01: missing required dependency: /nonexistent/python3 >= 3.8 (detected: missing); mandatory tests NOT executed)",
+      "counts": null,
+      "excerpt": [
+        "ENV-02              | BLOCKED    | yes       | manifest JSON verification blocked (missing required dependency: /nonexistent/python3 >= 3.8 (detected: missing)); sha256=6b6aa917a6ac079547acbaa5947f158f634153236fe5fc3a29c534fc85d0f961; size=91236320",
+        "DEP-01              | BLOCKED    | yes       | missing required dependency: /nonexistent/python3 >= 3.8 (detected: missing)",
+        "DEP-02              | BLOCKED    | yes       | cannot verify Python optimization mode without python3",
+        "CLI-03              | BLOCKED    | yes       | missing required dependency: /nonexistent/python3 >= 3.8 (detected: missing)",
+        "CLI-04              | BLOCKED    | yes       | missing required dependency: /nonexistent/python3 >= 3.8 (detected: missing)",
+        "ISO-01              | BLOCKED    | yes       | missing required dependency: /nonexistent/python3 >= 3.8 (detected: missing)",
+        "ISO-02              | BLOCKED    | yes       | missing required dependency: /nonexistent/python3 >= 3.8 (detected: missing)",
+        "CLI-05              | BLOCKED    | yes       | missing required dependency: /nonexistent/python3 >= 3.8 (detected: missing)"
+      ]
+    },
+    {
+      "id": "NEG-05",
+      "description": "Missing manifest blocked",
+      "ok": true,
+      "exitCode": 3,
+      "verdict": "BLOCKED",
+      "counts": {
+        "BLOCKED": 1,
+        "PASS": 40,
+        "NOT TESTED": 0,
+        "SKIPPED": 0,
+        "FAIL": 0
+      },
+      "excerpt": [
+        "  [BLOCKED   ] ENV-02              | Binary SHA-256, size, version & build manifest consistency (0ms)",
+        "  [PASS      ] DEP-02              | Python non-optimized runtime guard (__debug__ == True) (0ms)",
+        "  [PASS      ] ISO-01              | Pre-inference model source & environment isolation gate (28ms)",
+        "  [PASS      ] CLI-05              | CLI single-turn run --json (52ms)",
+        "Counts: PASS=40 FAIL=0 SKIPPED=0 BLOCKED=1 NOT TESTED=0",
+        "OVERALL VERDICT: BLOCKED"
+      ]
+    },
+    {
+      "id": "NEG-06",
+      "description": "Wrong SHA-256 in manifest fails ENV-02 and blocks PASS",
+      "ok": true,
+      "exitCode": 1,
+      "verdict": "FAIL",
+      "counts": {
+        "PASS": 40,
+        "FAIL": 1,
+        "SKIPPED": 0,
+        "BLOCKED": 0,
+        "NOT TESTED": 0
+      },
+      "excerpt": [
+        "  [FAIL      ] ENV-02              | Binary SHA-256, size, version & build manifest consistency (0ms)",
+        "  [PASS      ] DEP-02              | Python non-optimized runtime guard (__debug__ == True) (0ms)",
+        "  [PASS      ] ISO-01              | Pre-inference model source & environment isolation gate (28ms)",
+        "  [PASS      ] CLI-05              | CLI single-turn run --json (47ms)",
+        "Counts: PASS=40 FAIL=1 SKIPPED=0 BLOCKED=0 NOT TESTED=0",
+        "OVERALL VERDICT: FAIL"
+      ]
+    },
+    {
+      "id": "NEG-07",
+      "description": "Wrong binary architecture (linux-arm64 on x86_64 host) fails",
+      "ok": true,
+      "exitCode": 1,
+      "verdict": "FAIL",
+      "counts": {
+        "NOT TESTED": 0,
+        "PASS": 4,
+        "FAIL": 6,
+        "SKIPPED": 0,
+        "BLOCKED": 31
+      },
+      "excerpt": [
+        "  [FAIL      ] ENV-02              | Binary SHA-256, size, version & build manifest consistency (0ms)",
+        "  [PASS      ] DEP-02              | Python non-optimized runtime guard (__debug__ == True) (0ms)",
+        "  [FAIL      ] CLI-01              | CLI --version (0ms)",
+        "  [FAIL      ] CLI-02              | CLI --help (0ms)",
+        "  [FAIL      ] CLI-03              | CLI doctor --json in isolated home & workspace (0ms)",
+        "  [FAIL      ] CLI-04              | CLI models --json via isolated providers file (0ms)",
+        "  [FAIL      ] ISO-01              | Pre-inference model source & environment isolation gate (0ms)",
+        "  [BLOCKED   ] ISO-02              | Two-mock conflict isolation test (zero non-target requests) (0ms)"
+      ]
+    },
+    {
+      "id": "NEG-08a",
+      "description": "Polluted parent model env stripped cleanly (decoy receives 0 requests)",
+      "ok": true,
+      "exitCode": 0,
+      "verdict": "PASS",
+      "counts": {
+        "NOT TESTED": 0,
+        "PASS": 41,
+        "BLOCKED": 0,
+        "SKIPPED": 0,
+        "FAIL": 0
+      },
+      "excerpt": [
+        "  [PASS      ] ENV-02              | Binary SHA-256, size, version & build manifest consistency (0ms)",
+        "  [PASS      ] DEP-02              | Python non-optimized runtime guard (__debug__ == True) (0ms)",
+        "  [PASS      ] ISO-01              | Pre-inference model source & environment isolation gate (26ms)",
+        "  [PASS      ] CLI-05              | CLI single-turn run --json (69ms)",
+        "Counts: PASS=41 FAIL=0 SKIPPED=0 BLOCKED=0 NOT TESTED=0",
+        "OVERALL VERDICT: PASS"
+      ],
+      "decoyRequestCount": 0
+    },
+    {
+      "id": "NEG-08b",
+      "description": "Pre-inference model source mismatch blocks all inference cases",
+      "ok": true,
+      "exitCode": 1,
+      "verdict": "FAIL",
+      "counts": {
+        "PASS": 8,
+        "BLOCKED": 31,
+        "NOT TESTED": 0,
+        "FAIL": 2,
+        "SKIPPED": 0
+      },
+      "excerpt": [
+        "  [PASS      ] ENV-02              | Binary SHA-256, size, version & build manifest consistency (0ms)",
+        "  [PASS      ] DEP-02              | Python non-optimized runtime guard (__debug__ == True) (0ms)",
+        "  [FAIL      ] CLI-04              | CLI models --json via isolated providers file (34ms)",
+        "  [FAIL      ] ISO-01              | Pre-inference model source & environment isolation gate (27ms)",
+        "  [BLOCKED   ] ISO-02              | Two-mock conflict isolation test (zero non-target requests) (0ms)",
+        "                    -> blocked by failed model-source isolation gate (CLI-04/ISO-01); refusing to run inference",
+        "  [BLOCKED   ] CLI-05              | CLI single-turn run --json (0ms)",
+        "                    -> blocked by failed model-source isolation gate (CLI-04/ISO-01); refusing to run inference"
+      ]
+    },
+    {
+      "id": "NEG-09",
+      "description": "Mock server startup failure blocked before inference",
+      "ok": true,
+      "exitCode": 1,
+      "verdict": "FAIL",
+      "counts": {
+        "BLOCKED": 33,
+        "NOT TESTED": 0,
+        "FAIL": 1,
+        "PASS": 7,
+        "SKIPPED": 0
+      },
+      "excerpt": [
+        "  [PASS      ] ENV-02              | Binary SHA-256, size, version & build manifest consistency (0ms)",
+        "  [PASS      ] DEP-02              | Python non-optimized runtime guard (__debug__ == True) (0ms)",
+        "  [BLOCKED   ] CLI-03              | CLI doctor --json in isolated home & workspace (0ms)",
+        "  [BLOCKED   ] CLI-04              | CLI models --json via isolated providers file (0ms)",
+        "  [FAIL      ] ISO-01              | Pre-inference model source & environment isolation gate (0ms)",
+        "  [BLOCKED   ] ISO-02              | Two-mock conflict isolation test (zero non-target requests) (0ms)",
+        "  [BLOCKED   ] CLI-05              | CLI single-turn run --json (0ms)",
+        "  [BLOCKED   ] CLI-06              | CLI real incremental streaming output (0ms)"
+      ]
+    },
+    {
+      "id": "NEG-10",
+      "description": "Mid-run abnormal runner exit never reports PASS",
+      "ok": true,
+      "exitCode": 99,
+      "verdict": null,
+      "counts": null,
+      "excerpt": [
+        "  [PASS      ] ENV-02              | Binary SHA-256, size, version & build manifest consistency (0ms)",
+        "  [PASS      ] DEP-02              | Python non-optimized runtime guard (__debug__ == True) (0ms)",
+        "  [PASS      ] ISO-01              | Pre-inference model source & environment isolation gate (27ms)"
+      ]
+    },
+    {
+      "id": "NEG-11",
+      "description": "Omitted mandatory test case (CLI-05) prevents PASS",
+      "ok": true,
+      "exitCode": 3,
+      "verdict": "BLOCKED",
+      "counts": {
+        "PASS": 40,
+        "NOT TESTED": 1,
+        "BLOCKED": 0,
+        "SKIPPED": 0,
+        "FAIL": 0
+      },
+      "excerpt": [
+        "  [PASS      ] ENV-02              | Binary SHA-256, size, version & build manifest consistency (0ms)",
+        "  [PASS      ] DEP-02              | Python non-optimized runtime guard (__debug__ == True) (0ms)",
+        "  [PASS      ] ISO-01              | Pre-inference model source & environment isolation gate (26ms)",
+        "  [NOT TESTED] CLI-05              | Mandatory case CLI-05 missing from execution (0ms)",
+        "Counts: PASS=40 FAIL=0 SKIPPED=0 BLOCKED=0 NOT TESTED=1",
+        "OVERALL VERDICT: BLOCKED"
+      ]
+    }
+  ],
+  "allPassed": true
+}

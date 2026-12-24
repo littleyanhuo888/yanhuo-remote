@@ -1,0 +1,936 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-23T17:32:12.241Z",
+  "verdict": "PASS",
+  "finalRun": {
+    "cwd": "/d/我下载的/vibe coding/远程访问Windows临时魔改版/yanhuo remote/paradev-build/apps/desktop",
+    "command": "bun test",
+    "log": "/d/我下载的/vibe coding/远程访问Windows临时魔改版/yanhuo remote/docs/rc-d-final-evidence/run-d1-20261223/desktop-full-windows-d1-final.log",
+    "startedUtc": "2026-12-23T17:16:43Z",
+    "finishedUtc": "2026-12-23T17:20:07Z",
+    "durationSeconds": 204,
+    "exitCode": 0,
+    "gitHead": "9de33c96e7ded78a35d64b7120466a99ec6b1004",
+    "gitBranch": "HEAD",
+    "totals": {
+      "pass": 9712,
+      "skip": 8,
+      "fail": 0,
+      "error": 0,
+      "tests": 9720,
+      "files": 923,
+      "wallSeconds": 201.73,
+      "expectCalls": 74790
+    }
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "9703 pass / 8 skip / 1 fail / 1 error; RendererRouter fault-injection child timeout",
+      "preservedRawLog": false,
+      "note": "iteration summary preserved in desktop-full-windows-d1-attempt1-summary.md"
+    },
+    {
+      "attempt": 2,
+      "result": "9708 pass / 8 skip / 1 fail / 1 error; renderer architecture scan timeout",
+      "rawLog": "docs/rc-d-final-evidence/run-d1-20261223/desktop-full-windows-d1-attempt2.log"
+    },
+    {
+      "attempt": 3,
+      "result": "9709 pass / 8 skip / 0 fail / 1 error; obsolete node-pty source patch guard ENOENT",
+      "rawLog": "docs/rc-d-final-evidence/run-d1-20261223/desktop-full-windows-d1-attempt3.log"
+    },
+    {
+      "attempt": 4,
+      "result": "9712 pass / 8 skip / 0 fail / 0 error; exit=0",
+      "rawLog": "docs/rc-d-final-evidence/run-d1-20261223/desktop-full-windows-d1-final.log"
+    }
+  ],
+  "priority19": {
+    "total": 19,
+    "summaryByStatus": {
+      "FIXED": 19
+    },
+    "entries": [
+      {
+        "test": "no new main-process blocking call sites > sync subprocess (execSync/spawnSync/execFileSync)",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "remote-ide connector/runtime 的同步子进程与递归文件操作已改为异步、有界并发、可取消路径；静态 ratchet 基线未提高，两项守护测试通过。"
+      },
+      {
+        "test": "no new main-process blocking call sites > sync recursive fs (rmSync/cpSync)",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "remote-ide connector/runtime 的同步子进程与递归文件操作已改为异步、有界并发、可取消路径；静态 ratchet 基线未提高，两项守护测试通过。"
+      },
+      {
+        "test": "parseLaunchCommandString / joinCommandArgsWithEnv > quotes env values that need shell protection",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "parseLaunchCommandString / joinCommandArgsWithEnv > round-trips representative editable launch commands",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "buildHostsAddCommand > quotes the target so the shell passes it to ssh as one word",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "preserves login shell status with isolated module mocks",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "switchSignInCommand > keeps dirs with spaces pasteable",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "switchSignInCommand > neutralizes command substitution in the config dir",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "switchSignInCommand > neutralizes backticks in the config dir",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "switchSignInCommand > escapes an embedded single quote in the config dir",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "switchSignInCommand > neutralizes a double quote in the config dir",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "cjs bundle > an extension message must come from the extension it names",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "cjs bundle > activeTab starts only from a click on the extension's button or menu",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "cjs bundle > with no window open, windows.getCurrent fails as in Chrome instead of answering null",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "cjs bundle > menu items are announced on each change, update edits one, and restored items come back unannounced",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "esm bundle > an extension message must come from the extension it names",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "esm bundle > activeTab starts only from a click on the extension's button or menu",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "esm bundle > with no window open, windows.getCurrent fails as in Chrome instead of answering null",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "esm bundle > menu items are announced on each change, update edits one, and restored items come back unannounced",
+        "status": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "note": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      }
+    ]
+  },
+  "c2Baseline77": {
+    "total": 77,
+    "summaryByStatus": {
+      "REPLACED-WITH-EQUIVALENT-COVERAGE": 9,
+      "FIXED": 19,
+      "PLATFORM-SPECIFIC": 6,
+      "TEST-FIXTURE-FIXED": 43
+    },
+    "entries": [
+      {
+        "test": "opensInChat > yanhuo-coder stays in the terminal and never reads the setting",
+        "c2Group": "fixed_outdated_open_as_chat",
+        "c2Classification": "C — 测试契约过期；已修正并 27/27 通过",
+        "releaseDStatus": "REPLACED-WITH-EQUIVALENT-COVERAGE",
+        "finalObservedStatus": "not-observed",
+        "files": [],
+        "classificationNote": "原始断言假设 yanhuo-coder/islo/gemini/vibe 永远 terminal-only，该契约已被真实 ACP harness 架构取代；最终覆盖为 useResolveOpenAsChat 的 effective executable/preset 路由测试（chat-capable CLI 进 Chat、omp/unknown fail-closed 进 Terminal）以及既有 29 项 open-as-chat 套件。"
+      },
+      {
+        "test": "opensInChat > islo stays in the terminal and never reads the setting",
+        "c2Group": "fixed_outdated_open_as_chat",
+        "c2Classification": "C — 测试契约过期；已修正并 27/27 通过",
+        "releaseDStatus": "REPLACED-WITH-EQUIVALENT-COVERAGE",
+        "finalObservedStatus": "not-observed",
+        "files": [],
+        "classificationNote": "原始断言假设 yanhuo-coder/islo/gemini/vibe 永远 terminal-only，该契约已被真实 ACP harness 架构取代；最终覆盖为 useResolveOpenAsChat 的 effective executable/preset 路由测试（chat-capable CLI 进 Chat、omp/unknown fail-closed 进 Terminal）以及既有 29 项 open-as-chat 套件。"
+      },
+      {
+        "test": "opensInChat > gemini stays in the terminal and never reads the setting",
+        "c2Group": "fixed_outdated_open_as_chat",
+        "c2Classification": "C — 测试契约过期；已修正并 27/27 通过",
+        "releaseDStatus": "REPLACED-WITH-EQUIVALENT-COVERAGE",
+        "finalObservedStatus": "not-observed",
+        "files": [],
+        "classificationNote": "原始断言假设 yanhuo-coder/islo/gemini/vibe 永远 terminal-only，该契约已被真实 ACP harness 架构取代；最终覆盖为 useResolveOpenAsChat 的 effective executable/preset 路由测试（chat-capable CLI 进 Chat、omp/unknown fail-closed 进 Terminal）以及既有 29 项 open-as-chat 套件。"
+      },
+      {
+        "test": "opensInChat > vibe stays in the terminal and never reads the setting",
+        "c2Group": "fixed_outdated_open_as_chat",
+        "c2Classification": "C — 测试契约过期；已修正并 27/27 通过",
+        "releaseDStatus": "REPLACED-WITH-EQUIVALENT-COVERAGE",
+        "finalObservedStatus": "not-observed",
+        "files": [],
+        "classificationNote": "原始断言假设 yanhuo-coder/islo/gemini/vibe 永远 terminal-only，该契约已被真实 ACP harness 架构取代；最终覆盖为 useResolveOpenAsChat 的 effective executable/preset 路由测试（chat-capable CLI 进 Chat、omp/unknown fail-closed 进 Terminal）以及既有 29 项 open-as-chat 套件。"
+      },
+      {
+        "test": "opensInChat > every chat preset is a built-in agent",
+        "c2Group": "fixed_outdated_open_as_chat",
+        "c2Classification": "C — 测试契约过期；已修正并 27/27 通过",
+        "releaseDStatus": "REPLACED-WITH-EQUIVALENT-COVERAGE",
+        "finalObservedStatus": "not-observed",
+        "files": [],
+        "classificationNote": "原始断言假设 yanhuo-coder/islo/gemini/vibe 永远 terminal-only，该契约已被真实 ACP harness 架构取代；最终覆盖为 useResolveOpenAsChat 的 effective executable/preset 路由测试（chat-capable CLI 进 Chat、omp/unknown fail-closed 进 Terminal）以及既有 29 项 open-as-chat 套件。"
+      },
+      {
+        "test": "no new main-process blocking call sites > sync subprocess (execSync/spawnSync/execFileSync)",
+        "c2Group": "main_process_blocking_real_concern",
+        "c2Classification": "D — 真实架构/产品风险，未解决",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "remote-ide connector/runtime 的同步子进程与递归文件操作已改为异步、有界并发、可取消路径；静态 ratchet 基线未提高，两项守护测试通过。"
+      },
+      {
+        "test": "no new main-process blocking call sites > sync recursive fs (rmSync/cpSync)",
+        "c2Group": "main_process_blocking_real_concern",
+        "c2Classification": "D — 真实架构/产品风险，未解决",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "remote-ide connector/runtime 的同步子进程与递归文件操作已改为异步、有界并发、可取消路径；静态 ratchet 基线未提高，两项守护测试通过。"
+      },
+      {
+        "test": "build-bundled-pdev > extracts the pdev folder from a release tarball",
+        "c2Group": "posix_build_packaging_tests",
+        "c2Classification": "A — POSIX/上游打包测试在 Windows 不适用",
+        "releaseDStatus": "PLATFORM-SPECIFIC",
+        "finalObservedStatus": "skip",
+        "files": [],
+        "classificationNote": "Windows 不可观察的 POSIX tar/exec-bit 用例只在探针确认不支持后跳过；SHA-256 拒绝、本地目录复制、stale bundle 清理等 Windows 可执行对照用例通过。"
+      },
+      {
+        "test": "build-bundled-pdev > downloads the release archive and checks its SHA-256",
+        "c2Group": "posix_build_packaging_tests",
+        "c2Classification": "A — POSIX/上游打包测试在 Windows 不适用",
+        "releaseDStatus": "PLATFORM-SPECIFIC",
+        "finalObservedStatus": "skip",
+        "files": [],
+        "classificationNote": "Windows 不可观察的 POSIX tar/exec-bit 用例只在探针确认不支持后跳过；SHA-256 拒绝、本地目录复制、stale bundle 清理等 Windows 可执行对照用例通过。"
+      },
+      {
+        "test": "build-bundled-pdev > downloads again when a cached bundle was not verified with the pinned SHA-256",
+        "c2Group": "posix_build_packaging_tests",
+        "c2Classification": "A — POSIX/上游打包测试在 Windows 不适用",
+        "releaseDStatus": "PLATFORM-SPECIFIC",
+        "finalObservedStatus": "skip",
+        "files": [],
+        "classificationNote": "Windows 不可观察的 POSIX tar/exec-bit 用例只在探针确认不支持后跳过；SHA-256 拒绝、本地目录复制、stale bundle 清理等 Windows 可执行对照用例通过。"
+      },
+      {
+        "test": "patch-dev-protocol workspace resolution > derives the worktree path without the apps/desktop suffix",
+        "c2Group": "posix_build_packaging_tests",
+        "c2Classification": "A — POSIX/上游打包测试在 Windows 不适用",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "Windows 不可观察的 POSIX tar/exec-bit 用例只在探针确认不支持后跳过；SHA-256 拒绝、本地目录复制、stale bundle 清理等 Windows 可执行对照用例通过。"
+      },
+      {
+        "test": "patch-dev-protocol workspace resolution > prefers the prod DB display name and sanitizes it for the bundle name",
+        "c2Group": "posix_build_packaging_tests",
+        "c2Classification": "A — POSIX/上游打包测试在 Windows 不适用",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "Windows 不可观察的 POSIX tar/exec-bit 用例只在探针确认不支持后跳过；SHA-256 拒绝、本地目录复制、stale bundle 清理等 Windows 可执行对照用例通过。"
+      },
+      {
+        "test": "bundled CLI > installs an executable managed shim into the terminal bin directory",
+        "c2Group": "posix_build_packaging_tests",
+        "c2Classification": "A — POSIX/上游打包测试在 Windows 不适用",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "Windows 不可观察的 POSIX tar/exec-bit 用例只在探针确认不支持后跳过；SHA-256 拒绝、本地目录复制、stale bundle 清理等 Windows 可执行对照用例通过。"
+      },
+      {
+        "test": "bundled pdev > installs a managed pdev shim next to the superset shim",
+        "c2Group": "posix_build_packaging_tests",
+        "c2Classification": "A — POSIX/上游打包测试在 Windows 不适用",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "Windows 不可观察的 POSIX tar/exec-bit 用例只在探针确认不支持后跳过；SHA-256 拒绝、本地目录复制、stale bundle 清理等 Windows 可执行对照用例通过。"
+      },
+      {
+        "test": "getWorkspaceNameFromHostDbs > returns the renamed title for the worktree path from any org DB",
+        "c2Group": "windows_fs_hostdb",
+        "c2Classification": "B — Windows 文件锁/权限环境",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "bun:sqlite 测试连接改为 close(true) 释放句柄，目录别名在 Windows 使用 junction 等价物，权限夹具按能力探针降级；原始行为断言未删除。"
+      },
+      {
+        "test": "getWorkspaceNameFromHostDbs > resolves a saved path alias and reads later workspace renames",
+        "c2Group": "windows_fs_hostdb",
+        "c2Classification": "B — Windows 文件锁/权限环境",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "bun:sqlite 测试连接改为 close(true) 释放句柄，目录别名在 Windows 使用 junction 等价物，权限夹具按能力探针降级；原始行为断言未删除。"
+      },
+      {
+        "test": "getWorkspaceNameFromHostDbs > skips unreadable DBs, stray files, and blank names",
+        "c2Group": "windows_fs_hostdb",
+        "c2Classification": "B — Windows 文件锁/权限环境",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "bun:sqlite 测试连接改为 close(true) 释放句柄，目录别名在 Windows 使用 junction 等价物，权限夹具按能力探针降级；原始行为断言未删除。"
+      },
+      {
+        "test": "parseLaunchCommandString / joinCommandArgsWithEnv > quotes env values that need shell protection",
+        "c2Group": "shell_quoting_crossplatform_risk",
+        "c2Classification": "D/E — Windows 跨平台命令生成真实风险，未完全结案",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "parseLaunchCommandString / joinCommandArgsWithEnv > round-trips representative editable launch commands",
+        "c2Group": "shell_quoting_crossplatform_risk",
+        "c2Classification": "D/E — Windows 跨平台命令生成真实风险，未完全结案",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "buildHostsAddCommand > quotes the target so the shell passes it to ssh as one word",
+        "c2Group": "shell_quoting_crossplatform_risk",
+        "c2Classification": "D/E — Windows 跨平台命令生成真实风险，未完全结案",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "preserves login shell status with isolated module mocks",
+        "c2Group": "shell_quoting_crossplatform_risk",
+        "c2Classification": "D/E — Windows 跨平台命令生成真实风险，未完全结案",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "switchSignInCommand > keeps dirs with spaces pasteable",
+        "c2Group": "shell_quoting_crossplatform_risk",
+        "c2Classification": "D/E — Windows 跨平台命令生成真实风险，未完全结案",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "switchSignInCommand > neutralizes command substitution in the config dir",
+        "c2Group": "shell_quoting_crossplatform_risk",
+        "c2Classification": "D/E — Windows 跨平台命令生成真实风险，未完全结案",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "switchSignInCommand > neutralizes backticks in the config dir",
+        "c2Group": "shell_quoting_crossplatform_risk",
+        "c2Classification": "D/E — Windows 跨平台命令生成真实风险，未完全结案",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "switchSignInCommand > escapes an embedded single quote in the config dir",
+        "c2Group": "shell_quoting_crossplatform_risk",
+        "c2Classification": "D/E — Windows 跨平台命令生成真实风险，未完全结案",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "switchSignInCommand > neutralizes a double quote in the config dir",
+        "c2Group": "shell_quoting_crossplatform_risk",
+        "c2Classification": "D/E — Windows 跨平台命令生成真实风险，未完全结案",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "本地 Windows argv 与远端 POSIX shell 已分离；cmd/PowerShell 使用结构化 argv 或目标 shell 语法，登录切换、SSH 指引和 API billing 的实际退出码路径通过真实子进程验证。"
+      },
+      {
+        "test": "production renderer roots cannot bypass RendererRouter",
+        "c2Group": "renderer_architecture_portability_timeouts",
+        "c2Classification": "B/C — 测试 Windows 路径分隔符/5 秒预算问题",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "架构扫描已正确处理 Windows 路径分隔符并降低重复扫描；RendererRouter 的原始单子进程测试拆分见 exact override。"
+      },
+      {
+        "test": "every production failure boundary is included in the renderer audit",
+        "c2Group": "renderer_architecture_portability_timeouts",
+        "c2Classification": "B/C — 测试 Windows 路径分隔符/5 秒预算问题",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "架构扫描已正确处理 Windows 路径分隔符并降低重复扫描；RendererRouter 的原始单子进程测试拆分见 exact override。"
+      },
+      {
+        "test": "root failures retain real translation context and report the original error",
+        "c2Group": "renderer_architecture_portability_timeouts",
+        "c2Classification": "B/C — 测试 Windows 路径分隔符/5 秒预算问题",
+        "releaseDStatus": "REPLACED-WITH-EQUIVALENT-COVERAGE",
+        "finalObservedStatus": "not-observed",
+        "files": [],
+        "classificationNote": "原单个含全部故障模式的 5 秒超预算子进程测试已拆成 6 个独立行为测试；仍使用真实 Lingui 编译宏、真实 RendererRouter/ErrorPage/ContentBoundary/boot-errors，并新增并行模块加载。6/6 在最终套件中通过才计为覆盖有效。"
+      },
+      {
+        "test": "per-window organization > no unallowlisted reader of the session's active organization",
+        "c2Group": "renderer_architecture_portability_timeouts",
+        "c2Classification": "B/C — 测试 Windows 路径分隔符/5 秒预算问题",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "架构扫描已正确处理 Windows 路径分隔符并降低重复扫描；RendererRouter 的原始单子进程测试拆分见 exact override。"
+      },
+      {
+        "test": "resolvePath > home directory expansion > expands ~ to home directory",
+        "c2Group": "posix_path_expectations",
+        "c2Classification": "A — POSIX 路径字面量期望",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "绝对路径期望改为按宿主根目录构造；~ 展开同时修复了 Windows 混合分隔符生产问题。EACCES 语义以可用权限夹具验证，ENAMETOOLONG 仅 POSIX 可复现。"
+      },
+      {
+        "test": "resolvePath > relative paths > resolves relative path against cwd",
+        "c2Group": "posix_path_expectations",
+        "c2Classification": "A — POSIX 路径字面量期望",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "绝对路径期望改为按宿主根目录构造；~ 展开同时修复了 Windows 混合分隔符生产问题。EACCES 语义以可用权限夹具验证，ENAMETOOLONG 仅 POSIX 可复现。"
+      },
+      {
+        "test": "resolvePath > relative paths > resolves ./prefixed path against cwd",
+        "c2Group": "posix_path_expectations",
+        "c2Classification": "A — POSIX 路径字面量期望",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "绝对路径期望改为按宿主根目录构造；~ 展开同时修复了 Windows 混合分隔符生产问题。EACCES 语义以可用权限夹具验证，ENAMETOOLONG 仅 POSIX 可复现。"
+      },
+      {
+        "test": "resolvePath > relative paths > resolves ../prefixed path against cwd",
+        "c2Group": "posix_path_expectations",
+        "c2Classification": "A — POSIX 路径字面量期望",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "绝对路径期望改为按宿主根目录构造；~ 展开同时修复了 Windows 混合分隔符生产问题。EACCES 语义以可用权限夹具验证，ENAMETOOLONG 仅 POSIX 可复现。"
+      },
+      {
+        "test": "resolvePath > combined expansion > expands ~ then resolves (already absolute after expansion)",
+        "c2Group": "posix_path_expectations",
+        "c2Classification": "A — POSIX 路径字面量期望",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "绝对路径期望改为按宿主根目录构造；~ 展开同时修复了 Windows 混合分隔符生产问题。EACCES 语义以可用权限夹具验证，ENAMETOOLONG 仅 POSIX 可复现。"
+      },
+      {
+        "test": "resolvePath > wrapper character stripping > handles wrappers combined with ~ expansion",
+        "c2Group": "posix_path_expectations",
+        "c2Classification": "A — POSIX 路径字面量期望",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "绝对路径期望改为按宿主根目录构造；~ 展开同时修复了 Windows 混合分隔符生产问题。EACCES 语义以可用权限夹具验证，ENAMETOOLONG 仅 POSIX 可复现。"
+      },
+      {
+        "test": "resolvePath > wrapper character stripping > handles wrappers combined with relative paths",
+        "c2Group": "posix_path_expectations",
+        "c2Classification": "A — POSIX 路径字面量期望",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "绝对路径期望改为按宿主根目录构造；~ 展开同时修复了 Windows 混合分隔符生产问题。EACCES 语义以可用权限夹具验证，ENAMETOOLONG 仅 POSIX 可复现。"
+      },
+      {
+        "test": "resolvePath guards against process.cwd() fallback > a relative path with a cwd resolves correctly",
+        "c2Group": "posix_path_expectations",
+        "c2Classification": "A — POSIX 路径字面量期望",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "绝对路径期望改为按宿主根目录构造；~ 展开同时修复了 Windows 混合分隔符生产问题。EACCES 语义以可用权限夹具验证，ENAMETOOLONG 仅 POSIX 可复现。"
+      },
+      {
+        "test": "pathIsMissing > a stat failure that is not absence does not count as missing",
+        "c2Group": "posix_path_expectations",
+        "c2Classification": "A — POSIX 路径字面量期望",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "绝对路径期望改为按宿主根目录构造；~ 展开同时修复了 Windows 混合分隔符生产问题。EACCES 语义以可用权限夹具验证，ENAMETOOLONG 仅 POSIX 可复现。"
+      },
+      {
+        "test": "findTranscriberBinary > uses the packaged copy in a release build",
+        "c2Group": "macos_or_unix_socket_specific",
+        "c2Classification": "A — macOS/Unix socket 专项",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "macOS/Unix socket 分支在 Windows 上按平台门控；Windows named-pipe 分支有正向覆盖。macOS transcriber/Command Line Tools 查找通过注入式平台夹具验证。"
+      },
+      {
+        "test": "preserves existing short socket paths",
+        "c2Group": "macos_or_unix_socket_specific",
+        "c2Classification": "A — macOS/Unix socket 专项",
+        "releaseDStatus": "PLATFORM-SPECIFIC",
+        "finalObservedStatus": "skip",
+        "files": [],
+        "classificationNote": "macOS/Unix socket 分支在 Windows 上按平台门控；Windows named-pipe 分支有正向覆盖。macOS transcriber/Command Line Tools 查找通过注入式平台夹具验证。"
+      },
+      {
+        "test": "long worktree homes get isolated sockets within Darwin's limit",
+        "c2Group": "macos_or_unix_socket_specific",
+        "c2Classification": "A — macOS/Unix socket 专项",
+        "releaseDStatus": "PLATFORM-SPECIFIC",
+        "finalObservedStatus": "skip",
+        "files": [],
+        "classificationNote": "macOS/Unix socket 分支在 Windows 上按平台门控；Windows named-pipe 分支有正向覆盖。macOS transcriber/Command Line Tools 查找通过注入式平台夹具验证。"
+      },
+      {
+        "test": "detectGit on macOS > reports git from the Command Line Tools",
+        "c2Group": "macos_or_unix_socket_specific",
+        "c2Classification": "A — macOS/Unix socket 专项",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "macOS/Unix socket 分支在 Windows 上按平台门控；Windows named-pipe 分支有正向覆盖。macOS transcriber/Command Line Tools 查找通过注入式平台夹具验证。"
+      },
+      {
+        "test": "detectGit on macOS > passes on the reason when the tools exist but git refuses to run",
+        "c2Group": "macos_or_unix_socket_specific",
+        "c2Classification": "A — macOS/Unix socket 专项",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "macOS/Unix socket 分支在 Windows 上按平台门控；Windows named-pipe 分支有正向覆盖。macOS transcriber/Command Line Tools 查找通过注入式平台夹具验证。"
+      },
+      {
+        "test": "macOS looks in Chrome's and Chromium's folders, system-level first",
+        "c2Group": "macos_or_unix_socket_specific",
+        "c2Classification": "A — macOS/Unix socket 专项",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "macOS/Unix socket 分支在 Windows 上按平台门控；Windows named-pipe 分支有正向覆盖。macOS transcriber/Command Line Tools 查找通过注入式平台夹具验证。"
+      },
+      {
+        "test": "rejects a preexisting symlink or shared socket directory",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "PLATFORM-SPECIFIC",
+        "finalObservedStatus": "skip",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "writeAttachmentsIntoWorktree > reports which source is missing, a folder or unreadable, before writing anything",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "pathIsMissing > a symlink to a deleted target is missing",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "removing a turned-off extension fails when its files cannot be deleted",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "state that cannot be read is left as is, and no onInstalled fires on a guess",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "a changed, added, missing or symlinked file turns a signed extension off",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "an install with no record turns off when it holds a symlink",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "a version folder that is a symlink is never loaded",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "installedExtensionIds > is empty when the install folder does not exist, and throws when it cannot be read",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "auth token storage > atomically stores credentials only in the test Paradev home",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "auth token storage > quarantines a symlink without modifying its target",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "auth token storage > does not report sign-out when the credential cannot be cleared",
+        "c2Group": "symlink_or_chmod_windows_environment",
+        "c2Classification": "B — Windows symlink 权限/chmod 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "无特权 Windows 使用 junction/icacls 能力探针等价验证 reparse point、权限拒绝和文件锁语义；确实只属于 POSIX socket 安全模型的用例保留平台门控。"
+      },
+      {
+        "test": "cjs bundle > an extension message must come from the extension it names",
+        "c2Group": "browser_extension_patch_assertions",
+        "c2Classification": "E — 浏览器扩展补丁验证不一致，需专项上游审计",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "cjs bundle > activeTab starts only from a click on the extension's button or menu",
+        "c2Group": "browser_extension_patch_assertions",
+        "c2Classification": "E — 浏览器扩展补丁验证不一致，需专项上游审计",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "cjs bundle > with no window open, windows.getCurrent fails as in Chrome instead of answering null",
+        "c2Group": "browser_extension_patch_assertions",
+        "c2Classification": "E — 浏览器扩展补丁验证不一致，需专项上游审计",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "cjs bundle > menu items are announced on each change, update edits one, and restored items come back unannounced",
+        "c2Group": "browser_extension_patch_assertions",
+        "c2Classification": "E — 浏览器扩展补丁验证不一致，需专项上游审计",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "esm bundle > an extension message must come from the extension it names",
+        "c2Group": "browser_extension_patch_assertions",
+        "c2Classification": "E — 浏览器扩展补丁验证不一致，需专项上游审计",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "esm bundle > activeTab starts only from a click on the extension's button or menu",
+        "c2Group": "browser_extension_patch_assertions",
+        "c2Classification": "E — 浏览器扩展补丁验证不一致，需专项上游审计",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "esm bundle > with no window open, windows.getCurrent fails as in Chrome instead of answering null",
+        "c2Group": "browser_extension_patch_assertions",
+        "c2Classification": "E — 浏览器扩展补丁验证不一致，需专项上游审计",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "esm bundle > menu items are announced on each change, update edits one, and restored items come back unannounced",
+        "c2Group": "browser_extension_patch_assertions",
+        "c2Classification": "E — 浏览器扩展补丁验证不一致，需专项上游审计",
+        "releaseDStatus": "FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "扩展补丁断言已从脆弱文本匹配升级为结构化函数/语义验证，并补充依赖版本、lockfile、patchedDependencies、Bun patch marker 与最终 asar 字节一致性检查；CJS/ESM 补丁一致性测试通过。"
+      },
+      {
+        "test": "a host is found only for an extension its manifest allows",
+        "c2Group": "native_messaging_posix_fake_host",
+        "c2Classification": "A/B — POSIX fake host 与目录 manifest 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "fake native host 在 Windows 使用真实 .cmd 启动器与 cmd.exe 参数模型验证；注册表 manifest 查找的 Windows 专项测试通过。"
+      },
+      {
+        "test": "a host starts with the extension's origin in its own folder and echoes queued messages",
+        "c2Group": "native_messaging_posix_fake_host",
+        "c2Classification": "A/B — POSIX fake host 与目录 manifest 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "fake native host 在 Windows 使用真实 .cmd 启动器与 cmd.exe 参数模型验证；注册表 manifest 查找的 Windows 专项测试通过。"
+      },
+      {
+        "test": "unloading the extension stops its hosts without touching another context's",
+        "c2Group": "native_messaging_posix_fake_host",
+        "c2Classification": "A/B — POSIX fake host 与目录 manifest 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "fake native host 在 Windows 使用真实 .cmd 启动器与 cmd.exe 参数模型验证；注册表 manifest 查找的 Windows 专项测试通过。"
+      },
+      {
+        "test": "a host that stops reading is stopped instead of buffering without limit",
+        "c2Group": "native_messaging_posix_fake_host",
+        "c2Classification": "A/B — POSIX fake host 与目录 manifest 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "fake native host 在 Windows 使用真实 .cmd 启动器与 cmd.exe 参数模型验证；注册表 manifest 查找的 Windows 专项测试通过。"
+      },
+      {
+        "test": "a host that closes its input ends the port and is stopped",
+        "c2Group": "native_messaging_posix_fake_host",
+        "c2Classification": "A/B — POSIX fake host 与目录 manifest 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "fake native host 在 Windows 使用真实 .cmd 启动器与 cmd.exe 参数模型验证；注册表 manifest 查找的 Windows 专项测试通过。"
+      },
+      {
+        "test": "a host that cannot start says why",
+        "c2Group": "native_messaging_posix_fake_host",
+        "c2Classification": "A/B — POSIX fake host 与目录 manifest 语义",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "fake native host 在 Windows 使用真实 .cmd 启动器与 cmd.exe 参数模型验证；注册表 manifest 查找的 Windows 专项测试通过。"
+      },
+      {
+        "test": "resolvePresetIconKey > infers the icon from command paths for unlinked presets",
+        "c2Group": "stale_or_fixture_tests",
+        "c2Classification": "C — 测试夹具/品牌/环境过期",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "catalog 收缩、品牌改名、本地 controld 端口和新增 tRPC provider 依赖均已按当前生产契约更新夹具，关键断言未放宽。"
+      },
+      {
+        "test": "resolveScreenshotsDir > a machine with no screenshots folder gets the Paradev one",
+        "c2Group": "stale_or_fixture_tests",
+        "c2Classification": "C — 测试夹具/品牌/环境过期",
+        "releaseDStatus": "REPLACED-WITH-EQUIVALENT-COVERAGE",
+        "finalObservedStatus": "not-observed",
+        "files": [],
+        "classificationNote": "产品品牌已改为 YanhuoRemote Screenshots，同时保留 Superset Screenshots legacy 识别；同名新断言及 legacy 断言在最终套件通过。"
+      },
+      {
+        "test": "parseAuthDeepLink > redeems a community ticket only with the originating desktop proof",
+        "c2Group": "stale_or_fixture_tests",
+        "c2Classification": "C — 测试夹具/品牌/环境过期",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "catalog 收缩、品牌改名、本地 controld 端口和新增 tRPC provider 依赖均已按当前生产契约更新夹具，关键断言未放宽。"
+      },
+      {
+        "test": "names an existing session by the title its host reports",
+        "c2Group": "stale_or_fixture_tests",
+        "c2Classification": "C — 测试夹具/品牌/环境过期",
+        "releaseDStatus": "TEST-FIXTURE-FIXED",
+        "finalObservedStatus": "pass",
+        "files": [],
+        "classificationNote": "catalog 收缩、品牌改名、本地 controld 端口和新增 tRPC provider 依赖均已按当前生产契约更新夹具，关键断言未放宽。"
+      },
+      {
+        "test": "telemetryGatedTransport > reads the setting for every envelope, so sessions stop once it is off",
+        "c2Group": "misc_platform_or_environment",
+        "c2Classification": "C — 产品 intentional behavior 与旧测试冲突",
+        "releaseDStatus": "REPLACED-WITH-EQUIVALENT-COVERAGE",
+        "finalObservedStatus": "not-observed",
+        "files": [],
+        "classificationNote": "本 fork telemetry 永久关闭；桌面接线测试改为“无 DO_NOT_TRACK 也绝不发送/入队”，动态 per-envelope gate 行为由 packages/shared/src/sentry-gate.test.ts 的等价可变开关覆盖。"
+      },
+      {
+        "test": "isValidWindowState > valid window states > should accept MAX_SAFE_INTEGER dimensions",
+        "c2Group": "misc_platform_or_environment",
+        "c2Classification": "C — 产品 intentional behavior 与旧测试冲突",
+        "releaseDStatus": "REPLACED-WITH-EQUIVALENT-COVERAGE",
+        "finalObservedStatus": "not-observed",
+        "files": [],
+        "classificationNote": "生产明确 16384 DIP 上限以防 Chromium 溢出持久化；替代覆盖为 16384 边界接受、16385 与 MAX_SAFE_INTEGER 维度拒绝，x/y 多显示器坐标仍不封顶。"
+      }
+    ]
+  },
+  "skippedTests": {
+    "count": 8,
+    "names": [
+      "build-bundled-pdev > extracts the pdev folder from a release tarball",
+      "build-bundled-pdev > downloads the release archive and checks its SHA-256",
+      "build-bundled-pdev > downloads again when a cached bundle was not verified with the pinned SHA-256",
+      "preserves existing short socket paths",
+      "long worktree homes get isolated sockets within Darwin's limit",
+      "bounds socket paths even when TMPDIR is too long",
+      "rejects a preexisting symlink or shared socket directory",
+      "pathIsMissing > a stat failure from an overlong path does not count as missing"
+    ],
+    "explanation": "全部为经能力探针或平台语义确认的 POSIX/macOS 专项用例；Windows 可执行的等价权限、哈希完整性、本地复制、named-pipe/权限拒绝路径均在同一最终套件中通过。"
+  },
+  "executionErrorResolution": {
+    "priorError": "pty-crash-ports-patch.test.ts module-load ENOENT for node-pty/src/unix/spawn-helper.cc",
+    "rootCause": "当前产品使用 @lydell/node-pty 精简预编译分发，不包含旧补丁源码树；darwin 预编译 helper 二进制也未携带 task_set_exception_ports。旧 guard 在当前依赖架构下不可能通过，且以模块加载错误而非普通断言呈现。",
+    "resolution": "替换为当前平台分发契约测试；生产代码不再声称 slim prebuilt 是 patched source package；macOS crash-port 限制明确披露。",
+    "evidence": "docs/rc-d-final-evidence/run-d1-20261223/pty-crash-port-distribution-analysis.md"
+  },
+  "noUnmappedFailures": true,
+  "authoritativeFailureCount": 0,
+  "evidence": {
+    "map": "docs/rc-d-final-evidence/run-d1-20261223/regression-map-c2-77-final.json",
+    "priorityMap": "docs/rc-d-final-evidence/run-d1-20261223/regression-map-priority19-final.json",
+    "rules": "docs/rc-d-final-evidence/run-d1-20261223/regression-classification-rules.json",
+    "positiveControl": "docs/rc-d-final-evidence/run-d1-20261223/renderer-safety-positive-control.log"
+  },
+  "scopeLimitations": {
+    "desktopSuiteOnly": true,
+    "agentSetupShellWrappers": {
+      "command": "cd paradev-build/packages/agent-setup && bun test src/shell-wrappers.test.ts",
+      "observedOnWindows": {
+        "pass": 22,
+        "fail": 11,
+        "total": 33,
+        "exitCode": 1
+      },
+      "classificationFile": "docs/rc-d-final-evidence/run-d1-20261223/shell-wrappers-windows-classification.json",
+      "impact": "not part of apps/desktop bun test; classified as stale managed-binary fixtures, POSIX-platform integration boundaries, and two fixture bugs; not a Release-D Windows regression but follow-up test debt"
+    }
+  }
+}
