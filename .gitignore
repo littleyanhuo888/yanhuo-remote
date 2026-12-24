@@ -30,6 +30,28 @@ build/
 release/
 tmp/
 .tmp-test/
+.tmp-validation/
+__pycache__/
+*.pyc
+
+# ===== Worktree 与历史副本 =====
+.worktrees/
+historical-worktrees/
+
+# ===== Yanhuo Coder 本地构建候选、虚拟环境与子目录独立 workflow =====
+yanhuo-coder/dist-candidate-*/
+yanhuo-coder/.venv-*/
+yanhuo-coder/.github/
+
+# ===== 验收原始大体积证据与中间采样输出（仅提交脱敏摘要报告） =====
+docs/rc-final-evidence/
+docs/rc-b-final-evidence/
+docs/rc-b-independent-evidence-audit/
+docs/rc-c-final-evidence/
+docs/rc-d-final-evidence/
+docs/rc-phase4-evidence/
+docs/level4-desktop-evidence/
+tools/perf-switch/*.json
 
 # ===== 日志 =====
 *.log
