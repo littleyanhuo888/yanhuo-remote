@@ -1,0 +1,81 @@
+import { McpError } from "./errors";
+import type { McpServerConfig } from "./types";
+
+export type McpResolvedTransport = "stdio" | "http";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Resolve which transport a config uses. An explicit `type` always wins;
+ * otherwise a non-empty `command` implies stdio (backwards compatible) and a
+ * non-empty `url` implies the Streamable HTTP transport. When neither is set
+ * the resolution falls back to stdio so validation can report the missing
+ * command with a useful message.
+ */
+export function resolveMcpTransport(config: McpServerConfig): McpResolvedTransport {
+  if (config.type === "http" || config.type === "streamable-http") return "http";
+  if (config.type === "stdio") return "stdio";
+  if (typeof config.command === "string" && config.command.trim()) return "stdio";
+  if (typeof config.url === "string" && config.url.trim()) return "http";
+  return "stdio";
+}
+
+const KNOWN_TRANSPORT_TYPES = new Set(["stdio", "http", "streamable-http"]);
+
+/**
+ * Validate an MCP server config for either transport. Throws `config_error`
+ * McpErrors with messages that never include header values or URL credentials.
+ */
+export function validateMcpServerConfig(config: McpServerConfig): void {
+  if (!config || typeof config !== "object") throw new McpError("config_error", "MCP server config must be an object");
+  if (typeof config.name !== "string" || !config.name.trim()) throw new McpError("config_error", "MCP server name is empty");
+
+  if (config.type !== undefined) {
+    if (typeof config.type !== "string" || !KNOWN_TRANSPORT_TYPES.has(config.type)) {
+      const hint = (config.type as string) === "sse"
+        ? " (the deprecated 2024-11-05 HTTP+SSE transport is not supported; use 'http' for the Streamable HTTP transport)"
+        : "";
+      throw new McpError(
+        "config_error",
+        `MCP server ${config.name} has unsupported transport type ${JSON.stringify(config.type)}; supported types: stdio, http, streamable-http${hint}`,
+      );
+    }
+  }
+
+  if (config.args !== undefined && (!Array.isArray(config.args) || config.args.some((arg) => typeof arg !== "string"))) {
+    throw new McpError("config_error", `MCP server ${config.name} args must be a string array`);
+  }
+  if (config.env !== undefined) {
+    if (!isRecord(config.env) || Object.values(config.env).some((value) => typeof value !== "string")) {
+      throw new McpError("config_error", `MCP server ${config.name} env values must be strings`);
+    }
+  }
+  if (config.headers !== undefined) {
+    if (!isRecord(config.headers) || Object.values(config.headers).some((value) => typeof value !== "string")) {
+      throw new McpError("config_error", `MCP server ${config.name} headers values must be strings`);
+    }
+  }
+
+  const transport = resolveMcpTransport(config);
+  if (transport === "stdio") {
+    if (typeof config.command !== "string" || !config.command.trim()) {
+      throw new McpError("config_error", `MCP server ${config.name} has an empty command`);
+    }
+    return;
+  }
+
+  if (typeof config.url !== "string" || !config.url.trim()) {
+    throw new McpError("config_error", `MCP server ${config.name} uses the HTTP transport but has an empty url`);
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(config.url);
+  } catch {
+    throw new McpError("config_error", `MCP server ${config.name} has an invalid url (cannot be parsed)`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new McpError("config_error", `MCP server ${config.name} url must use http or https, got ${JSON.stringify(parsed.protocol)}`);
+  }
+}

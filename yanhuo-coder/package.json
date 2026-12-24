@@ -1,0 +1,43 @@
+{
+  "name": "yanhuo-coder",
+  "version": "0.2.0",
+  "description": "Yanhuo Coder independent coding agent CLI with native ACP support",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "yanhuo": "./apps/cli/src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "test:unit": "bun test tests/unit",
+    "test:integration": "bun test tests/integration",
+    "test:benchmark": "bun test tests/benchmarks",
+    "test:context": "bun test tests/unit/context.test.ts && bun test ./tests/stress/context-stress.ts --timeout 60000",
+    "test:recovery": "bun test tests/unit/sessions.test.ts tests/integration/context-recovery.test.ts --timeout 60000",
+    "test:permissions": "bun test tests/unit/permissions.test.ts tests/unit/permissions-hardening.test.ts",
+    "test:subagents": "bun test tests/unit/subagents.test.ts tests/integration/subagents-mcp-skills.test.ts --timeout 60000",
+    "benchmark": "bun scripts/coding-benchmark.ts",
+    "test:acp": "bun test tests/integration/acp.test.ts tests/integration/acp-server.test.ts tests/integration/acp-runtime.test.ts tests/integration/acp-real-client.test.ts",
+    "test:binary": "bun test tests/integration/acp-binary.test.ts",
+    "build": "bun scripts/build.ts",
+    "build:windows": "bun scripts/build.ts windows-x64",
+    "build:linux": "bun scripts/build.ts linux-x64",
+    "build:linux-arm64": "bun scripts/build.ts linux-arm64",
+    "doctor": "bun apps/cli/src/main.ts doctor",
+    "benchmark:performance": "bun scripts/benchmark.ts",
+    "acceptance": "bun scripts/acceptance.ts",
+    "acceptance:real-model": "bun scripts/real-model-acceptance.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "1.2.21",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "bun": ">=1.2.0",
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "undici": "6.21.1"
+  }
+}

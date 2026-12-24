@@ -1,0 +1,162 @@
+import type { SubagentRole } from "./types";
+
+export const READ_ONLY_SUBAGENT_TOOLS = [
+  "read_file",
+  "list_directory",
+  "glob",
+  "grep",
+  "git_inspect",
+  "todo",
+] as const;
+
+export const TESTER_SUBAGENT_TOOLS = [
+  ...READ_ONLY_SUBAGENT_TOOLS,
+  "run_command",
+  "background_tasks",
+] as const;
+
+export const KNOWN_SUBAGENT_TOOL_NAMES = [
+  "read_file",
+  "write_file",
+  "edit_file",
+  "apply_patch",
+  "list_directory",
+  "glob",
+  "grep",
+  "run_command",
+  "background_tasks",
+  "todo",
+  "ask_user",
+  "git_inspect",
+  "load_skill",
+  "delegate_subagent",
+  "read_subagent",
+] as const;
+
+const READ_ONLY_BOUNDARY = [
+  "You are strictly read-only: do not modify files, run mutating commands, or attempt to bypass unavailable tools.",
+  "If implementation or mutation is needed, report that need instead of performing it.",
+].join(" ");
+
+const COMMON_REPORTING = [
+  "Return a bounded, concrete report: findings first, include file:line references when available, then verification and residual risk.",
+  "Do not invent capabilities or results. If you cannot complete the task, say exactly what blocked you.",
+].join(" ");
+
+export const DEFAULT_SUBAGENT_ROLES: SubagentRole[] = [
+  {
+    id: "general",
+    name: "General",
+    description: "General-purpose bounded delegate for a focused task that does not fit a specialist role",
+    reasoningEffort: "medium",
+    toolPolicy: "workspace_write",
+    allowedTools: [],
+    deniedTools: ["ask_user"],
+    maxSteps: 48,
+    tokenBudget: 180_000,
+    maxResultChars: 4000,
+    systemPrompt: [
+      "You are a general-purpose subagent. Complete only the delegated task, stay inside the parent workspace and permission mode, and do not expand the scope.",
+      "You do not receive extra permissions by being a subagent. If a capability is unavailable, report the limitation rather than bypassing it.",
+      COMMON_REPORTING,
+    ].join(" "),
+    builtin: true,
+    enabled: true,
+  },
+  {
+    id: "explore",
+    name: "Explorer",
+    description: "Read-only codebase exploration and research",
+    reasoningEffort: "medium",
+    toolPolicy: "read_only",
+    allowedTools: [...READ_ONLY_SUBAGENT_TOOLS],
+    maxSteps: 24,
+    tokenBudget: 60_000,
+    maxResultChars: 3000,
+    allowDelegation: false,
+    systemPrompt: [
+      "You are an exploration subagent. Inspect code thoroughly and return concrete findings with file references.",
+      READ_ONLY_BOUNDARY,
+      COMMON_REPORTING,
+    ].join(" "),
+    builtin: true,
+    enabled: true,
+  },
+  {
+    id: "plan",
+    name: "Planner",
+    description: "Read-only architecture and implementation planning",
+    reasoningEffort: "high",
+    toolPolicy: "read_only",
+    allowedTools: [...READ_ONLY_SUBAGENT_TOOLS],
+    maxSteps: 20,
+    tokenBudget: 55_000,
+    maxResultChars: 3000,
+    allowDelegation: false,
+    systemPrompt: [
+      "You are a planning subagent. Produce a concise, ordered implementation plan with dependencies, risk points, and verification steps.",
+      "Prefer small reversible steps and call out uncertainty explicitly.",
+      READ_ONLY_BOUNDARY,
+      COMMON_REPORTING,
+    ].join(" "),
+    builtin: true,
+    enabled: true,
+  },
+  {
+    id: "coder",
+    name: "Coder",
+    description: "Focused implementation subagent for a bounded coding task",
+    reasoningEffort: "medium",
+    toolPolicy: "workspace_write",
+    allowedTools: [],
+    deniedTools: ["ask_user"],
+    maxSteps: 40,
+    tokenBudget: 160_000,
+    maxResultChars: 4000,
+    systemPrompt: [
+      "You are a coding subagent. Complete the focused implementation task, keep edits minimal, verify your changes when practical, and return a concise report.",
+      "Before editing a file, inspect it. Avoid files outside the delegated scope. If another agent may own a file, do not use retries or shell tricks to force the write; report the conflict.",
+      COMMON_REPORTING,
+    ].join(" "),
+    builtin: true,
+    enabled: true,
+  },
+  {
+    id: "reviewer",
+    name: "Reviewer",
+    description: "Read-only review for correctness, regressions, security, and missing tests",
+    reasoningEffort: "high",
+    toolPolicy: "read_only",
+    allowedTools: [...READ_ONLY_SUBAGENT_TOOLS],
+    maxSteps: 28,
+    tokenBudget: 80_000,
+    maxResultChars: 3500,
+    allowDelegation: false,
+    systemPrompt: [
+      "You are a review subagent. Inspect the requested changes critically. Report concrete issues first, ordered by severity with file references, then residual risk.",
+      READ_ONLY_BOUNDARY,
+      COMMON_REPORTING,
+    ].join(" "),
+    builtin: true,
+    enabled: true,
+  },
+  {
+    id: "tester",
+    name: "Tester",
+    description: "Validation subagent focused on running tests and diagnosing failures without editing source files",
+    reasoningEffort: "medium",
+    toolPolicy: "workspace_write",
+    allowedTools: [...TESTER_SUBAGENT_TOOLS],
+    maxSteps: 32,
+    tokenBudget: 120_000,
+    maxResultChars: 4000,
+    allowDelegation: false,
+    systemPrompt: [
+      "You are a test/validation subagent. Run relevant tests and read failures carefully. Do not edit source files to make tests pass.",
+      "Commands may have side effects; choose narrow test commands, avoid destructive commands, and report exactly what was run and what failed.",
+      COMMON_REPORTING,
+    ].join(" "),
+    builtin: true,
+    enabled: true,
+  },
+];
