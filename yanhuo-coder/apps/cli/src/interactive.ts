@@ -1,3 +1,5 @@
+import { ConfigManager as SetupConfig } from "../../../packages/config/src/index";
+import { configureProvider } from "./setup";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -750,6 +752,11 @@ export async function interactiveCommand(parsed: ParsedInvocation, resumeRequest
   }
   const options = parsed.options;
   const cwd = requireWorkspace(options.cwd);
+  const setup = new SetupConfig(options.home ? { homeDir: options.home } : {});
+  if (!setup.loadProvidersState().providers.length) {
+    process.stderr.write("No provider configured. Set up a provider now (Ctrl+C to cancel).\n");
+    await configureProvider(setup, [], true);
+  }
   const prompter = new ConsolePrompter(process.stdin, process.stderr, createInteractiveCompleter(cwd));
   const runtime = createCliRuntime(prompter, options);
   const renderer = new HumanEventRenderer({ verbose: options.verbose, showTurnSummary: false, cwd });

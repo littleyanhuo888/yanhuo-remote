@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -52,7 +53,33 @@ export function readJsonFileStrict<T>(file: string): T | null {
   }
 }
 
+let cachedWindowsUserSid: string | null = null;
+
+function lockConfigFile(file: string): void {
+  const system = path.join(process.env.SystemRoot || "C:/Windows", "System32");
+  if (!cachedWindowsUserSid) {
+    const user = execFileSync(
+      path.join(system, "whoami.exe"),
+      ["/user", "/fo", "csv", "/nh"],
+      { windowsHide: true, encoding: "utf8" },
+    );
+    const sid = user.match(/S-1-(?:\d+-)+\d+/)?.[0];
+    if (!sid) {
+      throw new Error(
+        "Cannot determine the current user for private configuration",
+      );
+    }
+    cachedWindowsUserSid = sid;
+  }
+  execFileSync(
+    path.join(system, "icacls.exe"),
+    [file, "/inheritance:r", "/grant:r", `*${cachedWindowsUserSid}:F`],
+    { windowsHide: true, stdio: "pipe" },
+  );
+}
+
 export interface AtomicWriteOptions {
+  privateConfig?: boolean;
   /** Required final POSIX mode. Existing ordinary files retain their mode when omitted. */
   mode?: number;
 }
@@ -89,6 +116,9 @@ export function writeFileAtomic(
   try {
     const fd = fs.openSync(temp, "wx", 0o600);
     try {
+      if (process.platform === "win32" && options.privateConfig) {
+        lockConfigFile(temp);
+      }
       const buffer = typeof data === "string" ? Buffer.from(data, "utf8") : data;
       let written = 0;
       while (written < buffer.length) {

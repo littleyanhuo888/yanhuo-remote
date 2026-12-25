@@ -34,6 +34,7 @@ export interface PickerItem<T = string> {
 }
 
 export interface PickerOptions<T = string> {
+  context?: string;
   title: string;
   subtitle?: string;
   placeholder?: string;
@@ -428,6 +429,9 @@ export async function runRawPickerSession<T>(
   closeSignal?: AbortSignal,
 ): Promise<PickerResult<T>> {
   const capabilities = options.capabilities ?? detectTerminalCapabilities(output as unknown as { isTTY?: boolean; columns?: number; write(text: string): unknown }, process.env);
+  if (options.context) {
+    output.write(`${sanitizeTerminalOutput(options.context)}\n`);
+  }
   let allItems = [...options.items];
   let query = options.initialQuery ?? "";
   let filtered = filterPickerItems(allItems, query);

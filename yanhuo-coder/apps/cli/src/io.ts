@@ -250,6 +250,29 @@ export class ConsolePrompter {
     return this.questionDetailed(prompt).then((result) => result.answer);
   }
 
+  private pipedLines?: AsyncIterableIterator<string>;
+
+  async readAnswer(prompt: string): Promise<ConsoleQuestionResult> {
+    if (this.isTTY) return this.questionDetailed(prompt);
+    if (this.closed) throw new Error("input is closed");
+    if (!this.pipedLines) {
+      this.rl = readline.createInterface({
+        input: this.input,
+        terminal: false,
+        crlfDelay: Infinity,
+      });
+      this.pipedLines = this.rl[Symbol.asyncIterator]();
+    }
+    const { value, done } = await this.pipedLines.next();
+    return {
+      answer: value ?? "",
+      cancelled: Boolean(done),
+      closed: Boolean(done),
+      interrupted: false,
+      hadText: Boolean(value),
+    };
+  }
+
   questionDetailed(prompt: string): Promise<ConsoleQuestionResult> {
     if (this.closed) return Promise.reject(new Error("input is closed"));
     if (!this.isTTY) return Promise.reject(new Error("interactive input requires a TTY"));

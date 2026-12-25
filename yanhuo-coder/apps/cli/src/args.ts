@@ -215,6 +215,12 @@ Usage:
   yanhuo resume [session-id]     Resume a session interactively
   yanhuo sessions [list]         List sessions
   yanhuo models [--discover]     List configured or discovered models
+  yanhuo init                    Configure a provider and default model
+  yanhuo provider add [id]       Add a provider securely
+  yanhuo provider list           List configured providers
+  yanhuo provider use <id>       Select a provider
+  yanhuo provider remove <id>    Remove a provider
+  yanhuo config get|set <key> [value]  providerId, model, reasoningEffort
   yanhuo providers               List configured providers
   yanhuo config [show|path]      Print redacted effective configuration
   yanhuo doctor                  Diagnose installation and configuration
@@ -259,7 +265,9 @@ List configured models. --discover queries provider model endpoints when support
   providers: `yanhuo providers [--json]
 
 List configured providers with credentials and header values redacted.`,
-  config: `yanhuo config [show|path] [--json]
+  init: "yanhuo init [id] [baseUrl] [model] [protocol] (API key via masked prompt or YANHUO_INIT_API_KEY)",
+  provider: "yanhuo provider add [id] [baseUrl] [model] [protocol] | list | use <id> | remove <id>",
+  config: `yanhuo config [get|set|show|path] [--json]
 
 Print the redacted effective configuration or the configuration file path.`,
   doctor: `yanhuo doctor [--cwd <dir>] [--json]

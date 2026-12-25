@@ -1,3 +1,4 @@
+import { configSelection, configureProvider } from "./setup";
 import fs from "node:fs";
 import path from "node:path";
 import { ConfigManager, type McpServerConfig, type PublicProvidersState, type YanhuoCoderConfig } from "../../../packages/config/src/index";
@@ -317,8 +318,58 @@ function configSummary(config: YanhuoCoderConfig, runtime: AgentRuntime): Record
   };
 }
 
+export async function providerCommand(
+	parsed: ParsedInvocation,
+): Promise<number> {
+	const args = parseCommandArgs(parsed.args).positionals;
+	const operation = parsed.command === "init" ? "add" : (args.shift() ?? "list");
+	if (operation === "list") {
+		return providersCommand({ ...parsed, args });
+	}
+	const manager = new ConfigManager(
+		parsed.options.home ? { homeDir: path.resolve(parsed.options.home) } : {},
+	);
+	if (operation === "add") {
+		await configureProvider(manager, args, parsed.command === "init");
+	} else {
+		const id = args[0];
+		if (
+			!id ||
+			args.length !== 1 ||
+			!manager.loadConfig().providers.some((provider) => provider.id === id)
+		) {
+			throw new CliUsageError("Choose an existing provider ID");
+		}
+		if (operation === "use") {
+			manager.setActiveSelection({ providerId: id });
+		} else if (operation === "remove") {
+			manager.removeProvider(id);
+		} else {
+			throw new CliUsageError("Use provider add, list, remove or use");
+		}
+	}
+	if (parsed.options.json) {
+		printJson({ ok: true });
+	} else {
+		print("Configuration saved.");
+	}
+	return 0;
+}
+
 export async function configCommand(parsed: ParsedInvocation): Promise<number> {
-  const args = parseCommandArgs(parsed.args);
+	const args = parseCommandArgs(parsed.args);
+	if (args.positionals[0] === "get" || args.positionals[0] === "set") {
+		const manager = new ConfigManager(
+			parsed.options.home ? { homeDir: path.resolve(parsed.options.home) } : {},
+		);
+		const value = configSelection(manager, args.positionals);
+		if (parsed.options.json) {
+			printJson({ value });
+		} else {
+			print(value);
+		}
+		return 0;
+	}
   expectSubcommand(args.positionals, ["path", "show"], "config");
   const subcommand = args.positionals[0] ?? "show";
   const configManager = new ConfigManager({ ...(parsed.options.home ? { homeDir: path.resolve(parsed.options.home) } : {}) });

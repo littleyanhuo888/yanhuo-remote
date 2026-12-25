@@ -8,6 +8,7 @@ import {
   doctorCommand,
   mcpCommand,
   memoryCommand,
+  providerCommand,
   modelsCommand,
   providersCommand,
   sessionsCommand,
@@ -61,6 +62,9 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         return await sessionsCommand(parsed);
       case "models":
         return await modelsCommand(parsed);
+      case "init":
+      case "provider":
+        return await providerCommand(parsed);
       case "providers":
         return await providersCommand(parsed);
       case "config":

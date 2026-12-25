@@ -1,3 +1,4 @@
+import { runInteractivePicker } from "./picker";
 import fs from "node:fs";
 import path from "node:path";
 import { createAgentRuntime, type AgentRuntime } from "../../../packages/runtime/src/index";
@@ -54,8 +55,35 @@ function parsePermissionChoice(answer: string): PermissionRequestResult {
   return { allowed: false, scope: "rejected" };
 }
 
-export async function promptPermission(prompter: ConsolePrompter, request: PermissionRequestInput): Promise<PermissionRequestResult> {
-  const answer = await prompter.questionDetailed(permissionPromptText(request));
+export async function promptPermission(
+  prompter: ConsolePrompter,
+  request: PermissionRequestInput,
+): Promise<PermissionRequestResult> {
+  if (prompter.canUseRawMode && process.env.TERM !== "dumb") {
+    const context = [
+      request.title,
+      request.toolName,
+      request.action,
+      request.path,
+      request.command,
+      request.description,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const result = await runInteractivePicker(prompter, {
+      title: "Confirm permission",
+      context,
+      items: [
+        { id: "deny", value: "deny", label: "Deny" },
+        { id: "once", value: "once", label: "Allow once" },
+        { id: "session", value: "session", label: "Allow for session" },
+      ],
+    });
+    return result.selected
+      ? parsePermissionChoice(result.selected.value)
+      : { allowed: false, scope: "cancelled" };
+  }
+  const answer = await prompter.readAnswer(permissionPromptText(request));
   if (answer.cancelled || answer.closed) return { allowed: false, scope: "cancelled" };
   return parsePermissionChoice(answer.answer);
 }
@@ -73,8 +101,30 @@ export async function promptAskUser(
   question: string,
   schema?: Record<string, unknown>,
 ): Promise<string> {
+  const choices = schema?.enum ?? schema?.options;
+  if (
+    prompter.canUseRawMode &&
+    process.env.TERM !== "dumb" &&
+    Array.isArray(choices) &&
+    choices.length > 0 &&
+    choices.every((choice) => typeof choice === "string")
+  ) {
+    const result = await runInteractivePicker(prompter, {
+      title: "Choose an option",
+      context: question,
+      items: choices.map((label, index) => ({
+        id: String(index),
+        label,
+        value: label,
+      })),
+    });
+    if (!result.selected) {
+      throw new Error("user input was cancelled");
+    }
+    return result.selected.value;
+  }
   const prompt = `\n[user input required]\n${question}${schemaHint(schema)}\nanswer> `;
-  const answer = await prompter.questionDetailed(prompt);
+  const answer = await prompter.readAnswer(prompt);
   if (answer.cancelled || answer.closed) throw new Error("user input was cancelled");
   return answer.answer;
 }

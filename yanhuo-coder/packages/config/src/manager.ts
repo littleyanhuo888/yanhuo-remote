@@ -303,7 +303,10 @@ export class ConfigManager {
 
 	private writeConfig(config: YanhuoCoderConfig): void {
 		ensureSecureDirectory(this.homeDir);
-		writeJsonAtomic(this.paths.configFile, config, { mode: 0o600 });
+		writeJsonAtomic(this.paths.configFile, config, {
+			mode: 0o600,
+			privateConfig: true,
+		});
 	}
 
 	private configTransaction<T>(operation: () => T): T {
