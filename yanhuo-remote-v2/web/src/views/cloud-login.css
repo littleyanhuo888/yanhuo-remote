@@ -1,0 +1,11 @@
+.cloud-login { display: grid; place-items: center; flex: 1; padding: 24px; }
+.cloud-login-card {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 360px);
+  padding: 24px;
+  background: var(--elev);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+}
+.cloud-login-title { font-size: 20px; font-weight: 700; }

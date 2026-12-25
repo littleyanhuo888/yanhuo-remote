@@ -13,6 +13,13 @@ describe('ChatV3Projection', () => {
     projection = new ChatV3Projection();
   });
 
+  it('prepends history without replacing a newer live item or duplicating it',()=>{
+    const message=(id:string, text:string,startedAtMs:number)=>envelope({type:'item',turnId:'t',item:{id,kind:'agent_message',text,startedAtMs}});
+    projection.apply(message('a','live',2));
+    projection.prepend([message('b','earlier',1),message('a','old',2)]);
+    expect(projection.viewModel().items).toMatchObject([{text:'earlier'},{text:'live'}]);
+  });
+
   it('folds user/agent messages, tools, plans and approvals into the shared view model', () => {
     projection.apply(
       envelope({

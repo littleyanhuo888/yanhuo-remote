@@ -1,3 +1,4 @@
+import { ThemeSelect } from '../ThemeSelect';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { SessionRecord, SessionsDebugResult } from '../../lib/types';
 import type { ConfigOption } from '../../lib/viewModels';
@@ -441,6 +442,7 @@ export function SettingsSheet({
           </button>
         </div>
         <div className="sheet-body">
+          <ThemeSelect />
           {session ? (
             <div className="sheet-session">
               <div className="sheet-session-title">{session.title || '未命名会话'}</div>
@@ -506,7 +508,7 @@ export function SettingsSheet({
           <div className="sheet-section">
             <div className="sheet-section-title">可用指令</div>
             {availableCommands.length === 0 ? (
-              <span className="sheet-faint-note">尚未收到 available_commands_update。</span>
+              <span className="sheet-faint-note">当前会话暂无可用快捷命令。</span>
             ) : (
               <div className="sheet-cmd-list">
                 {availableCommands.map((command) => (

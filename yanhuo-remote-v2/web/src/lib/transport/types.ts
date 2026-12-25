@@ -71,6 +71,7 @@ export interface CloudAttachmentPart {
 
 export interface CloudUserMessage extends CloudItemBase {
   kind: 'user_message';
+  clientId?: string;
   content: Array<CloudTextPart | CloudAttachmentPart>;
 }
 
@@ -99,6 +100,7 @@ export interface CloudToolContent {
 
 export interface CloudToolCall extends CloudItemBase {
   kind: 'tool_call';
+  bodyOmitted?: boolean;
   title: string;
   toolKind: string;
   toolName: string;

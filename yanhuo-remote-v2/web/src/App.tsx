@@ -1,3 +1,4 @@
+import {type View,type HistoryState,viewDepth,initialMode,readViewParam,initialView,useSplitViewport} from './lib/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { NewSessionSheet } from './components/sheets/NewSessionSheet';
@@ -13,7 +14,7 @@ import { getSharedSessionCache } from './lib/idbCache';
 import { RealtimeEventSource } from './lib/realtime';
 import { readDeepLinkTarget } from './lib/deepLink';
 import type { ImageAttachment } from './lib/media';
-import { clearConnectionSettings, listRelayProfiles, loadConnectionSettings, saveConnectionSettings, saveLastCwd } from './lib/storage';
+import { clearConnectionSettings, listRelayProfiles, saveConnectionSettings, saveLastCwd } from './lib/storage';
 import type {
   AgentStatus,
   FSListResult,
@@ -49,9 +50,9 @@ import {
 } from './lib/viewModels';
 import { useEdgeSwipeBack } from './hooks/useEdgeSwipeBack';
 import ChatView from './views/ChatView';
-import ConnectSheet, { exchangeOAuthTicket } from './views/ConnectSheet';
+import { exchangeOAuthTicket } from './views/ConnectSheet';
 import HostsView from './views/HostsView';
-import PairSheet from './views/PairSheet';
+import {ConnectionSheets,useConnectionState} from './views/ConnectionSheets';
 import SessionsView from './views/SessionsView';
 
 /* ═══════════════════════════ 常量与演示数据 ═══════════════════════════ */
@@ -123,59 +124,7 @@ function createCommandId(): string {
   return `web-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-interface View {
-  name: 'hosts' | 'sessions' | 'chat';
-  hostId?: string;
-  sessionId?: string;
-}
 
-/** history.pushState 携带的视图快照(应用内导航写入历史条目的 state)。 */
-interface HistoryState {
-  root?: boolean;
-  view?: View;
-  prevView?: View;
-}
-
-/** 视图层级深度:主机 0 / 会话 1 / 聊天 2;popstate 回放时据此判定进入动画方向。 */
-function viewDepth(candidate: View): number {
-  if (candidate.name === 'chat') {
-    return 2;
-  }
-  if (candidate.name === 'sessions') {
-    return 1;
-  }
-  return 0;
-}
-
-/** 启动模式:有完整 Relay 配置走真实模式,否则演示(行为与旧内联初始化一致)。 */
-function initialMode(): 'demo' | 'real' {
-  const saved = loadConnectionSettings();
-  return saved.relayUrl && saved.ownerToken ? 'real' : 'demo';
-}
-
-/** manifest shortcuts 声明的 ?view= 参数(挂载时解析一次)。 */
-function readViewParam(): string | null {
-  try {
-    return new URLSearchParams(window.location.search).get('view');
-  } catch {
-    return null;
-  }
-}
-
-/**
- * 初始视图:仅 hosts/sessions 两种合法值,其他一律忽略回落 hosts
- * (刷新后落在当前 URL 的兜底;chat 不可深链)。
- * sessions 快捷方式在挂载时用可解析的主机进入会话列表:
- * 演示模式取首个在线演示主机;真实模式主机尚未加载(空列表),回落 hosts。
- */
-function initialView(startMode: 'demo' | 'real'): View {
-  if (readViewParam() !== 'sessions') {
-    return { name: 'hosts' };
-  }
-  const pool = startMode === 'demo' ? DEMO_HOSTS : [];
-  const host = pool.find((item) => item.online) ?? pool[0];
-  return host ? { name: 'sessions', hostId: host.id } : { name: 'hosts' };
-}
 
 interface Toast {
   id: number;
@@ -300,35 +249,14 @@ function matchEchoedOptimistic(items: ChatViewModel['items'], entries: Optimisti
 }
 
 /** 读取当前 URL 的 #connect= 是否待消费(仅判断存在性,不触碰内容;token 永不日志)。 */
-function hasConnectHash(): boolean {
-  try {
-    return window.location.hash.startsWith('#connect=');
-  } catch {
-    return false;
-  }
-}
 
-/** split 双栏断点:≥900px 宽且 ≥600px 高(平板/折叠屏/桌面窗口)。 */
-const SPLIT_MEDIA_QUERY = '(min-width: 900px) and (min-height: 600px)';
-
-function detectSplitViewport(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false;
-  }
-  try {
-    return window.matchMedia(SPLIT_MEDIA_QUERY).matches;
-  } catch {
-    return false;
-  }
-}
 
 /* ═══════════════════════════ App 外壳 ═══════════════════════════ */
 
 export default function App() {
-  const [settings, setSettings] = useState<ConnectionSettings>(() => loadConnectionSettings());
-  const [mode, setMode] = useState<'demo' | 'real'>(initialMode);
+  const {settings,setSettings,mode,setMode,connectOpen,setConnectOpen,pairOpen,setPairOpen}=useConnectionState();
 
-  const [view, setView] = useState<View>(() => initialView(initialMode()));
+  const [view, setView] = useState<View>(() => initialView(initialMode(), DEMO_HOSTS));
   /** 导航方向:前进/返回,决定视图进入动画的滑入方向(app-view / app-view-back)。 */
   const [navDir, setNavDir] = useState<'fwd' | 'back'>('fwd');
   const [hosts, setHosts] = useState<HostSummary[]>([]);
@@ -368,8 +296,7 @@ export default function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   // 一键绑定:#connect= 随页面加载到达时直接打开连接弹层,由弹层在初始化第一时间剥离并消费 hash。
-  const [connectOpen, setConnectOpen] = useState(hasConnectHash);
-  const [pairOpen, setPairOpen] = useState(false);
+
 
   /* ═══════ SA-26:聊天历史分页/blob/乐观发送 ═══════ */
   const [hasEarlier, setHasEarlier] = useState(false);
@@ -2132,26 +2059,7 @@ export default function App() {
   }, [mode, hosts, navigate, loadSessions]);
 
   /* ═══════ SA-26:双栏布局(≥900px 宽且 ≥600px 高;sessions/chat 且有 host 时启用) ═══════ */
-  const [splitViewport, setSplitViewport] = useState(detectSplitViewport);
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return undefined;
-    }
-    let media: MediaQueryList | null = null;
-    try {
-      media = window.matchMedia(SPLIT_MEDIA_QUERY);
-    } catch {
-      return undefined;
-    }
-    const update = () => setSplitViewport(media?.matches === true);
-    update();
-    if (typeof media.addEventListener === 'function') {
-      media.addEventListener('change', update);
-      return () => media?.removeEventListener('change', update);
-    }
-    return undefined;
-  }, []);
-
+  const splitViewport = useSplitViewport();
   const splitActive = splitViewport && (view.name === 'sessions' || view.name === 'chat') && Boolean(currentHost);
 
   /* ═══════ SA-26:边缘侧滑返回(hook 内已自判 coarse pointer;hosts 根与 split 禁用) ═══════ */
@@ -2366,7 +2274,7 @@ export default function App() {
         onRefresh={handleUsageRefresh}
       />
 
-      <ConnectSheet
+      <ConnectionSheets pairOpen={pairOpen} closePair={handleClosePair}
         open={connectOpen}
         settings={settings}
         onClose={handleCloseConnect}
@@ -2375,8 +2283,6 @@ export default function App() {
         onSelectProfile={handleSelectProfile}
         onRemoveProfile={handleRemoveProfile}
       />
-
-      <PairSheet open={pairOpen} settings={settings} onClose={handleClosePair} />
 
       <div className="app-toasts" aria-live="polite">
         {toasts.map((toast) => (

@@ -124,7 +124,7 @@ describe('ControlCloudTransport tRPC wire format', () => {
     } as never);
   });
 
-  it('encodes inputs as superjson envelopes and unwraps superjson responses', async () => {
+  it('encodes chat-v3 queries as plain JSON and unwraps superjson responses', async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse([{ result: { data: { json: [{ sessionId: 's1', scopeId: 'w1', harness: 'claude-code', status: 'running', updatedAt: 1, live: true }] } } }]),
     );
@@ -136,9 +136,30 @@ describe('ControlCloudTransport tRPC wire format', () => {
     const [url, init] = (fetchMock.mock.calls as unknown as Array<[unknown, RequestInit?]>)[0] as [unknown, RequestInit];
     expect(String(url)).toContain('/hosts/org%3Amachine/chat-v3/trpc/listSessions');
     expect(String(url)).toContain('batch=1');
-    const body = JSON.parse(String(init.body)) as Record<string, { json?: unknown }>;
-    expect(body['0']?.json).toEqual({ limit: 100 });
+    expect(init.method).toBe('GET');
+    expect(JSON.parse(new URL(String(url), 'http://localhost').searchParams.get('input')!)).toEqual({0:{limit:100}});
     expect(new Headers(init.headers).get('authorization')).toMatch(/^Bearer eyJ/);
+  });
+
+  it('keeps the directory on the selected host and sends plain session mutations', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => jsonResponse([{ result: { data: { json: [] } } }]));
+    vi.stubGlobal('fetch', fetchMock);
+    const { cloudTransport } = await import('./cloud');
+    await cloudTransport.listAgents('org:b');
+    const url = new URL(fetchMock.mock.calls[0]![0], 'http://localhost');
+    expect(url.pathname).toBe('/hosts/org%3Ab/trpc/agents.installedChatAgents');
+    expect(JSON.parse(url.searchParams.get('input')!)).toEqual({0:{json:{}}});
+    await cloudTransport.createSession('org:b', 'w', 'yanhuo-coder-acp');
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body as string)[0]).toMatchObject({workspaceId:'w',harness:'yanhuo-coder-acp'});
+  });
+
+  it('uploads images only to the selected host and keeps retry IDs stable',async()=>{
+    const fetchMock=vi.fn(async (url:string,_init:RequestInit)=>jsonResponse([{result:{data:url.includes('attachments.upload')?{json:{attachmentId:'file'}}:{ok:true}}}]));
+    vi.stubGlobal('fetch',fetchMock);
+    const {cloudTransport}=await import('./cloud');
+    await cloudTransport.prompt('org:b','s','',[{id:'img',name:'image.png',size:1,mimeType:'image/png',width:1,height:1,base64:'YQ==',previewUrl:'blob:fixture'}],'retry-id');
+    expect(fetchMock.mock.calls[0]![0]).toContain('/hosts/org%3Ab/trpc/attachments.upload');
+    expect(JSON.parse(String(fetchMock.mock.calls[1]![1].body))[0]).toMatchObject({commandId:'retry-id',clientId:'retry-id',content:[{attachmentId:'file'}]});
   });
 
   it('surfaces superjson error envelopes as Error messages', async () => {

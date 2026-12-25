@@ -12,6 +12,7 @@ import {
 } from '../lib/storage';
 import type { RelayProfile } from '../lib/storage';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { ThemeSelect } from '../components/ThemeSelect';
 import '../components/sheets/dirPicker.css';
 
 export interface ConnectSheetProps {
@@ -427,12 +428,25 @@ export function ConnectSheet({ open, settings, onClose, onSave, onUseDemo, onSel
     };
   }, [open, relayUrl]);
 
+  const [removing, setRemoving] = useState<RelayProfile | null>(null);
+  useEffect(() => {
+    if (!open) setRemoving(null);
+  }, [open]);
+
   const rootRef = useRef<HTMLDivElement | null>(null);
   const focusTrap = useFocusTrap<HTMLDivElement>({
-    active: open,
+    active: open && !removing,
     containerRef: rootRef,
     initialFocus: () => rootRef.current,
     onClose,
+  });
+
+  const confirmRef = useRef<HTMLDivElement | null>(null);
+  const confirmFocusTrap = useFocusTrap<HTMLDivElement>({
+    active: open && Boolean(removing),
+    containerRef: confirmRef,
+    initialFocus: () => confirmRef.current,
+    onClose: () => setRemoving(null),
   });
 
   const resetProbe = (): void => {
@@ -500,14 +514,12 @@ export function ConnectSheet({ open, settings, onClose, onSave, onUseDemo, onSel
     }
   };
 
+
   const removeProfile = (profile: RelayProfile): void => {
     if (profile.id === editingProfileId) {
       return;
     }
-    const label = profileDisplayName(profile);
-    if (!window.confirm(`确定删除 Relay 配置“${label}”吗？此操作不会影响其他配置。`)) {
-      return;
-    }
+    setRemoving(null);
     const wasActive = activeProfileId === profile.id;
     // 先通知应用层,再删除本地 Profile:应用层需要读到被删条目才能判断
     // “删除的是当前激活连接”并同步断开;反过来会在查找时拿到 undefined。
@@ -632,7 +644,7 @@ export function ConnectSheet({ open, settings, onClose, onSave, onUseDemo, onSel
                     <div className="connect-profile-actions">
                       <button type="button" className="connect-mini-btn" onClick={() => useProfile(profile)} aria-label={`连接 ${displayName}`}>连接</button>
                       {!editing ? (
-                        <button type="button" className="connect-mini-btn connect-danger" onClick={() => removeProfile(profile)} aria-label={`删除 Relay 配置 ${displayName}`}>删除</button>
+                        <button type="button" className="connect-mini-btn connect-danger" onClick={() => setRemoving(profile)} aria-label={`删除 Relay 配置 ${displayName}`}>删除</button>
                       ) : null}
                     </div>
                   </div>
@@ -734,10 +746,53 @@ export function ConnectSheet({ open, settings, onClose, onSave, onUseDemo, onSel
           </button>
         ) : null}
         {oauthError ? <p className="app-sheet-error" role="alert">{oauthError}</p> : null}
+        <ThemeSelect />
         <button type="button" className="app-btn app-btn-ghost" onClick={onUseDemo}>
           使用演示模式
         </button>
       </div>
+      {removing ? (
+        <>
+          <div
+            className="app-sheet-backdrop"
+            style={{ zIndex: 70 }}
+            onClick={() => setRemoving(null)}
+            aria-hidden="true"
+          />
+          <div
+            className="app-sheet"
+            style={{ zIndex: 71 }}
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="删除连接配置"
+            ref={confirmFocusTrap.ref}
+            tabIndex={-1}
+          >
+            <div className="app-sheet-head">
+              <span className="app-sheet-title">删除连接配置</span>
+            </div>
+            <p className="pair-tip">
+              确定删除连接配置“{profileDisplayName(removing)}”吗？其他配置不受影响。
+            </p>
+            <div className="connect-action-row">
+              <button
+                type="button"
+                className="app-btn app-btn-ghost"
+                onClick={() => setRemoving(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="app-btn connect-danger"
+                onClick={() => removeProfile(removing)}
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </>
+      ) : null}
     </>
   );
 }

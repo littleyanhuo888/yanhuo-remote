@@ -4,6 +4,7 @@ import type { HostSummary } from '../lib/types';
 import { formatRelativeTime } from '../lib/format';
 import { usePullToRefresh } from '../hooks/usePullToRefresh';
 import { AttentionDot } from '../components/attention/AttentionDot';
+import { ThemeSelect } from '../components/ThemeSelect';
 import './views.css';
 
 /**
@@ -196,7 +197,7 @@ function HostRow({ host, onOpen, onLongPress }: HostRowProps) {
   }
 
   return (
-    <button
+    <div className="host-actions-row"><button
       type="button"
       ref={rowRef}
       className="hosts-row"
@@ -231,6 +232,8 @@ function HostRow({ host, onOpen, onLongPress }: HostRowProps) {
         {chevronIcon}
       </span>
     </button>
+    <button className="host-menu hit" type="button" aria-label={host.name+' 的操作'} onClick={e=>onLongPress(host.id,e.currentTarget)}>···</button>
+    </div>
   );
 }
 
@@ -522,6 +525,7 @@ export function HostsView({
     <div className="hosts-root" ref={rootRef}>
       <div className="hosts-head">
         <div className="view-head">主机</div>
+        <ThemeSelect variant="compact" />
         <button
           type="button"
           className="hosts-pair"

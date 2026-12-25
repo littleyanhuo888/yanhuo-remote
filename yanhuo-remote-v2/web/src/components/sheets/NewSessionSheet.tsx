@@ -49,16 +49,16 @@ function agentLaunchable(agent: AgentStatus): boolean {
 /** 代理状态副标题:可启动 / 缺桥接 / 驱动未接入 / 未安装。 */
 function agentStatusLine(agent: AgentStatus): string {
   if (agentLaunchable(agent)) {
-    return `Tier-${agent.driverTier} · 可启动`;
+    return '可启动';
   }
   if (!agent.installed) {
     return '未安装';
   }
   if (agent.driverTier !== 1) {
-    return `Tier-${agent.driverTier} · 驱动未接入`;
+    return '此版本暂不支持';
   }
   if (agent.installed && agent.acpInstalled === false) {
-    return '缺少 ACP 桥接器';
+    return '请在电脑上安装代理连接组件';
   }
   return '暂不可启动';
 }

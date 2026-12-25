@@ -36,6 +36,17 @@
   flex: 1 1 auto;
 }
 
+.hosts-theme-select {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--elev);
+  color: var(--fg);
+  font-size: 12px;
+}
+
 .hosts-refresh {
   flex: 0 0 auto;
   width: 44px;
@@ -211,12 +222,12 @@
   user-select: none;
 }
 
-.hosts-row + .hosts-row {
+.host-actions-row + .host-actions-row {
   border-top: 1px solid var(--hairline);
   border-radius: 0 0 12px 12px;
 }
 
-.hosts-list > .hosts-row:first-child {
+.hosts-list > .host-actions-row:first-child .hosts-row {
   border-radius: 12px;
 }
 

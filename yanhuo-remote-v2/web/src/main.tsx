@@ -1,3 +1,4 @@
+import {initTheme} from './lib/theme';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
@@ -23,6 +24,7 @@ async function resolveSurface(): Promise<'cloud' | 'relay'> {
 }
 
 async function bootstrap(): Promise<void> {
+  initTheme();
   const surface = await resolveSurface();
   let initialError: string | undefined;
   if (surface === 'cloud') {

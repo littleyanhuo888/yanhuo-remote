@@ -153,6 +153,19 @@ export class ChatV3Projection {
     this.items.set(item.id, item);
   }
 
+  prepend(envelopes: CloudEnvelope[]): void {
+    const earlier = new ChatV3Projection();
+    for (const envelope of envelopes) earlier.apply(envelope);
+    const ids = earlier.order.filter(id => !this.items.has(id));
+    for (const id of ids) this.items.set(id, earlier.items.get(id)!);
+    this.order = [...ids, ...this.order];
+  }
+
+  hydrate(item: CloudItem) {
+    const existing = this.items.get(item.id);
+    if (existing?.kind === 'tool_call' && item.kind === 'tool_call' && 'bodyOmitted' in existing && existing.bodyOmitted) this.upsert(item);
+  }
+
   currentTurnId(): string {
     return this.turn?.id ?? '';
   }
@@ -183,7 +196,7 @@ export class ChatV3Projection {
           const text = (message.content ?? [])
             .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
             .map((part) => part.text)
-            .join('\n');
+            .concat((message.content??[]).filter(part=>part.type==='attachment').map(part=>'📎 '+part.name)).join('\n');
           items.push({ type: 'user_message', key: `u:${item.id}`, messageId: item.id, text, ts });
           break;
         }
@@ -223,6 +236,7 @@ export class ChatV3Projection {
             status: toolStatus(tool.status),
             rawInput: condenseRaw(tool.rawInput),
             rawOutput: condenseRaw(tool.rawOutput),
+            ...(tool.bodyOmitted ? {hasBlob:true} : {}),
             contentLines: toolContentLines(tool),
             ts,
           } satisfies ToolItem);

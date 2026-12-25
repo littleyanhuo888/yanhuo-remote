@@ -1,3 +1,5 @@
+import type {ImageAttachment} from '../media';
+import type {CloudItem} from './types';
 import { createCommandId } from '../api';
 import type {
   CloudCursor,
@@ -293,10 +295,11 @@ function trpcData<T>(payload: unknown): T {
 
 async function hostTrpc<T>(hostId: string, prefix: string, procedure: string, input: unknown): Promise<T> {
   const path = `/hosts/${encodeURIComponent(hostId)}${prefix}/trpc/${procedure}?batch=1`;
-  const response = await cloudFetch(path, {
-    method: 'POST',
-    body: JSON.stringify({ '0': { json: input } }),
-  });
+  const query = ['listSessions', 'getSession', 'getItems', 'getItemBodies', 'git.getStatus', 'git.getDiff', 'workspace.list', 'agents.installedChatAgents'].includes(procedure);
+  const payload = JSON.stringify({ '0': prefix === '/chat-v3' ? input : { json: input } });
+  const response = query
+    ? await cloudFetch(path + '&input=' + encodeURIComponent(payload), { method: 'GET', cache: 'no-store' })
+    : await cloudFetch(path, { method: 'POST', body: payload });
   if (!response.ok) {
     throw new Error(await readError(response));
   }
@@ -324,12 +327,18 @@ export class ControlCloudTransport implements RemoteTransport {
     return hostTrpc(hostId, '/chat-v3', 'getSession', { sessionId });
   }
 
-  async getItems(hostId: string, sessionId: string): Promise<CloudPageResult> {
+  async getItems(hostId: string, sessionId: string, before?: CloudCursor): Promise<CloudPageResult> {
     return hostTrpc<CloudPageResult>(hostId, '/chat-v3', 'getItems', {
       sessionId,
-      limit: 500,
+      limit: 100, before,
       nestedSubagents: true,
     });
+  }
+
+  async listAgents(hostId: string): Promise<{id: string; label: string; harness: string}[]> {
+    const agents = await hostTrpc<{id: string; label: string; harness: string}[]>(hostId, '', 'agents.installedChatAgents', {});
+    if (!Array.isArray(agents)) throw new Error('代理目录格式错误');
+    return agents;
   }
 
   async listWorkspaces(hostId: string): Promise<CloudWorkspace[]> {
@@ -345,12 +354,35 @@ export class ControlCloudTransport implements RemoteTransport {
     });
   }
 
-  async prompt(hostId: string, sessionId: string, text: string): Promise<void> {
+  async loadBody(hostId:string, sessionId:string, id:string) {
+    const page = await hostTrpc<{ok:boolean;items?:CloudItem[]}>(hostId,'/chat-v3','getItemBodies',{sessionId,itemIds:[id],nestedSubagents:true});
+    const item = page.items?.find(row=>row.id===id);
+    if(!page.ok || !item) throw new Error('无法读取完整输出');
+    return item;
+  }
+
+  async gitStatus(hostId:string, workspaceId:string) {
+    return hostTrpc<Record<'staged'|'unstaged'|'untracked',{path:string}[]>>(hostId,'','git.getStatus',{workspaceId});
+  }
+
+  async gitDiff(hostId:string,workspaceId:string,path:string,category:'staged'|'unstaged'){
+    return hostTrpc<{oldFile:{contents:string};newFile:{contents:string}}>(hostId,'','git.getDiff',{workspaceId,path,category});
+  }
+
+  async cancelApproval(hostId:string, sessionId:string, approvalId:string) {
+    await hostTrpc(hostId,'/chat-v3','respondToApproval',{commandId:createCommandId(),sessionId,approvalId,decision:{type:'cancel'}});
+  }
+
+  async prompt(hostId: string, sessionId: string, text: string, images:ImageAttachment[]=[], clientId=createCommandId()): Promise<void> {
+    const attachments = await Promise.all(images.map(async image=>{
+      const {attachmentId}=await hostTrpc<{attachmentId:string}>(hostId,'','attachments.upload',{
+        data:{kind:'base64',data:image.base64},mediaType:image.mimeType,originalFilename:image.name,
+      });
+      return {type:'attachment',attachmentId,name:image.name,mimeType:image.mimeType,sizeBytes:image.size};
+    }));
     await hostTrpc(hostId, '/chat-v3', 'prompt', {
-      commandId: createCommandId(),
-      sessionId,
-      clientId: createCommandId(),
-      content: [{ type: 'text', text }],
+      commandId:clientId, sessionId, clientId,
+      content: [...(text ? [{type:'text',text}] : []), ...attachments],
     });
   }
 
@@ -422,6 +454,7 @@ export class ControlCloudTransport implements RemoteTransport {
     since: CloudCursor | null,
     onEnvelope: (envelope: CloudEnvelope) => void,
     onError?: (error: string) => void,
+    onConnected?:()=>void,
   ): () => void {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     // Browser WebSocket handshakes cannot carry Authorization headers, and the
@@ -456,6 +489,7 @@ export class ControlCloudTransport implements RemoteTransport {
         }
         socket = new WebSocket(url);
       socket.addEventListener('open', () => {
+        if(!closed) onConnected?.();
         retry = 0;
       });
       socket.addEventListener('message', (event) => {
@@ -464,7 +498,8 @@ export class ControlCloudTransport implements RemoteTransport {
         }
         try {
           const envelope = JSON.parse(event.data) as CloudEnvelope;
-          if (envelope && typeof envelope.sessionId === 'string') {
+          if (!closed && envelope?.sessionId === sessionId) {
+            if (envelope.cursor) since=envelope.cursor;
             onEnvelope(envelope);
           }
         } catch {
@@ -478,6 +513,7 @@ export class ControlCloudTransport implements RemoteTransport {
         if (closed) {
           return;
         }
+        onError?.('实时连接中断，正在重连…');
         const delay = Math.min(1000 * 2 ** retry, 15_000);
         retry += 1;
         timer = window.setTimeout(connect, delay);

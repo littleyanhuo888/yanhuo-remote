@@ -1,3 +1,16 @@
+import { createCommandId } from '../lib/api';
+import type { ImageAttachment } from '../lib/media';
+import { CloudChanges } from './CloudChanges';
+import { ThemeSelect } from '../components/ThemeSelect';
+type Outgoing = {
+  id: string;
+  text: string;
+  images: ImageAttachment[];
+  ts: number;
+  failed: boolean;
+};
+import { useSplitViewport } from '../lib/navigation';
+import './cloud-login.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ChatView from './ChatView';
 import HostsView from './HostsView';
@@ -9,7 +22,13 @@ import type { ChatViewModel, ConfigOption } from '../lib/viewModels';
 import { emptyChatViewModel } from '../lib/viewModels';
 import type { SourceStatus } from '../lib/engine';
 import type { HostSummary, SessionRecord } from '../lib/types';
-import type { CloudCursor, CloudHost, CloudSessionRecord, CloudUserEvent, CloudWorkspace } from '../lib/transport/types';
+import type {
+  CloudCursor,
+  CloudHost,
+  CloudSessionRecord,
+  CloudUserEvent,
+  CloudWorkspace,
+} from '../lib/transport/types';
 import { ChatV3Projection, modesFromState } from '../lib/transport/chatV3';
 import {
   clearCloudSession,
@@ -32,7 +51,12 @@ function initialView(): View {
     const hostId = params.get('hostId');
     const sessionId = params.get('sessionId');
     if (hostId && sessionId) {
-      return { name: 'chat', hostId, sessionId, approvalId: params.get('approvalId') ?? undefined };
+      return {
+        name: 'chat',
+        hostId,
+        sessionId,
+        approvalId: params.get('approvalId') ?? undefined,
+      };
     }
     if (hostId) {
       return { name: 'sessions', hostId };
@@ -66,7 +90,9 @@ function toSessionRecord(session: CloudSessionRecord): SessionRecord {
 }
 
 function errorText(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : '操作失败，请稍后重试。';
+  return error instanceof Error && error.message
+    ? error.message
+    : '操作失败，请稍后重试。';
 }
 
 export function CloudApp({ initialError }: { initialError?: string }) {
@@ -76,6 +102,12 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   const [hosts, setHosts] = useState<CloudHost[]>([]);
   const [hostsLoading, setHostsLoading] = useState(false);
   const [hostsError, setHostsError] = useState<string | null>(null);
+  const [before, setBefore] = useState<CloudCursor | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [outgoing, setOutgoing] = useState<Outgoing[]>([]);
+  const [changes, setChanges] = useState(false);
+  const [sessionsHost, setSessionsHost] = useState('');
+  const requestSeq = useRef(0);
   const [sessions, setSessions] = useState<CloudSessionRecord[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
@@ -84,17 +116,32 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   const [responding, setResponding] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
+  const operation = useRef(0);
+  useEffect(() => {
+    operation.current++;
+    setNewSessionOpen(false);
+    setWorkspaces([]);
+    setSettingsOpen(false);
+  }, [view]);
   const [workspaces, setWorkspaces] = useState<CloudWorkspace[]>([]);
   const [workspacesLoading, setWorkspacesLoading] = useState(false);
   const [newSessionError, setNewSessionError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const projectionRef = useRef(new ChatV3Projection());
   const streamCloseRef = useRef<(() => void) | null>(null);
-  const { state: updateState, check: checkUpdates, refresh: refreshApp, dismiss: dismissUpdate } = useAppUpdater(Boolean(session));
+  const {
+    state: updateState,
+    check: checkUpdates,
+    refresh: refreshApp,
+    dismiss: dismissUpdate,
+  } = useAppUpdater(Boolean(session));
 
   const notify = useCallback((message: string) => {
     setToast(message);
-    window.setTimeout(() => setToast((current) => (current === message ? null : current)), 2600);
+    window.setTimeout(
+      () => setToast((current) => (current === message ? null : current)),
+      2600,
+    );
   }, []);
 
   const loadHosts = useCallback(async () => {
@@ -114,17 +161,20 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   }, [session]);
 
   const loadSessions = useCallback(async (hostId: string, quiet = false) => {
+    const seq = ++requestSeq.current;
     if (!quiet) {
       setSessionsLoading(true);
     }
     try {
       const rows = await cloudTransport.listSessions(hostId);
+      if (seq !== requestSeq.current) return;
+      setSessionsHost(hostId);
       setSessions(rows);
       setSessionsError(null);
     } catch (error) {
-      setSessionsError(errorText(error));
+      if (seq === requestSeq.current) setSessionsError(errorText(error));
     } finally {
-      setSessionsLoading(false);
+      if (seq === requestSeq.current) setSessionsLoading(false);
     }
   }, []);
 
@@ -145,14 +195,26 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     return undefined;
   }, [view, session, loadSessions]);
 
-  const applyEnvelope = useCallback((envelope: Parameters<ChatV3Projection['apply']>[0]) => {
-    projectionRef.current.apply(envelope);
-    setVm(projectionRef.current.viewModel());
-  }, []);
+  const applyEnvelope = useCallback(
+    (envelope: Parameters<ChatV3Projection['apply']>[0]) => {
+      const item = envelope.event?.type === 'item' ? envelope.event.item : null;
+      if (item?.kind === 'user_message' && 'clientId' in item && item.clientId)
+        setOutgoing((prev) => prev.filter((row) => row.id !== item.clientId));
+      projectionRef.current.apply(envelope);
+      setVm(projectionRef.current.viewModel());
+    },
+    [],
+  );
 
   useEffect(() => {
     streamCloseRef.current?.();
     streamCloseRef.current = null;
+    setBefore(null);
+    setLoadingEarlier(false);
+    setOutgoing([]);
+    setChanges(false);
+    setResponding(false);
+    projectionRef.current = new ChatV3Projection();
     if (!session || view.name !== 'chat') {
       setStatus('stopped');
       return undefined;
@@ -174,28 +236,37 @@ export function CloudApp({ initialError }: { initialError?: string }) {
           notify('会话历史已重置，正在重新同步。');
           projection.reset();
         }
+        setBefore(page.nextBefore ?? null);
         for (const envelope of page.envelopes ?? []) {
           projection.apply(envelope);
         }
         setVm(projection.viewModel());
         const envelopes = page.envelopes ?? [];
-        const last = envelopes.length > 0 ? envelopes[envelopes.length - 1].cursor ?? null : null;
+        const last =
+          envelopes.length > 0
+            ? (envelopes[envelopes.length - 1].cursor ?? null)
+            : null;
         const close = cloudTransport.openStream(
           hostId,
           sessionId,
           last as CloudCursor | null,
           (envelope) => {
+            if (cancelled) return;
             applyEnvelope(envelope);
             setStatus('running');
           },
-          () => setStatus('backoff'),
+          () => {
+            if (!cancelled) setStatus('backoff');
+          },
+          () => {
+            if (!cancelled) setStatus('running');
+          },
         );
         if (cancelled) {
           close();
           return;
         }
         streamCloseRef.current = close;
-        setStatus('running');
       } catch (error) {
         if (!cancelled) {
           setStatus('backoff');
@@ -226,7 +297,11 @@ export function CloudApp({ initialError }: { initialError?: string }) {
           void loadHosts();
           break;
         case 'session.changed':
-          if (view.name !== 'hosts' && typeof event.hostId === 'string' && event.hostId === view.hostId) {
+          if (
+            view.name !== 'hosts' &&
+            typeof event.hostId === 'string' &&
+            event.hostId === view.hostId
+          ) {
             void loadSessions(view.hostId, true);
           }
           break;
@@ -242,7 +317,9 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  const pushView = useCallback((next: View) => {
+  const wide = useSplitViewport();
+
+  const navigateView = useCallback((next: View, replace = false) => {
     setView(next);
     try {
       const url = new URL(window.location.href);
@@ -263,7 +340,10 @@ export function CloudApp({ initialError }: { initialError?: string }) {
           url.searchParams.delete('approvalId');
         }
       }
-      window.history.pushState({ cloud: true }, '', `${url.pathname}${url.search}`);
+      const path = url.pathname + url.search + url.hash;
+      if (replace) window.history.replaceState({ cloud: true }, '', path);
+      else
+        window.history.pushState({ cloud: true, cloudParent: true }, '', path);
     } catch {
       // History API unavailable; state still drives the view.
     }
@@ -273,7 +353,13 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     const hostId = view.name === 'hosts' ? '' : view.hostId;
     return hosts.find((host) => host.hostId === hostId) ?? null;
   }, [hosts, view]);
-  const currentSessions = useMemo(() => sessions.map(toSessionRecord), [sessions]);
+  const currentSessions = useMemo(
+    () =>
+      view.name !== 'hosts' && view.hostId === sessionsHost
+        ? sessions.map(toSessionRecord)
+        : [],
+    [sessions, sessionsHost, view],
+  );
   const currentSession = useMemo(() => {
     if (view.name !== 'chat') {
       return null;
@@ -301,9 +387,9 @@ export function CloudApp({ initialError }: { initialError?: string }) {
 
   const openHost = useCallback(
     (hostId: string) => {
-      pushView({ name: 'sessions', hostId });
+      navigateView({ name: 'sessions', hostId });
     },
-    [pushView],
+    [navigateView],
   );
 
   const openSession = useCallback(
@@ -311,43 +397,81 @@ export function CloudApp({ initialError }: { initialError?: string }) {
       if (view.name === 'hosts') {
         return;
       }
-      pushView({ name: 'chat', hostId: view.hostId, sessionId });
+      navigateView({ name: 'chat', hostId: view.hostId, sessionId });
     },
-    [pushView, view],
+    [navigateView, view],
   );
 
   const handleBack = useCallback(() => {
-    if (view.name === 'chat') {
-      pushView({ name: 'sessions', hostId: view.hostId });
-      return;
-    }
-    if (view.name === 'sessions') {
-      pushView({ name: 'hosts' });
-      return;
-    }
     try {
-      window.history.back();
-    } catch {
-      // ignore
-    }
-  }, [pushView, view]);
-
-  const handleSend = useCallback(
-    async (text: string) => {
-      if (view.name !== 'chat' || !text.trim()) {
+      if (window.history.state?.cloudParent) {
+        window.history.back();
         return;
       }
-      setResponding(true);
-      try {
-        await cloudTransport.prompt(view.hostId, view.sessionId, text);
-      } catch (error) {
+    } catch {
+      /* fall through for restricted webviews */
+    }
+    navigateView(
+      view.name === 'chat'
+        ? { name: 'sessions', hostId: view.hostId }
+        : { name: 'hosts' },
+      true,
+    );
+  }, [navigateView, view]);
+
+  const loadEarlier = async () => {
+    if (view.name !== 'chat' || !before || loadingEarlier) return;
+    const projection = projectionRef.current;
+    setLoadingEarlier(true);
+    try {
+      const page = await cloudTransport.getItems(
+        view.hostId,
+        view.sessionId,
+        before,
+      );
+      if (projection !== projectionRef.current) return;
+      if (!page.ok) throw new Error('历史记录已更新，请重新打开会话');
+      projection.prepend(page.envelopes ?? []);
+      setBefore(page.nextBefore ?? null);
+      setVm(projection.viewModel());
+    } catch (error) {
+      if (projection === projectionRef.current) notify(errorText(error));
+    } finally {
+      if (projection === projectionRef.current) setLoadingEarlier(false);
+    }
+  };
+
+  const handleSend = async (
+    text: string,
+    images: ImageAttachment[] = [],
+    id = createCommandId(),
+  ) => {
+    if (view.name !== 'chat' || (!text.trim() && !images.length)) return;
+    const projection = projectionRef.current;
+    setOutgoing((prev) => [
+      ...prev.filter((row) => row.id !== id),
+      { id, text, images, failed: false, ts: Date.now() },
+    ]);
+    setResponding(true);
+    try {
+      await cloudTransport.prompt(
+        view.hostId,
+        view.sessionId,
+        text,
+        images,
+        id,
+      );
+    } catch (error) {
+      if (projection === projectionRef.current) {
+        setOutgoing((prev) =>
+          prev.map((row) => (row.id === id ? { ...row, failed: true } : row)),
+        );
         notify(errorText(error));
-      } finally {
-        setResponding(false);
       }
-    },
-    [notify, view],
-  );
+    } finally {
+      if (projection === projectionRef.current) setResponding(false);
+    }
+  };
 
   const handleStop = useCallback(async () => {
     if (view.name !== 'chat') {
@@ -366,13 +490,27 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   }, [notify, view]);
 
   const handleRespond = useCallback(
-    async (item: { approvalId: string; options: { optionId: string; kind: string }[] }, optionId: string) => {
+    async (
+      item: {
+        approvalId: string;
+        options: { optionId: string; kind: string }[];
+      },
+      optionId: string,
+    ) => {
       if (view.name !== 'chat') {
         return;
       }
-      const option = item.options.find((candidate) => candidate.optionId === optionId);
+      const option = item.options.find(
+        (candidate) => candidate.optionId === optionId,
+      );
       try {
-        await cloudTransport.respondToApproval(view.hostId, view.sessionId, item.approvalId, optionId, option?.kind);
+        await cloudTransport.respondToApproval(
+          view.hostId,
+          view.sessionId,
+          item.approvalId,
+          optionId,
+          option?.kind,
+        );
       } catch (error) {
         notify(errorText(error));
       }
@@ -400,7 +538,12 @@ export function CloudApp({ initialError }: { initialError?: string }) {
         return;
       }
       try {
-        await cloudTransport.setConfigOption(view.hostId, view.sessionId, optionId, valueId);
+        await cloudTransport.setConfigOption(
+          view.hostId,
+          view.sessionId,
+          optionId,
+          valueId,
+        );
       } catch (error) {
         notify(errorText(error));
       }
@@ -412,15 +555,19 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     if (view.name === 'hosts') {
       return;
     }
+    const generation = ++operation.current;
+    setWorkspaces([]);
     setNewSessionOpen(true);
     setNewSessionError(null);
     setWorkspacesLoading(true);
     try {
-      setWorkspaces(await cloudTransport.listWorkspaces(view.hostId));
+      const rows = await cloudTransport.listWorkspaces(view.hostId);
+      if (generation === operation.current) setWorkspaces(rows);
     } catch (error) {
-      setNewSessionError(errorText(error));
+      if (generation === operation.current)
+        setNewSessionError(errorText(error));
     } finally {
-      setWorkspacesLoading(false);
+      if (generation === operation.current) setWorkspacesLoading(false);
     }
   }, [view]);
 
@@ -429,19 +576,31 @@ export function CloudApp({ initialError }: { initialError?: string }) {
       if (view.name === 'hosts') {
         return;
       }
+      const generation = operation.current;
       setResponding(true);
       try {
-        const created = await cloudTransport.createSession(view.hostId, workspaceId, harness);
+        const created = await cloudTransport.createSession(
+          view.hostId,
+          workspaceId,
+          harness,
+        );
+        if (generation !== operation.current) return;
         setNewSessionOpen(false);
         await loadSessions(view.hostId, true);
-        pushView({ name: 'chat', hostId: view.hostId, sessionId: created.sessionId });
+        if (generation === operation.current)
+          navigateView({
+            name: 'chat',
+            hostId: view.hostId,
+            sessionId: created.sessionId,
+          });
       } catch (error) {
-        setNewSessionError(errorText(error));
+        if (generation === operation.current)
+          setNewSessionError(errorText(error));
       } finally {
         setResponding(false);
       }
     },
-    [loadSessions, pushView, view],
+    [loadSessions, navigateView, view],
   );
 
   const handleDeleteSession = useCallback(
@@ -483,26 +642,14 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   if (!session) {
     return (
       <div className="app-frame">
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '360px',
-              background: 'var(--elev)',
-              border: '1px solid var(--border)',
-              borderRadius: '18px',
-              padding: '24px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '14px',
-            }}
-          >
-            <div style={{ fontSize: '20px', fontWeight: 700 }}>烟火远程 · 云端</div>
-            <div style={{ color: 'var(--muted)', fontSize: '13px', lineHeight: 1.6 }}>
+        <div className="cloud-login">
+          <div className="cloud-login-card">
+            <div className="cloud-login-title">烟火远程 · 云端</div>
+            <div className="pair-tip">
               使用烟火社区账号登录，即可查看并控制你名下所有已连接云端的电脑。
             </div>
             {loginError ? (
-              <div role="alert" style={{ color: 'var(--danger, #f87171)', fontSize: '13px', lineHeight: 1.5 }}>
+              <div role="alert" className="app-sheet-error">
                 {loginError}
               </div>
             ) : null}
@@ -516,6 +663,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
             >
               使用烟火账号登录
             </button>
+            <ThemeSelect />
           </div>
         </div>
       </div>
@@ -524,8 +672,121 @@ export function CloudApp({ initialError }: { initialError?: string }) {
 
   const currentHostSummary = currentHost ? toHostSummary(currentHost) : null;
 
+  const split = wide && !!currentHostSummary;
+  const list =
+    view.name !== 'hosts' && currentHostSummary ? (
+      <SessionsView
+        host={currentHostSummary}
+        sessions={currentSessions}
+        loading={sessionsLoading}
+        error={sessionsError ?? undefined}
+        onBack={
+          view.name === 'chat'
+            ? () => navigateView({ name: 'hosts' }, true)
+            : handleBack
+        }
+        onOpenSession={openSession}
+        onNewSession={openNewSession}
+        onRefresh={() => loadSessions(view.hostId)}
+        onDeleteSession={handleDeleteSession}
+      />
+    ) : null;
+  const chat =
+    view.name === 'chat' && currentHostSummary && currentSession ? (
+      <>
+        {status === 'backoff' && (
+          <div className="pair-tip" role="status">
+            实时连接未就绪，正在尝试连接…
+          </div>
+        )}
+        {outgoing
+          .filter((row) => row.failed)
+          .map((row) => (
+            <button
+              className="app-btn"
+              key={row.id}
+              onClick={() => void handleSend(row.text, row.images, row.id)}
+            >
+              发送失败，点此重试
+            </button>
+          ))}
+        <ChatView
+          key={JSON.stringify([view.hostId, view.sessionId])}
+          hasEarlier={!!before}
+          loadingEarlier={loadingEarlier}
+          onLoadEarlier={() => void loadEarlier()}
+          onLoadBlob={async (tool) => {
+            const projection = projectionRef.current;
+            const item = await cloudTransport.loadBody(
+              view.hostId,
+              view.sessionId,
+              tool.toolCallId,
+            );
+            if (projection !== projectionRef.current) return;
+            projection.hydrate(item);
+            setVm(projection.viewModel());
+          }}
+          onCancelApproval={(item) =>
+            void cloudTransport
+              .cancelApproval(view.hostId, view.sessionId, item.approvalId)
+              .catch((error) => notify(errorText(error)))
+          }
+          onOpenGitDiff={
+            currentSession.workspaceId ? () => setChanges(true) : undefined
+          }
+          host={currentHostSummary}
+          session={currentSession}
+          vm={
+            outgoing.length
+              ? {
+                  ...vm,
+                  items: [
+                    ...vm.items,
+                    ...outgoing.map((row) => ({
+                      type: 'user_message' as const,
+                      key: row.id,
+                      messageId: row.id,
+                      text: [
+                        row.text,
+                        ...row.images.map((i) => '📎 ' + i.name),
+                      ].join('\n'),
+                      ts: row.ts,
+                      sendState: row.failed
+                        ? ('failed' as const)
+                        : ('sending' as const),
+                    })),
+                  ],
+                }
+              : vm
+          }
+          status={status}
+          responding={responding || vm.turnActive}
+          modes={modes}
+          configOptions={configOptions}
+          onBack={handleBack}
+          onOpenSession={openSession}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onSend={handleSend}
+          onStop={handleStop}
+          onSetMode={handleSetMode}
+          onSetConfig={handleSetConfig}
+          onRespond={(item, optionId) => void handleRespond(item, optionId)}
+          onNotify={notify}
+          deepLinkApprovalId={view.approvalId}
+        />
+        {changes && (
+          <CloudChanges
+            key={view.sessionId}
+            host={view.hostId}
+            workspace={currentSession.workspaceId}
+            close={() => setChanges(false)}
+          />
+        )}
+      </>
+    ) : null;
+
   return (
-    <div className="app-frame">
+    <div className="app-frame" data-layout={split ? 'split' : undefined}>
       <div className="app-strip">
         <span className={`app-strip-dot ${hostsError ? 'warn' : ''}`} />
         <span className="app-strip-text">
@@ -549,41 +810,20 @@ export function CloudApp({ initialError }: { initialError?: string }) {
         />
       ) : null}
 
-      {view.name === 'sessions' && currentHostSummary ? (
-        <SessionsView
-          host={currentHostSummary}
-          sessions={currentSessions}
-          loading={sessionsLoading}
-          error={sessionsError ?? undefined}
-          onBack={handleBack}
-          onOpenSession={openSession}
-          onNewSession={openNewSession}
-          onRefresh={() => loadSessions(view.hostId)}
-          onDeleteSession={handleDeleteSession}
-        />
-      ) : null}
-
-      {view.name === 'chat' && currentHostSummary && currentSession ? (
-        <ChatView
-          host={currentHostSummary}
-          session={currentSession}
-          vm={vm}
-          status={status}
-          responding={responding || vm.turnActive}
-          modes={modes}
-          configOptions={configOptions}
-          onBack={handleBack}
-          onOpenSession={openSession}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onSend={handleSend}
-          onStop={handleStop}
-          onSetMode={handleSetMode}
-          onSetConfig={handleSetConfig}
-          onRespond={(item, optionId) => void handleRespond(item, optionId)}
-          onNotify={notify}
-          deepLinkApprovalId={view.approvalId}
-        />
-      ) : null}
+      {split ? (
+        <div className="app-split-body">
+          <aside className="app-split-sidebar">{list}</aside>
+          <div className="app-split-content">
+            {chat ?? (
+              <div className="app-split-empty">从左侧选择会话或新建会话</div>
+            )}
+          </div>
+        </div>
+      ) : view.name === 'chat' ? (
+        chat
+      ) : (
+        list
+      )}
 
       <SettingsSheet
         open={settingsOpen}
@@ -595,21 +835,34 @@ export function CloudApp({ initialError }: { initialError?: string }) {
         busy={responding}
         onClose={() => setSettingsOpen(false)}
         onSetMode={(modeId) => void handleSetMode(modeId)}
-        onSetConfig={(optionId, valueId) => void handleSetConfig(optionId, valueId)}
+        onSetConfig={(optionId, valueId) =>
+          void handleSetConfig(optionId, valueId)
+        }
       />
 
       {newSessionOpen ? (
         <NewCloudSessionDialog
+          key={currentHostSummary?.id}
+          agentsHost={view.name === 'hosts' ? '' : view.hostId}
           workspaces={workspaces}
           loading={workspacesLoading}
           error={newSessionError}
           busy={responding}
-          onClose={() => setNewSessionOpen(false)}
-          onCreate={(workspaceId, harness) => void createSession(workspaceId, harness)}
+          onClose={() => {
+            operation.current++;
+            setNewSessionOpen(false);
+          }}
+          onCreate={(workspaceId, harness) =>
+            void createSession(workspaceId, harness)
+          }
         />
       ) : null}
 
-      <UpdateBanner state={updateState} onRefresh={refreshApp} onDismiss={dismissUpdate} />
+      <UpdateBanner
+        state={updateState}
+        onRefresh={refreshApp}
+        onDismiss={dismissUpdate}
+      />
 
       {toast ? (
         <div className="app-toasts" aria-live="polite">
@@ -621,6 +874,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
 }
 
 function NewCloudSessionDialog({
+  agentsHost,
   workspaces,
   loading,
   error,
@@ -628,6 +882,7 @@ function NewCloudSessionDialog({
   onClose,
   onCreate,
 }: {
+  agentsHost: string;
   workspaces: CloudWorkspace[];
   loading: boolean;
   error: string | null;
@@ -636,29 +891,73 @@ function NewCloudSessionDialog({
   onCreate: (workspaceId: string, harness: string) => void;
 }) {
   const [workspaceId, setWorkspaceId] = useState(workspaces[0]?.id ?? '');
-  const [harness, setHarness] = useState('claude-code');
+  const [harness, setHarness] = useState('');
+  const [agents, setAgents] = useState<
+    Awaited<ReturnType<typeof cloudTransport.listAgents>>
+  >([]);
+  const [agentStatus, setAgentStatus] = useState('正在读取主机代理…');
+  useEffect(() => {
+    let active = true;
+    if (!agentsHost) return;
+    cloudTransport
+      .listAgents(agentsHost)
+      .then((rows) => {
+        if (!active) return;
+        setAgents(rows);
+        setHarness(rows[0]?.harness ?? '');
+        setAgentStatus(
+          rows.length ? '' : '此主机没有可用代理，请先在电脑上安装或启用。',
+        );
+      })
+      .catch(() => {
+        if (active)
+          setAgentStatus('无法读取代理，请检查连接。旧版主机需升级主机服务。');
+      });
+    return () => {
+      active = false;
+    };
+  }, [agentsHost]);
   useEffect(() => {
     if (!workspaceId && workspaces.length > 0) {
       setWorkspaceId(workspaces[0].id);
     }
   }, [workspaceId, workspaces]);
   return (
-    <div className="app-sheet-backdrop" onClick={onClose} aria-hidden="true">
-      <div className="app-sheet" role="dialog" aria-modal="true" aria-label="新建云端会话" onClick={(event) => event.stopPropagation()}>
+    <div className="app-sheet-backdrop" onClick={onClose}>
+      <div
+        className="app-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="新建云端会话"
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="app-sheet-head">
           <span className="app-sheet-title">新建会话</span>
-          <button type="button" className="app-sheet-close hit" aria-label="关闭" onClick={onClose}>
+          <button
+            type="button"
+            className="app-sheet-close hit"
+            aria-label="关闭"
+            onClick={onClose}
+          >
             ×
           </button>
         </div>
-        {error ? <p className="app-sheet-error" role="alert">{error}</p> : null}
+        {error ? (
+          <p className="app-sheet-error" role="alert">
+            {error}
+          </p>
+        ) : null}
         {loading ? (
           <p className="pair-tip">正在读取桌面端工作区…</p>
         ) : workspaces.length === 0 ? (
-          <p className="pair-tip">桌面端还没有工作区。请先在电脑上创建或打开一个工作区。</p>
+          <p className="pair-tip">
+            桌面端还没有工作区。请先在电脑上创建或打开一个工作区。
+          </p>
         ) : (
           <>
-            <label className="pair-tip" htmlFor="cloud-workspace">工作区</label>
+            <label className="pair-tip" htmlFor="cloud-workspace">
+              工作区
+            </label>
             <select
               id="cloud-workspace"
               className="ctx-input"
@@ -671,15 +970,27 @@ function NewCloudSessionDialog({
                 </option>
               ))}
             </select>
-            <label className="pair-tip" htmlFor="cloud-harness">代理</label>
-            <select id="cloud-harness" className="ctx-input" value={harness} onChange={(event) => setHarness(event.target.value)}>
-              <option value="claude-code">Claude Code</option>
-              <option value="codex">Codex</option>
+            <label className="pair-tip" htmlFor="cloud-harness">
+              代理
+            </label>
+            <span role="status">{agentStatus}</span>
+            <select
+              disabled={!agents.length}
+              id="cloud-harness"
+              className="ctx-input"
+              value={harness}
+              onChange={(event) => setHarness(event.target.value)}
+            >
+              {agents.map((agent) => (
+                <option key={agent.id} value={agent.harness}>
+                  {agent.label}
+                </option>
+              ))}
             </select>
             <button
               type="button"
               className="app-btn"
-              disabled={busy || !workspaceId}
+              disabled={busy || !workspaceId || !harness}
               onClick={() => onCreate(workspaceId, harness)}
             >
               {busy ? '创建中…' : '创建会话'}
