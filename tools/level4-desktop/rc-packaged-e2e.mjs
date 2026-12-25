@@ -1773,14 +1773,26 @@ async function measureSurfaceReadiness(clickPageTs, { timeoutMs = 8000, interval
 	let agentUsableT = null;
 	let sawTerminal = false;
 	let sawAgentInput = false;
+	let lastProbeDiag = null;
 	while (Date.now() < deadline) {
 		const probe = await cdp.evaluate(`(() => {
-			const out = { t: performance.now(), terminalUsable: false, agentUsable: false, sawTerminal: false, sawAgentInput: false };
+			const out = { t: performance.now(), terminalUsable: false, agentUsable: false, sawTerminal: false, sawParkedTerminal: 0, sawInertTerminal: 0, sawWebglCanvas: 0, sawDomRows: 0, sawAgentInput: false, sawDisabledAgentInput: 0 };
 			for (const el of document.querySelectorAll('.xterm')) {
+				if (el.closest('#terminal-parking')) { out.sawParkedTerminal++; continue; }
+				if (el.closest('[inert]')) { out.sawInertTerminal++; continue; }
 				const r = el.getBoundingClientRect();
-				if (r.width <= 0 || r.height <= 0 || el.closest('[inert]') || el.closest('#terminal-parking')) continue;
+				if (r.width <= 0 || r.height <= 0) continue;
 				out.sawTerminal = true;
-				if (el.querySelector('.xterm-helper-textarea') && el.querySelector('.xterm-rows')) {
+				const hasHelper = Boolean(el.querySelector('.xterm-helper-textarea'));
+				const hasRows = Boolean(el.querySelector('.xterm-rows'));
+				const hasCanvas = [...el.querySelectorAll('canvas')].some((c) => {
+					const cr = c.getBoundingClientRect();
+					return cr.width > 0 && cr.height > 0;
+				});
+				if (hasRows) out.sawDomRows++;
+				if (hasCanvas) out.sawWebglCanvas++;
+				// @xterm/addon-webgl replaces DOM .xterm-rows with a live <canvas>.
+				if (hasHelper && (hasRows || hasCanvas)) {
 					out.terminalUsable = true;
 					break;
 				}
@@ -1790,8 +1802,8 @@ async function measureSurfaceReadiness(clickPageTs, { timeoutMs = 8000, interval
 				if (el.classList.contains('xterm-helper-textarea')) continue;
 				const r = el.getBoundingClientRect();
 				if (r.width <= 0 || r.height <= 0 || el.closest('[inert]')) continue;
-				if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
 				out.sawAgentInput = true;
+				if (el.disabled || el.getAttribute('aria-disabled') === 'true') { out.sawDisabledAgentInput++; continue; }
 				out.agentUsable = true;
 				break;
 			}
@@ -1801,15 +1813,33 @@ async function measureSurfaceReadiness(clickPageTs, { timeoutMs = 8000, interval
 		if (probe.agentUsable && agentUsableT === null) agentUsableT = probe.t;
 		if (probe.sawTerminal) sawTerminal = true;
 		if (probe.sawAgentInput) sawAgentInput = true;
+		lastProbeDiag = probe;
 		if (terminalUsableT !== null && agentUsableT !== null) break;
 		await sleep(intervalMs);
 	}
 	const rel = (t) => (t === null ? null : Math.round((t - clickPageTs) * 100) / 100);
+	const termReason = terminalUsableT === null
+		? (sawTerminal
+			? "xterm visible without rendered rows within probe window"
+			: lastProbeDiag?.sawParkedTerminal > 0
+				? `terminal mounted but parked in inactive tab (#terminal-parking=${lastProbeDiag.sawParkedTerminal})`
+				: lastProbeDiag?.sawInertTerminal > 0
+					? `terminal mounted inside inert subtree (inert=${lastProbeDiag.sawInertTerminal})`
+					: "no terminal surface restored in this workspace within probe window")
+		: null;
+	const agentReason = agentUsableT === null
+		? (lastProbeDiag?.sawDisabledAgentInput > 0
+			? `chat input visible but disabled within probe window (disabled=${lastProbeDiag.sawDisabledAgentInput})`
+			: sawAgentInput
+				? "chat input visible but not enabled within probe window"
+				: "no enabled chat input visible within probe window")
+		: null;
 	return {
 		terminalUsableSinceClickMs: rel(terminalUsableT),
-		terminalUnavailableReason: terminalUsableT === null ? (sawTerminal ? "xterm visible without rendered rows within probe window" : "no terminal surface restored in this workspace within probe window") : null,
+		terminalUnavailableReason: termReason,
 		agentUsableSinceClickMs: rel(agentUsableT),
-		agentUnavailableReason: agentUsableT === null ? (sawAgentInput ? "chat input visible but disabled within probe window" : "no enabled chat input visible within probe window") : null,
+		agentUnavailableReason: agentReason,
+		surfaceDiagnostics: lastProbeDiag,
 	};
 }
 

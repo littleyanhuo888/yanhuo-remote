@@ -27,6 +27,7 @@ const CYCLES = Number(argOf("--cycles", "5"));
 const WAN_RTT_MS = Number(argOf("--wan-rtt-ms", "0"));
 const DWELL_MS = Number(argOf("--dwell-ms", "600"));
 const PROBE_OFFLINE = args.includes("--probe-offline");
+const PREPARE_SURFACES = args.includes("--prepare-surfaces");
 const CDP_PORT = Number(argOf("--cdp", "9229"));
 const MOCK_PORT = Number(argOf("--mock-port", "47892"));
 const CLOUD_HOST_PORT = Number(argOf("--cloud-host-port", "48950"));
@@ -47,6 +48,7 @@ const ROOT = path.resolve(
 );
 const ADMIN_PASSWORD = process.env.YH_CONTROLD_ADMIN_PASSWORD ?? "supersetdev";
 
+if (existsSync(ROOT)) throw new Error("Benchmark requires a new empty root");
 const HOME = path.join(ROOT, "home");
 const LOGS = path.join(ROOT, "logs");
 const REPOS = path.join(ROOT, "repos");
@@ -113,7 +115,7 @@ function createGitRepo(repoPath, branchName, files, modifiedFile, modifiedAppend
 	git(["config", "user.email", "bench@yanhuo.local"]);
 	git(["config", "user.name", "Yanhuo Bench"]);
 	git(["add", "."]);
-	git(["commit", "-m", `initial ${branchName}`]);
+	// An unborn branch with a populated index provides staged/unstaged fixtures without creating commits.
 	if (modifiedFile) {
 		const target = path.join(repoPath, modifiedFile);
 		writeFileSync(target, `${readFileSync(target, "utf8")}${modifiedAppend}`, "utf8");
@@ -186,7 +188,7 @@ async function cleanup() {
 		latencyProxyServer = null;
 	}
 	for (const { name, child } of [...children].reverse()) {
-		if (!child.pid) continue;
+		if (!child.pid || child.exitCode !== null || child.signalCode !== null) continue;
 		try {
 			if (process.platform === "win32") {
 				execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
@@ -256,39 +258,45 @@ async function waitForHostHealth(url, headers, timeoutMs = 30_000) {
 }
 
 function readLocalHostManifest(homeDir) {
-	const supersetDir = path.join(homeDir, ".paradev-yanhuo-perf-bench");
-	const hostRoot = path.join(supersetDir, "host");
-	if (!existsSync(hostRoot)) return null;
-	for (const orgDir of readdirSync(hostRoot)) {
-		const manifestPath = path.join(hostRoot, orgDir, "manifest.json");
-		if (existsSync(manifestPath)) {
-			try {
-				const parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
-				if (parsed.endpoint && parsed.authToken) {
-					return {
-						organizationId: parsed.organizationId || orgDir,
-						endpoint: parsed.endpoint,
-						secret: parsed.authToken,
-						pid: parsed.pid,
-					};
-				}
-			} catch {}
+	const dirNames = [
+		".yanhuo-desktop-yanhuo-perf-bench",
+		".paradev-yanhuo-perf-bench",
+	];
+	for (const dirName of dirNames) {
+		const hostRoot = path.join(homeDir, dirName, "host");
+		if (!existsSync(hostRoot)) continue;
+		for (const orgDir of readdirSync(hostRoot)) {
+			const manifestPath = path.join(hostRoot, orgDir, "manifest.json");
+			if (existsSync(manifestPath)) {
+				try {
+					const parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
+					if (parsed.endpoint && parsed.authToken) {
+						return {
+							organizationId: parsed.organizationId || orgDir,
+							endpoint: parsed.endpoint,
+							secret: parsed.authToken,
+							pid: parsed.pid,
+						};
+					}
+				} catch {}
+			}
 		}
 	}
 	return null;
 }
 
 function readAuthToken(homeDir) {
-	const configPath = path.join(
-		homeDir,
+	for (const dirName of [
+		".yanhuo-desktop-yanhuo-perf-bench",
 		".paradev-yanhuo-perf-bench",
-		"config.json",
-	);
-	if (existsSync(configPath)) {
-		try {
-			const parsed = JSON.parse(readFileSync(configPath, "utf8"));
-			if (parsed.token) return parsed.token;
-		} catch {}
+	]) {
+		const configPath = path.join(homeDir, dirName, "config.json");
+		if (existsSync(configPath)) {
+			try {
+				const parsed = JSON.parse(readFileSync(configPath, "utf8"));
+				if (parsed.token) return parsed.token;
+			} catch {}
+		}
 	}
 	return null;
 }
@@ -479,7 +487,7 @@ async function main() {
 	try {
 		await cdp.waitFor(
 			`document.querySelector('button[aria-label="Execution environment"], button[aria-label="执行环境"]') !== null || [...document.querySelectorAll('button')].some((b) => /Sign in as Local Admin|Local Admin \\(dev\\)/i.test(b.innerText || ''))`,
-			{ timeoutMs: 120_000, intervalMs: 500, label: "sign-in or shell" },
+			{ timeoutMs: 240_000, intervalMs: 500, label: "sign-in or shell" },
 		);
 	} catch (err) {
 		const snap = await cdp.evaluate(`({
@@ -492,7 +500,9 @@ async function main() {
 				aria: b.getAttribute('aria-label'),
 			})).slice(0, 20),
 		})`).catch((e) => ({ evalErr: String(e) }));
+		const consoleLines = await cdp.flushConsole().catch(() => []);
 		console.error("[bench] DOM snapshot on timeout:", JSON.stringify(snap, null, 2));
+		console.error("[bench] console on timeout:", JSON.stringify(consoleLines.slice(-30), null, 2));
 		throw err;
 	}
 
@@ -683,27 +693,36 @@ async function main() {
 				return false;
 			})()`);
 		if (!(await clickFilesTab())) {
-			// Open right sidebar via Windows hotkey Ctrl+Shift+L
-			await cdp.send("Input.dispatchKeyEvent", {
-				type: "rawKeyDown",
-				modifiers: 2 | 8, // Ctrl + Shift
-				key: "L",
-				code: "KeyL",
-				windowsVirtualKeyCode: 76,
-			});
-			await cdp.send("Input.dispatchKeyEvent", {
-				type: "keyUp",
-				modifiers: 2 | 8,
-				key: "L",
-				code: "KeyL",
-				windowsVirtualKeyCode: 76,
-			});
-			await sleep(600);
+			// Open right sidebar via button or Windows hotkey Ctrl+Shift+L
+			const clickedToggle = await cdp.evaluate(`(() => {
+				const btn = [...document.querySelectorAll('button')].find((b) =>
+					/right sidebar|右侧栏|切换右侧|toggle sidebar/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '')),
+				);
+				if (btn) { btn.click(); return true; }
+				return false;
+			})()`);
+			if (!clickedToggle) {
+				await cdp.send("Input.dispatchKeyEvent", {
+					type: "rawKeyDown",
+					modifiers: 2 | 8, // Ctrl + Shift
+					key: "L",
+					code: "KeyL",
+					windowsVirtualKeyCode: 76,
+				});
+				await cdp.send("Input.dispatchKeyEvent", {
+					type: "keyUp",
+					modifiers: 2 | 8,
+					key: "L",
+					code: "KeyL",
+					windowsVirtualKeyCode: 76,
+				});
+			}
+			await sleep(800);
 			await clickFilesTab();
 		}
 		try {
 			await cdp.waitFor(checkExpr, {
-				timeoutMs: 12_000,
+				timeoutMs: 30_000,
 				intervalMs: 250,
 				label: `files visible (${expectedFile})`,
 			});
@@ -723,23 +742,219 @@ async function main() {
 		}
 	}
 
+	async function probeSurfacesOnce() {
+		return cdp.evaluate(`(() => {
+			const out = {
+				t: performance.now(),
+				editorUsable: false,
+				terminalUsable: false,
+				agentUsable: false,
+				cmEditorCount: 0,
+				cmVisibleEditableCount: 0,
+				xtermTotalCount: 0,
+				xtermParkedCount: 0,
+				xtermInertCount: 0,
+				xtermVisibleCount: 0,
+				xtermWithRowsCount: 0,
+				xtermWithCanvasCount: 0,
+				chatInputTotalCount: 0,
+				chatInputVisibleCount: 0,
+				chatInputEnabledCount: 0,
+				tabTitles: [],
+			};
+			for (const el of document.querySelectorAll('.cm-editor')) {
+				out.cmEditorCount++;
+				const r = el.getBoundingClientRect();
+				if (r.width <= 0 || r.height <= 0 || el.closest('[inert]')) continue;
+				const content = el.querySelector('.cm-content[contenteditable="true"], [contenteditable="true"]');
+				if (content) out.cmVisibleEditableCount++;
+			}
+			out.editorUsable = out.cmVisibleEditableCount > 0;
+
+			for (const el of document.querySelectorAll('.xterm')) {
+				out.xtermTotalCount++;
+				if (el.closest('#terminal-parking')) {
+					out.xtermParkedCount++;
+					continue;
+				}
+				if (el.closest('[inert]')) {
+					out.xtermInertCount++;
+					continue;
+				}
+				const r = el.getBoundingClientRect();
+				if (r.width <= 0 || r.height <= 0) continue;
+				out.xtermVisibleCount++;
+				const hasHelper = Boolean(el.querySelector('.xterm-helper-textarea'));
+				const hasRows = Boolean(el.querySelector('.xterm-rows'));
+				const hasCanvas = [...el.querySelectorAll('canvas')].some((c) => {
+					const cr = c.getBoundingClientRect();
+					return cr.width > 0 && cr.height > 0;
+				});
+				if (hasRows) out.xtermWithRowsCount++;
+				if (hasCanvas) out.xtermWithCanvasCount++;
+				// @xterm/addon-webgl renders into a <canvas> without DOM .xterm-rows.
+				if (hasHelper && (hasRows || hasCanvas)) {
+					out.terminalUsable = true;
+				}
+			}
+
+			for (const el of document.querySelectorAll('textarea, [contenteditable="true"]')) {
+				if (el.closest('.cm-editor')) continue;
+				if (el.classList.contains('xterm-helper-textarea')) continue;
+				if (el.closest('#terminal-parking')) continue;
+				out.chatInputTotalCount++;
+				const r = el.getBoundingClientRect();
+				if (r.width <= 0 || r.height <= 0 || el.closest('[inert]')) continue;
+				out.chatInputVisibleCount++;
+				if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+				out.chatInputEnabledCount++;
+				out.agentUsable = true;
+			}
+
+			out.tabTitles = [...document.querySelectorAll('[role="tab"]')]
+				.filter((el) => el.getBoundingClientRect().width > 0)
+				.map((el) => (el.innerText || '').trim().replace(/\\s+/g, ' '))
+				.filter(Boolean)
+				.slice(0, 20);
+			return out;
+		})()`);
+	}
+
+	async function clickFileInTree(targetFile) {
+		return cdp.evaluate(`(() => {
+			for (const container of document.querySelectorAll('file-tree-container')) {
+				const root = container.shadowRoot;
+				if (!root) continue;
+				const items = [...root.querySelectorAll('[data-item-path]')];
+				const match = items.find((el) => (el.getAttribute('data-item-path') || '').endsWith(${JSON.stringify(targetFile)}));
+				if (match) {
+					match.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+					return match.getAttribute('data-item-path');
+				}
+			}
+			return null;
+		})()`);
+	}
+
+	async function sendHotkey({ key, code, vk, ctrl = false, shift = false, alt = false }) {
+		const modifiers = (alt ? 1 : 0) | (ctrl ? 2 : 0) | (shift ? 8 : 0);
+		await cdp.send("Input.dispatchKeyEvent", {
+			type: "rawKeyDown",
+			modifiers,
+			key,
+			code,
+			windowsVirtualKeyCode: vk,
+		});
+		await cdp.send("Input.dispatchKeyEvent", {
+			type: "keyUp",
+			modifiers,
+			key,
+			code,
+			windowsVirtualKeyCode: vk,
+		});
+	}
+
+	async function clickEmptyAction(regexSource) {
+		return cdp.evaluate(`(() => {
+			const re = new RegExp(${JSON.stringify(regexSource)}, 'i');
+			const btns = [...document.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().width > 0);
+			const target = btns.find((b) => re.test((b.innerText || '').trim()));
+			if (target) { target.click(); return (target.innerText || '').trim().replace(/\\s+/g, ' '); }
+			return null;
+		})()`);
+	}
+
+	async function prepareWorkspaceSurfaces(label, expectedFile) {
+		console.log(`[bench] preparing Editor + Terminal + Agent surfaces in ${label}...`);
+		// Wait briefly for the workspace route to finish mounting its empty state / tabs.
+		await sleep(500);
+		// Focus main workspace area (never inside an input) so global hotkeys reach useHotkey.
+		await cdp.evaluate(`(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); document.body.focus(); })()`);
+
+		// 1. Open Chat pane FIRST (Ctrl+Shift+Alt+J) so SPLIT_RIGHT adds Terminal beside it in the same tab.
+		let snap = await probeSurfacesOnce();
+		if (!snap.agentUsable) {
+			const clicked = await clickEmptyAction("Open Chat|打开聊天|打开对话");
+			if (!clicked) {
+				await sendHotkey({ key: "J", code: "KeyJ", vk: 74, ctrl: true, shift: true, alt: true });
+			}
+			const chatDeadline = Date.now() + 12_000;
+			while (Date.now() < chatDeadline) {
+				snap = await probeSurfacesOnce();
+				if (snap.agentUsable) break;
+				await sleep(200);
+			}
+		}
+
+		// 2. Split the active Chat tab right (Ctrl+Shift+D) to mount a Terminal pane side-by-side.
+		if (!snap.terminalUsable) {
+			await sendHotkey({ key: "D", code: "KeyD", vk: 68, ctrl: true, shift: true });
+			const termDeadline = Date.now() + 15_000;
+			while (Date.now() < termDeadline) {
+				snap = await probeSurfacesOnce();
+				if (snap.terminalUsable) break;
+				await sleep(200);
+			}
+		}
+
+		// 3. Open expected file in Editor via file tree
+		await ensureFilesVisible(expectedFile);
+		const clickedPath = await clickFileInTree(expectedFile);
+		if (clickedPath) {
+			const editorDeadline = Date.now() + 8_000;
+			while (Date.now() < editorDeadline) {
+				snap = await probeSurfacesOnce();
+				if (snap.editorUsable) break;
+				await sleep(200);
+			}
+		}
+		snap = await probeSurfacesOnce();
+		console.log(`[bench] ${label} surfaces ready: editor=${snap.editorUsable} (cm=${snap.cmVisibleEditableCount}/${snap.cmEditorCount}) terminal=${snap.terminalUsable} (xterm vis=${snap.xtermVisibleCount} canvas=${snap.xtermWithCanvasCount} rows=${snap.xtermWithRowsCount} parked=${snap.xtermParkedCount} inert=${snap.xtermInertCount} tot=${snap.xtermTotalCount}) agent=${snap.agentUsable} (chat en=${snap.chatInputEnabledCount}/vis=${snap.chatInputVisibleCount}/tot=${snap.chatInputTotalCount}) tabs=${JSON.stringify(snap.tabTitles)}`);
+		return snap;
+	}
+
 	// 8. Warm BOTH workspaces via real UI clicks so environmentWorkspaceStore remembers both!
 	// Note: first visit to /workspace/$workspaceId in Vite dev compiles the lazy route chunk (~15-25s once).
 	await cdp.clickText("Workspace A Local");
-	try {
-		await cdp.waitFor(
-			`location.hash.includes('${wsAId}') && !(document.body.innerText || '').includes('接下来做点什么') && !(document.body.innerText || '').includes('What to work on')`,
-			{ timeoutMs: 60_000, intervalMs: 300, label: "warm workspace A rendered" },
-		);
-	} catch (err) {
+	const warmADeadline = Date.now() + 150_000;
+	let warmALastLog = 0;
+	let warmAReady = false;
+	while (Date.now() < warmADeadline) {
+		const wsState = await cdp.evaluate(`({
+			hash: location.hash,
+			text: (document.body?.innerText || '').slice(0, 600),
+			hasNewWsPrompt: (document.body?.innerText || '').includes('接下来做点什么') || (document.body?.innerText || '').includes('What to work on'),
+			hasWhatShould: (document.body?.innerText || '').includes('What should we build next'),
+			hasTabList: document.querySelectorAll('[role="tab"]').length,
+			buttons: [...document.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().width > 0).length,
+		})`);
+		if (
+			wsState.hash.includes(wsAId) &&
+			wsState.buttons > 5 &&
+			!wsState.hasNewWsPrompt &&
+			!wsState.hasWhatShould
+		) {
+			warmAReady = true;
+			break;
+		}
+		if (Date.now() - warmALastLog >= 10_000) {
+			warmALastLog = Date.now();
+			console.log(`[bench] waiting warm workspace A: hash=${wsState.hash} hasNewWs=${wsState.hasNewWsPrompt} tabs=${wsState.hasTabList} btns=${wsState.buttons} snippet=${JSON.stringify(wsState.text.replace(/\s+/g, " ").slice(0, 140))}`);
+		}
+		await sleep(300);
+	}
+	if (!warmAReady) {
 		const snap = await cdp.evaluate(`({ hash: location.hash, text: (document.body?.innerText || '').slice(0, 1200) })`).catch(() => null);
 		const consoleLines = await cdp.flushConsole().catch(() => []);
 		console.error("[bench] warm workspace A render snapshot:", JSON.stringify(snap, null, 2));
 		console.error("[bench] console errors:", JSON.stringify(consoleLines.slice(-20), null, 2));
-		throw err;
+		throw new Error("waitFor timed out: warm workspace A rendered");
 	}
 	await ensureFilesVisible("a-only.txt");
 	console.log("[bench] Workspace A Local warmed and Files tab visible");
+	const initialSurfacesA = PREPARE_SURFACES
+		? await prepareWorkspaceSurfaces("Workspace A Local", "a-only.txt")
+		: null;
 
 	// Verify EnvironmentSwitcher button position
 	const envBtnRect = await cdp.evaluate(`(() => {
@@ -790,6 +1005,9 @@ async function main() {
 	console.log(
 		`[bench] Workspace B Cloud COLD first-visit actionable=${coldCloudActionableMs}ms (route=${coldCloudTrace?.deltasMs?.routeCommit ?? "n/a"}ms files=${coldCloudTrace?.deltasMs?.fileTreeReady ?? "n/a"}ms git=${coldCloudTrace?.deltasMs?.gitReady ?? "n/a"}ms)`,
 	);
+	const initialSurfacesB = PREPARE_SURFACES
+		? await prepareWorkspaceSurfaces("Workspace B Cloud", "b-only.txt")
+		: null;
 	await sleep(800);
 
 	// Attach CDP network capture for exact per-switch HTTP & WS waterfall!
@@ -877,35 +1095,105 @@ async function main() {
 		};
 		const tClickWall = performance.now();
 		await clickAt(cdp, menuItem.x, menuItem.y);
+		const clickDispatchMs = Math.round((performance.now() - tClickWall) * 100) / 100;
 
 		// Wait for full target workspace readiness (route + git + file tree + no cross-machine leak)
 		let trace = null;
 		let domSnap = null;
 		let externalActionableMs = -1;
+		let editorUsableSinceClickMs = null;
+		let terminalUsableSinceClickMs = null;
+		let agentUsableSinceClickMs = null;
+		let lastSurfaceSnap = null;
 		const switchDeadline = Date.now() + 20_000;
 		while (Date.now() < switchDeadline) {
 			const state = await cdp.evaluate(`(() => {
+				const t = performance.now();
 				const active = window.__yanhuoWorkspaceSwitchPerf?.getActiveTrace() ?? null;
 				const bodyText = document.body.innerText || '';
-				const treePaths = [...document.querySelectorAll('file-tree-container')]
+				const treeContainers = [...document.querySelectorAll('file-tree-container')];
+				const treePaths = treeContainers
 					.flatMap((c) => c.shadowRoot ? [...c.shadowRoot.querySelectorAll('[data-item-path]')].map((el) => el.getAttribute('data-item-path') || '') : []);
 				let shadowText = '';
-				for (const el of document.querySelectorAll('*')) {
-					if (el.shadowRoot) {
-						shadowText += ' ' + (el.shadowRoot.textContent || '');
-					}
+				for (const c of treeContainers) {
+					if (c.shadowRoot) shadowText += ' ' + (c.shadowRoot.textContent || '');
 				}
 				const combined = bodyText + ' ' + shadowText + ' ' + treePaths.join(' ');
+				const surfaces = {
+					editorUsable: false,
+					terminalUsable: false,
+					agentUsable: false,
+					cmEditorCount: 0,
+					cmVisibleEditableCount: 0,
+					xtermTotalCount: 0,
+					xtermParkedCount: 0,
+					xtermInertCount: 0,
+					xtermVisibleCount: 0,
+					xtermWithRowsCount: 0,
+					xtermWithCanvasCount: 0,
+					chatInputTotalCount: 0,
+					chatInputVisibleCount: 0,
+					chatInputEnabledCount: 0,
+				};
+				for (const el of document.querySelectorAll('.cm-editor')) {
+					surfaces.cmEditorCount++;
+					const r = el.getBoundingClientRect();
+					if (r.width <= 0 || r.height <= 0 || el.closest('[inert]')) continue;
+					if (el.querySelector('.cm-content[contenteditable="true"], [contenteditable="true"]')) {
+						surfaces.cmVisibleEditableCount++;
+					}
+				}
+				surfaces.editorUsable = surfaces.cmVisibleEditableCount > 0;
+				for (const el of document.querySelectorAll('.xterm')) {
+					surfaces.xtermTotalCount++;
+					if (el.closest('#terminal-parking')) { surfaces.xtermParkedCount++; continue; }
+					if (el.closest('[inert]')) { surfaces.xtermInertCount++; continue; }
+					const r = el.getBoundingClientRect();
+					if (r.width <= 0 || r.height <= 0) continue;
+					surfaces.xtermVisibleCount++;
+					const hasHelper = Boolean(el.querySelector('.xterm-helper-textarea'));
+					const hasRows = Boolean(el.querySelector('.xterm-rows'));
+					const hasCanvas = [...el.querySelectorAll('canvas')].some((c) => {
+						const cr = c.getBoundingClientRect();
+						return cr.width > 0 && cr.height > 0;
+					});
+					if (hasRows) surfaces.xtermWithRowsCount++;
+					if (hasCanvas) surfaces.xtermWithCanvasCount++;
+					if (hasHelper && (hasRows || hasCanvas)) {
+						surfaces.terminalUsable = true;
+					}
+				}
+				for (const el of document.querySelectorAll('textarea, [contenteditable="true"]')) {
+					if (el.closest('.cm-editor')) continue;
+					if (el.classList.contains('xterm-helper-textarea')) continue;
+					if (el.closest('#terminal-parking')) continue;
+					surfaces.chatInputTotalCount++;
+					const r = el.getBoundingClientRect();
+					if (r.width <= 0 || r.height <= 0 || el.closest('[inert]')) continue;
+					surfaces.chatInputVisibleCount++;
+					if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+					surfaces.chatInputEnabledCount++;
+					surfaces.agentUsable = true;
+				}
 				return {
+					t,
 					hash: location.hash,
 					trace: active,
 					hasBranch: bodyText.includes(${JSON.stringify(expectedBranch)}) || bodyText.includes(${JSON.stringify(expectedWsName)}),
 					hasExpectedFile: treePaths.some((p) => p.includes(${JSON.stringify(expectedFile)})) || combined.includes(${JSON.stringify(expectedFile)}),
 					hasForbiddenFile: treePaths.some((p) => p.includes(${JSON.stringify(forbiddenFile)})) || combined.includes(${JSON.stringify(forbiddenFile)}),
+					surfaces,
 				};
 			})()`);
 			trace = state.trace;
 			domSnap = state;
+			lastSurfaceSnap = state.surfaces;
+			const elapsed = Math.round((performance.now() - tClickWall) * 100) / 100;
+			if (state.hash.includes(targetWsId)) {
+				if (state.surfaces.editorUsable && editorUsableSinceClickMs === null) editorUsableSinceClickMs = elapsed;
+				if (state.surfaces.terminalUsable && terminalUsableSinceClickMs === null) terminalUsableSinceClickMs = elapsed;
+				if (state.surfaces.agentUsable && agentUsableSinceClickMs === null) agentUsableSinceClickMs = elapsed;
+			}
 			const traceComplete =
 				trace &&
 				trace.toWorkspaceId === targetWsId &&
@@ -915,16 +1203,22 @@ async function main() {
 				trace.deltasMs.hostServiceQueryReady !== undefined &&
 				trace.deltasMs.fileTreeReady !== undefined &&
 				trace.deltasMs.gitReady !== undefined;
-			if (
+			const baseReady =
 				state.hash.includes(targetWsId) &&
 				traceComplete &&
 				state.hasBranch &&
 				state.hasExpectedFile &&
-				!state.hasForbiddenFile
-			) {
-				externalActionableMs =
-					Math.round((performance.now() - tClickWall) * 100) / 100;
-				break;
+				!state.hasForbiddenFile;
+			if (baseReady) {
+				if (externalActionableMs < 0) externalActionableMs = elapsed;
+				const allPreparedSurfacesReady =
+					!PREPARE_SURFACES ||
+					(editorUsableSinceClickMs !== null &&
+						terminalUsableSinceClickMs !== null &&
+						agentUsableSinceClickMs !== null);
+				if (allPreparedSurfacesReady || elapsed >= externalActionableMs + 2500) {
+					break;
+				}
 			}
 			await sleep(25);
 		}
@@ -939,7 +1233,12 @@ async function main() {
 			direction,
 			targetWsId,
 			menuOpenMs,
+			clickDispatchMs,
 			externalActionableMs,
+			editorUsableSinceClickMs,
+			terminalUsableSinceClickMs,
+			agentUsableSinceClickMs,
+			surfaceDiagnostics: lastSurfaceSnap,
 			hasExpectedFile: domSnap?.hasExpectedFile ?? false,
 			hasForbiddenFile: domSnap?.hasForbiddenFile ?? false,
 			hasBranch: domSnap?.hasBranch ?? false,
@@ -958,14 +1257,14 @@ async function main() {
 		const c2l = await measureOneSwitch("cloudToLocal");
 		runs.push({ cycle, ...c2l });
 		console.log(
-			`[bench] cycle ${cycle}/${CYCLES} cloud->local: route=${c2l.deltasMs.routeCommit}ms query=${c2l.deltasMs.hostServiceQueryReady}ms files=${c2l.deltasMs.fileTreeReady}ms git=${c2l.deltasMs.gitReady}ms actionable=${c2l.deltasMs.firstActionable}ms ext=${c2l.externalActionableMs}ms http=${c2l.httpRequestCount} ws=${c2l.wsOpenedCount} leak=${c2l.hasForbiddenFile}`,
+			`[bench] cycle ${cycle}/${CYCLES} cloud->local: click=${c2l.clickDispatchMs}ms route=${c2l.deltasMs.routeCommit}ms query=${c2l.deltasMs.hostServiceQueryReady}ms files=${c2l.deltasMs.fileTreeReady}ms git=${c2l.deltasMs.gitReady}ms ext=${c2l.externalActionableMs}ms ed=${c2l.editorUsableSinceClickMs}ms term=${c2l.terminalUsableSinceClickMs}ms agent=${c2l.agentUsableSinceClickMs}ms http=${c2l.httpRequestCount} ws=${c2l.wsOpenedCount} leak=${c2l.hasForbiddenFile}`,
 		);
 		await sleep(DWELL_MS);
 
 		const l2c = await measureOneSwitch("localToCloud");
 		runs.push({ cycle, ...l2c });
 		console.log(
-			`[bench] cycle ${cycle}/${CYCLES} local->cloud: route=${l2c.deltasMs.routeCommit}ms query=${l2c.deltasMs.hostServiceQueryReady}ms files=${l2c.deltasMs.fileTreeReady}ms git=${l2c.deltasMs.gitReady}ms actionable=${l2c.deltasMs.firstActionable}ms ext=${l2c.externalActionableMs}ms http=${l2c.httpRequestCount} ws=${l2c.wsOpenedCount} leak=${l2c.hasForbiddenFile}`,
+			`[bench] cycle ${cycle}/${CYCLES} local->cloud: click=${l2c.clickDispatchMs}ms route=${l2c.deltasMs.routeCommit}ms query=${l2c.deltasMs.hostServiceQueryReady}ms files=${l2c.deltasMs.fileTreeReady}ms git=${l2c.deltasMs.gitReady}ms ext=${l2c.externalActionableMs}ms ed=${l2c.editorUsableSinceClickMs}ms term=${l2c.terminalUsableSinceClickMs}ms agent=${l2c.agentUsableSinceClickMs}ms http=${l2c.httpRequestCount} ws=${l2c.wsOpenedCount} leak=${l2c.hasForbiddenFile}`,
 		);
 		await sleep(DWELL_MS);
 	}
@@ -995,6 +1294,14 @@ async function main() {
 			externalActionableMs: summarizeNumbers(
 				dirRuns.map((r) => r.externalActionableMs),
 			),
+			surfaces: {
+				editorUsableSinceClickMs: summarizeNumbers(dirRuns.map((r) => r.editorUsableSinceClickMs)),
+				terminalUsableSinceClickMs: summarizeNumbers(dirRuns.map((r) => r.terminalUsableSinceClickMs)),
+				agentUsableSinceClickMs: summarizeNumbers(dirRuns.map((r) => r.agentUsableSinceClickMs)),
+				editorNullCount: dirRuns.filter((r) => r.editorUsableSinceClickMs === null).length,
+				terminalNullCount: dirRuns.filter((r) => r.terminalUsableSinceClickMs === null).length,
+				agentNullCount: dirRuns.filter((r) => r.agentUsableSinceClickMs === null).length,
+			},
 			httpRequestCount: summarizeNumbers(dirRuns.map((r) => r.httpRequestCount)),
 			wsOpenedCount: summarizeNumbers(dirRuns.map((r) => r.wsOpenedCount)),
 			crossMachineLeaks: dirRuns.filter((r) => r.hasForbiddenFile).length,
@@ -1096,6 +1403,9 @@ async function main() {
 			deltasMs: coldCloudTrace?.deltasMs ?? {},
 			meta: coldCloudTrace?.meta ?? {},
 		},
+		initialSurfaces: PREPARE_SURFACES
+			? { localA: initialSurfacesA, cloudB: initialSurfacesB }
+			: null,
 		offlineProbe,
 		summary: {
 			cloudToLocal: summarizeDirection("cloudToLocal"),
