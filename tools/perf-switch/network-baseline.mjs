@@ -1,11 +1,10 @@
-// Read-only network baseline for the real Linux test machine (SSH alias yanhuo001.boxd).
+// Read-only network baseline for a generic Linux SSH host.
 // Measures: TCP connect RTT to the SSH port, full SSH handshake+auth cost of one
 // runSshCommand-equivalent connection, trivial command roundtrip, the verbatim
 // production bootstrap probe timing, and on-box localhost response of the running
-// host-service. Writes nothing on the remote host beyond what the production probe
-// itself writes (the islo discovery stamp is a no-op on non-islo hosts).
+// host-service. Writes no remote state.
 //
-// Usage: node tools/perf-switch/network-baseline.mjs [--samples 8] [--output file]
+// Usage: node tools/perf-switch/network-baseline.mjs --alias <ssh-alias> [--samples 8] [--output file]
 
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -18,7 +17,7 @@ const argOf = (flag, fallback) => {
 	return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 };
 const SAMPLES = Number(argOf("--samples", "8"));
-const SSH_ALIAS = argOf("--alias", "yanhuo001.boxd");
+const SSH_ALIAS = argOf("--alias", process.env.YH_SSH_ALIAS ?? "").trim();
 const OUTPUT = argOf(
 	"--output",
 	path.join(import.meta.dirname, `network-baseline-${Date.now()}.json`),
@@ -98,43 +97,14 @@ function sshRunMs(remoteCommand, extraArgs = []) {
 	};
 }
 
-// Verbatim copy of remoteBootstrapProbeCommand() with islo discovery included,
-// kept in sync manually for the baseline. It is read-only on a non-islo host.
+// Verbatim copy of remoteBootstrapProbeCommand(), read-only on Linux SSH hosts.
 function productionBootstrapProbeCommand() {
-	const section = (name, command) =>
-		[
-			`printf '%s\\n' '__YANHUO_${name}_BEGIN__'`,
-			command,
-			`printf '\\n%s\\n' '__YANHUO_${name}_END__'`,
-		].join("; ");
-	const freshness = [
-		'ISLO_CONFIG_FILE="$HOME/.yanhuo-ide/state/islo/config.json"',
-		'ISLO_DISCOVERY_STAMP="$HOME/.yanhuo-ide/state/islo/.discovery-at"',
-		"ISLO_CONFIG_FRESH=0",
-		'if [ -s "$ISLO_CONFIG_FILE" ] && grep -q \'"factory"\' "$ISLO_CONFIG_FILE" && grep -q \'"model"\' "$ISLO_CONFIG_FILE" && [ -f "$ISLO_DISCOVERY_STAMP" ]; then CONFIG_MTIME=$(stat -c %Y "$ISLO_DISCOVERY_STAMP" 2>/dev/null || echo 0); CONFIG_NOW=$(date +%s 2>/dev/null || echo 0); CONFIG_AGE=$((CONFIG_NOW - CONFIG_MTIME)); if [ "$CONFIG_AGE" -ge 0 ] && [ "$CONFIG_AGE" -lt 3600 ]; then ISLO_CONFIG_FRESH=1; fi; fi',
-	].join("; ");
-	const discoveryPrefix = 'if [ "$ISLO_CONFIG_FRESH" != 1 ]; then ';
 	return [
-		freshness,
 		'printf "OS=%s\\n" "$(uname -s 2>/dev/null)"',
 		'printf "ARCH=%s\\n" "$(uname -m 2>/dev/null)"',
 		'printf "NODE=%s\\n" "$(node --version 2>/dev/null)"',
 		'printf "NPM=%s\\n" "$(npm --version 2>/dev/null)"',
 		'printf "REAL_HOME=%s\\n" "$HOME"',
-		'printf "ISLO_SANDBOX=%s\\n" "$(printenv ISLO_SANDBOX_NAME 2>/dev/null)"',
-		'printf "ISLO_REGION=%s\\n" "$(printenv ISLO_REGION 2>/dev/null)"',
-		section(
-			"ISLO_CONFIG",
-			'cat "$HOME/.yanhuo-ide/state/islo/config.json" 2>/dev/null || true',
-		),
-		section(
-			"ISLO_FACTORIES",
-			`${discoveryPrefix}ISLO_FACTORIES_OUT=$(timeout 8s islo factory list -o json 2>/dev/null || true); printf '%s' "$ISLO_FACTORIES_OUT"; fi`,
-		),
-		section(
-			"ISLO_MODELS",
-			`${discoveryPrefix}timeout 12s islo api "/inference/models?" -X GET -o json -i 2>/dev/null || true; if [ -n "$ISLO_FACTORIES_OUT" ]; then touch "$ISLO_DISCOVERY_STAMP" 2>/dev/null || true; fi; fi`,
-		),
 	].join("; ");
 }
 
@@ -148,7 +118,6 @@ function productionRuntimeInspectionCommand() {
 		`if [ -f "$HOME/.yanhuo-ide/releases/${fakeHash}/.complete" ]; then echo present; true; else echo missing; fi`,
 		`printf 'REMOTE_HOST_ENV_SHA256=%s\\n' "$(sha256sum "$HOME/.yanhuo-ide/host.env" 2>/dev/null | awk '{print $1}')"`,
 		`printf 'REMOTE_MODEL_CATALOG_SHA256=%s\\n' "$(sha256sum "$HOME/.yanhuo-ide/model-proxy-providers.json" 2>/dev/null | awk '{print $1}')"`,
-		`printf 'REMOTE_ISLO_CONFIG_SHA256=%s\\n' "$(sha256sum "$HOME/.yanhuo-ide/state/islo/config.json" 2>/dev/null | awk '{print $1}')"`,
 		`printf 'REMOTE_ACTIVE_RUNTIME_HASH=%s\\n' "$(cat "$HOME/.yanhuo-ide/runtime-hash" 2>/dev/null)"`,
 		`printf 'REMOTE_HOST_SERVICE_CONFIG_SHA256=%s\\n' "$(cat "$HOME/.yanhuo-ide/config-hash" 2>/dev/null)"`,
 		`printf 'REMOTE_HOST_SERVICE_PID_ALIVE=%s\\n' "$(PID="$(cat "$HOME/.yanhuo-ide/host-service.pid" 2>/dev/null)"; if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && ps -p "$PID" -o args= 2>/dev/null | grep -F "$HOME/.yanhuo-ide" | grep -F "host-service.js" >/dev/null 2>&1; then echo 1; else echo 0; fi)"`,
@@ -156,6 +125,12 @@ function productionRuntimeInspectionCommand() {
 }
 
 async function main() {
+	if (!SSH_ALIAS) {
+		console.error(
+			"Usage: node tools/perf-switch/network-baseline.mjs --alias <ssh-alias> [--samples 8] [--output file] (or set YH_SSH_ALIAS)",
+		);
+		process.exit(2);
+	}
 	const target = sshTargetConfig();
 	console.log(
 		`target: ${SSH_ALIAS} -> ${target.hostname}:${target.port} user=${target.user}`,
@@ -175,7 +150,7 @@ async function main() {
 	}
 	report.sections.tcpConnectToSshPort = {
 		description:
-			"TCP connect() completion time to the SSH port; lower bound of one roundtrip through the boxd TCP proxy path",
+			"TCP connect() completion time to the SSH port; lower bound of one roundtrip to the target SSH endpoint",
 		samplesMs: tcp,
 		...stats(tcp),
 	};
@@ -214,7 +189,7 @@ async function main() {
 	}
 	report.sections.productionBootstrapProbe = {
 		description:
-			"verbatim production bootstrap probe (read-only on non-islo host): handshake + probe execution",
+			"verbatim production bootstrap probe (read-only): handshake + probe execution",
 		samplesMs: probe,
 		...stats(probe),
 	};
@@ -237,20 +212,20 @@ async function main() {
 	// any network in the path. Read-only process listing plus a localhost TCP
 	// connect to the host-service control port when discoverable.
 	const onBox = sshRunMs(
-		"cat /home/boxd/.yanhuo-ide/host-service.pid 2>/dev/null; echo ---; ss -ltn 2>/dev/null | head -30",
+		'cat "$HOME/.yanhuo-ide/host-service.pid" 2>/dev/null; echo ---; ss -ltn 2>/dev/null | head -30',
 	);
 	report.sections.onBoxEvidence = {
 		description:
-			"host-service pid and listening TCP sockets as seen on the box (single read-only ssh)",
+			"host-service pid and listening TCP sockets as seen on the remote host (single read-only ssh)",
 		raw: onBox.stdout.slice(0, 2000),
 	};
 	// measure in-box execution cost: shell loop of 200 iterations of cat of a small file
 	const inBoxExec = sshRunMs(
-		"T0=$(date +%s%N); for i in $(seq 1 200); do cat /home/boxd/.yanhuo-ide/host-service.pid >/dev/null 2>&1; done; T1=$(date +%s%N); echo $(( (T1-T0)/1000000 ))",
+		'T0=$(date +%s%N); for i in $(seq 1 200); do cat "$HOME/.yanhuo-ide/host-service.pid" >/dev/null 2>&1; done; T1=$(date +%s%N); echo $(( (T1-T0)/1000000 ))',
 	);
 	report.sections.inBoxFileReadLoop = {
 		description:
-			"milliseconds for 200 sequential reads of the pid file inside the box: disk+shell baseline without network",
+			"milliseconds for 200 sequential reads of the pid file on the remote host: disk+shell baseline without network",
 		loopMs: Number(inBoxExec.stdout) || null,
 	};
 

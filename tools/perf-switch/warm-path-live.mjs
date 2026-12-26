@@ -1,47 +1,44 @@
-// Live warm-path (scenario A) control-plane measurement against yanhuo001.boxd.
-// Replicates the EXACT command shape RemoteIdeConnector.establish() runs on a
-// warm connect, fully read-only:
-//   - bootstrap probe with includeIsloDiscovery=false (warm islo cache path,
-//     the `if false` branch means not even the discovery stamp is touched)
+// Live warm-path (scenario A) control-plane measurement against a generic Linux
+// SSH host. Replicates the EXACT command shape RemoteIdeConnector.establish()
+// runs on a warm connect, fully read-only:
+//   - bootstrap probe (OS/ARCH/NODE/NPM/REAL_HOME)
 //   - runtime inspection with the REAL active runtime hash and
 //     runtimeAlreadyVerified=true (so verifyInstalledRuntime is `true`, a
 //     shell no-op — all remaining operations are stat/sha256sum/cat reads;
 //     mkdir -p targets a directory that already exists, a no-op)
 // Measures: parallel pair wall time vs serialized sum, n iterations each, and
 // writes warm-path-live.json. This quantifies the SSH control-plane floor of
-// scenario A on the production network path (RTT ~340ms).
+// scenario A on the target network path.
+//
+// Usage: node tools/perf-switch/warm-path-live.mjs --alias <ssh-alias> [--runtime-hash <sha256>] [--parallel 8] [--serial 4] [--output file]
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const HOST = "yanhuo001.boxd";
-const CONFIGURED_RUNTIME_HASH = process.env.YANHUO_RUNTIME_HASH?.trim() ?? "";
+const args = process.argv.slice(2);
+const argOf = (flag, fallback) => {
+	const index = args.indexOf(flag);
+	return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
+};
+const HOST = (argOf("--alias", process.env.YH_SSH_ALIAS ?? "")).trim();
+const CONFIGURED_RUNTIME_HASH = (
+	argOf("--runtime-hash", process.env.YANHUO_RUNTIME_HASH ?? "")
+).trim();
 const BASE = "$HOME/.yanhuo-ide";
-const ITERATIONS_PARALLEL = 8;
-const ITERATIONS_SERIAL = 4;
+const ITERATIONS_PARALLEL = Number(argOf("--parallel", "8"));
+const ITERATIONS_SERIAL = Number(argOf("--serial", "4"));
+const OUTPUT = argOf(
+	"--output",
+	path.join(path.dirname(fileURLToPath(import.meta.url)), "warm-path-live.json"),
+);
 
 const probeCommand = [
-	'ISLO_CONFIG_FILE="$HOME/.yanhuo-ide/state/islo/config.json"',
-	'ISLO_DISCOVERY_STAMP="$HOME/.yanhuo-ide/state/islo/.discovery-at"',
-	"ISLO_CONFIG_FRESH=0",
-	'if [ -s "$ISLO_CONFIG_FILE" ] && grep -q \'"factory"\' "$ISLO_CONFIG_FILE" && grep -q \'"model"\' "$ISLO_CONFIG_FILE" && [ -f "$ISLO_DISCOVERY_STAMP" ]; then CONFIG_MTIME=$(stat -c %Y "$ISLO_DISCOVERY_STAMP" 2>/dev/null || echo 0); CONFIG_NOW=$(date +%s 2>/dev/null || echo 0); CONFIG_AGE=$((CONFIG_NOW - CONFIG_MTIME)); if [ "$CONFIG_AGE" -ge 0 ] && [ "$CONFIG_AGE" -lt 3600 ]; then ISLO_CONFIG_FRESH=1; fi; fi',
 	'printf "OS=%s\\n" "$(uname -s 2>/dev/null)"',
 	'printf "ARCH=%s\\n" "$(uname -m 2>/dev/null)"',
 	'printf "NODE=%s\\n" "$(node --version 2>/dev/null)"',
 	'printf "NPM=%s\\n" "$(npm --version 2>/dev/null)"',
 	'printf "REAL_HOME=%s\\n" "$HOME"',
-	'printf "ISLO_SANDBOX=%s\\n" "$(printenv ISLO_SANDBOX_NAME 2>/dev/null)"',
-	'printf "ISLO_REGION=%s\\n" "$(printenv ISLO_REGION 2>/dev/null)"',
-	"printf '%s\\n' '__YANHUO_ISLO_CONFIG_BEGIN__'",
-	'cat "$HOME/.yanhuo-ide/state/islo/config.json" 2>/dev/null || true',
-	"printf '\\n%s\\n' '__YANHUO_ISLO_CONFIG_END__'",
-	"printf '%s\\n' '__YANHUO_ISLO_FACTORIES_BEGIN__'",
-	'if false; then ISLO_FACTORIES_OUT=$(timeout 8s islo factory list -o json 2>/dev/null || true); printf \'%s\' "$ISLO_FACTORIES_OUT"; fi',
-	"printf '\\n%s\\n' '__YANHUO_ISLO_FACTORIES_END__'",
-	"printf '%s\\n' '__YANHUO_ISLO_MODELS_BEGIN__'",
-	'if false; then timeout 12s islo api "/inference/models?" -X GET -o json -i 2>/dev/null || true; if [ -n "$ISLO_FACTORIES_OUT" ]; then touch "$ISLO_DISCOVERY_STAMP" 2>/dev/null || true; fi; fi',
-	"printf '\\n%s\\n' '__YANHUO_ISLO_MODELS_END__'",
 ].join("; ");
 
 const inspectionCommand = (runtimeHash) =>
@@ -50,7 +47,6 @@ const inspectionCommand = (runtimeHash) =>
 		`if [ -f "${BASE}/releases/${runtimeHash}/.complete" ]; then echo present; true; else echo missing; fi`,
 		`printf 'REMOTE_HOST_ENV_SHA256=%s\\n' "$(sha256sum "${BASE}/host.env" 2>/dev/null | awk '{print $1}')"`,
 		`printf 'REMOTE_MODEL_CATALOG_SHA256=%s\\n' "$(sha256sum "${BASE}/model-proxy-providers.json" 2>/dev/null | awk '{print $1}')"`,
-		`printf 'REMOTE_ISLO_CONFIG_SHA256=%s\\n' "$(sha256sum "${BASE}/state/islo/config.json" 2>/dev/null | awk '{print $1}')"`,
 		`printf 'REMOTE_ACTIVE_RUNTIME_HASH=%s\\n' "$(cat "${BASE}/runtime-hash" 2>/dev/null)"`,
 		`printf 'REMOTE_HOST_SERVICE_CONFIG_SHA256=%s\\n' "$(cat "${BASE}/config-hash" 2>/dev/null)"`,
 		`printf 'REMOTE_HOST_SERVICE_PID_ALIVE=%s\\n' "$(PID="$(cat "${BASE}/host-service.pid" 2>/dev/null)"; if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && ps -p "$PID" -o args= 2>/dev/null | grep -F "${BASE}" | grep -F "host-service.js" >/dev/null 2>&1; then echo 1; else echo 0; fi)"`,
@@ -131,6 +127,12 @@ function stats(values) {
 }
 
 async function main() {
+	if (!HOST) {
+		console.error(
+			"Usage: node tools/perf-switch/warm-path-live.mjs --alias <ssh-alias> [--runtime-hash <sha256>] [--parallel 8] [--serial 4] [--output file] (or set YH_SSH_ALIAS)",
+		);
+		process.exit(2);
+	}
 	const runtimeHash = await resolveRuntimeHash();
 	const inspection = inspectionCommand(runtimeHash);
 	console.log(`preflight: active remote runtime hash ${runtimeHash.slice(0, 12)}…`);
@@ -156,9 +158,9 @@ async function main() {
 	const probeOk =
 		probePre.exitCode === 0 &&
 		probePre.stdout.includes("OS=Linux") &&
-		probePre.stdout.includes("__YANHUO_ISLO_CONFIG_BEGIN__");
+		probePre.stdout.includes("REAL_HOME=");
 	console.log(
-		`probe preflight: exit=${probePre.exitCode} osLinux=${probePre.stdout.includes("OS=Linux")} sections=${probePre.stdout.includes("__YANHUO_ISLO_CONFIG_BEGIN__")} duration=${probePre.durationMs}ms`,
+		`probe preflight: exit=${probePre.exitCode} osLinux=${probePre.stdout.includes("OS=Linux")} hasRealHome=${probePre.stdout.includes("REAL_HOME=")} duration=${probePre.durationMs}ms`,
 	);
 	if (!probeOk) {
 		console.error("probe preflight FAILED, aborting");
@@ -201,7 +203,7 @@ async function main() {
 		runtimeHash,
 		methodology: {
 			runtimeHashSource: CONFIGURED_RUNTIME_HASH ? "YANHUO_RUNTIME_HASH" : "remote-read-before-measurement",
-			probeShape: "exact copy of remoteBootstrapProbeCommand({includeIsloDiscovery:false}) — read-only, islo discovery disabled (warm cache path)",
+			probeShape: "exact copy of remoteBootstrapProbeCommand() — read-only OS/ARCH/NODE/NPM/REAL_HOME probe",
 			inspectionShape: `exact copy of remoteRuntimeInspectionCommand({runtimeHash:'${runtimeHash.slice(0, 12)}…', runtimeAlreadyVerified:true}) — verify step is the shell builtin 'true', all other ops are read-only stat/sha256sum/cat`,
 			note: "parallel pair replicates establish()'s concurrent probe+inspection; each iteration is 2 fresh SSH connections. Serial baseline shows what the same work would cost if serialized. Does NOT include tunnel handshake (runs concurrently in production) or relay/presence wait (control-plane independent).",
 		},
@@ -230,12 +232,9 @@ async function main() {
 					: "inspection",
 		},
 	};
-	const out = path.join(
-		path.dirname(fileURLToPath(import.meta.url)),
-		"warm-path-live.json",
-	);
-	fs.writeFileSync(out, JSON.stringify(report, null, 2));
-	console.log(`\nwrote ${out}`);
+	fs.mkdirSync(path.dirname(OUTPUT), { recursive: true });
+	fs.writeFileSync(OUTPUT, JSON.stringify(report, null, 2));
+	console.log(`\nwrote ${OUTPUT}`);
 	console.log(
 		`parallel wall p50=${report.parallel.wallMs.p50}ms p95=${report.parallel.wallMs.p95}ms | serial total p50=${report.serial.totalMs.p50}ms | parallelism saving ≈${report.derivedAnalysis.parallelismSavingMs}ms`,
 	);

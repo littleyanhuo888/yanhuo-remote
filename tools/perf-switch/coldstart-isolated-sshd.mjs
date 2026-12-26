@@ -1,8 +1,24 @@
 // Measure first-deployment and runtime-upgrade costs against an isolated
-// user-space sshd/home on yanhuo001. The formal /home/boxd/.yanhuo-ide tree is
-// never mutated: every mutating nested-ssh command first verifies the isolated
-// HOME injected by the nested sshd authorized_keys environment option.
-import { spawn } from "node:child_process";
+// user-space sshd/home on a generic Linux SSH host. The formal ~/.yanhuo-ide
+// tree is never mutated: every mutating nested-ssh command first verifies the
+// isolated HOME injected by the nested sshd authorized_keys environment option.
+//
+// Usage: node tools/perf-switch/coldstart-isolated-sshd.mjs --alias <ssh-alias> [options]
+// Options:
+//   --alias <alias>         SSH alias or user@host (or env YH_MAIN_SSH_ALIAS)
+//   --user <user>           Remote SSH user for nested sshd (defaults to ssh -G user)
+//   --remote-home <path>    Remote home directory (defaults to /home/<user> or /root)
+//   --runtime-tar <path>    Path to yanhuo-remote-host-*.tgz (required unless --setup-only)
+//   --runtime-hash <sha256> Runtime SHA256 hash matching the tar
+//   --samples-d <n>         First-deployment samples (default 3)
+//   --samples-e <n>         Upgrade-deployment samples (default 3)
+//   --local-port <port>     Local tunnel port (default 39476)
+//   --remote-sshd-port <p>  Remote nested sshd port (default 42230)
+//   --skip-host-start       Skip host.env write & run-host.sh
+//   --setup-only            Only verify nested sshd & isolated HOME
+//   --root <dir>            Local scratch dir
+//   --output <file>         JSON output path
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -28,37 +44,48 @@ const OUT_PATH = path.resolve(
 		path.join(REPO_ROOT, "docs", "rc-c-final-evidence", "coldstart-isolated", `coldstart-${Date.now()}.json`),
 	),
 );
-const SSH_BIN = process.env.YH_SSH_BIN || "C:\\Windows\\System32\\OpenSSH\\ssh.exe";
-const SCP_BIN = process.env.YH_SCP_BIN || "C:\\Windows\\System32\\OpenSSH\\scp.exe";
-const SSH_KEYGEN_BIN = process.env.YH_SSH_KEYGEN_BIN || "C:\\Windows\\System32\\OpenSSH\\ssh-keygen.exe";
-const MAIN_ALIAS = process.env.YH_MAIN_SSH_ALIAS || "yanhuo001.boxd";
+const SSH_BIN = process.env.YH_SSH_BIN || (process.platform === "win32" ? "C:\\Windows\\System32\\OpenSSH\\ssh.exe" : "ssh");
+const SCP_BIN = process.env.YH_SCP_BIN || (process.platform === "win32" ? "C:\\Windows\\System32\\OpenSSH\\scp.exe" : "scp");
+const SSH_KEYGEN_BIN = process.env.YH_SSH_KEYGEN_BIN || (process.platform === "win32" ? "C:\\Windows\\System32\\OpenSSH\\ssh-keygen.exe" : "ssh-keygen");
+const MAIN_ALIAS = argOf("--alias", process.env.YH_MAIN_SSH_ALIAS || "").trim();
 const MAIN_CONFIG = process.env.YH_MAIN_SSH_CONFIG || path.join(os.homedir(), ".ssh", "config");
+const CONFIGURED_SSH_USER = argOf("--user", process.env.YH_SSH_USER || "").trim();
+const CONFIGURED_REMOTE_HOME = argOf("--remote-home", process.env.YH_REMOTE_HOME || "").trim();
 const KEY_PATH = path.join(LOCAL_ROOT, "id_ed25519");
 const KNOWN_HOSTS = path.join(LOCAL_ROOT, "known_hosts");
 const LOCAL_PORT = Number(argOf("--local-port", "39476"));
 const REMOTE_SSHD_PORT = Number(argOf("--remote-sshd-port", "42230"));
-const NESTED_BASE = "/home/boxd/.yanhuo-rc-coldstart";
-const ISOLATED_HOME = `${NESTED_BASE}/home`;
-const FORMAL_BASE = "/home/boxd/.yanhuo-ide";
-const RUNTIME_TAR = path.resolve(
-	argOf(
-		"--runtime-tar",
-		path.join(
-			LOCALAPPDATA,
-			"YanhuoRcPhase4",
-			"home",
-			"AppData",
-			"Roaming",
-			"YanhuoRemote",
-			"remote-runtime-cache",
-			"yanhuo-remote-host-240661d73891e7d5cf8368f981f296d10e605258a44e15fa2fee155374097552.tgz",
-		),
-	),
-);
-const RUNTIME_HASH = argOf(
-	"--runtime-hash",
-	"240661d73891e7d5cf8368f981f296d10e605258a44e15fa2fee155374097552",
-);
+let SSH_USER = CONFIGURED_SSH_USER;
+let NESTED_BASE = "";
+let ISOLATED_HOME = "";
+let FORMAL_BASE = "";
+const RUNTIME_TAR = path.resolve(argOf("--runtime-tar", process.env.YH_RUNTIME_TAR || ""));
+const RUNTIME_HASH = argOf("--runtime-hash", process.env.YH_RUNTIME_HASH || "").trim();
+
+function resolveRemoteIdentity() {
+	if (!SSH_USER) {
+		const out = spawnSync(SSH_BIN, ["-F", MAIN_CONFIG, "-G", MAIN_ALIAS], {
+			encoding: "utf8",
+			timeout: 10_000,
+			windowsHide: true,
+		});
+		if (out.status === 0) {
+			const userLine = out.stdout
+				.split("\n")
+				.find((line) => line.toLowerCase().startsWith("user "));
+			if (userLine) SSH_USER = userLine.split(/\s+/)[1]?.trim() ?? "";
+		}
+	}
+	if (!SSH_USER) {
+		throw new Error("Could not determine remote SSH user; pass --user <user> or set YH_SSH_USER");
+	}
+	const remoteHome =
+		CONFIGURED_REMOTE_HOME ||
+		(SSH_USER === "root" ? "/root" : `/home/${SSH_USER}`);
+	NESTED_BASE = `${remoteHome}/.yanhuo-rc-coldstart`;
+	ISOLATED_HOME = `${NESTED_BASE}/home`;
+	FORMAL_BASE = `${remoteHome}/.yanhuo-ide`;
+}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const now = () => Number(process.hrtime.bigint()) / 1e6;
@@ -156,7 +183,7 @@ function nestedSsh(command, timeoutMs = 30_000, input) {
 			"StrictHostKeyChecking=no",
 			"-o",
 			`UserKnownHostsFile=${KNOWN_HOSTS}`,
-			"boxd@127.0.0.1",
+			`${SSH_USER}@127.0.0.1`,
 			command,
 		],
 		{ timeoutMs, input },
@@ -180,7 +207,7 @@ function nestedScp(localFile, remoteFile, timeoutMs = 120_000) {
 			"-o",
 			`UserKnownHostsFile=${KNOWN_HOSTS}`,
 			localFile,
-			`boxd@127.0.0.1:${remoteFile}`,
+			`${SSH_USER}@127.0.0.1:${remoteFile}`,
 		],
 		{ timeoutMs },
 	);
@@ -201,7 +228,6 @@ function remoteRuntimeInspectionCommand(runtimeHash, runtimeAlreadyVerified = fa
 		`if [ -f "${releaseMarker}" ]; then echo present; ${verifyInstalledRuntime}; else echo missing; fi`,
 		`printf 'REMOTE_HOST_ENV_SHA256=%s\\n' "$(sha256sum "$HOME/.yanhuo-ide/host.env" 2>/dev/null | awk '{print $1}')"`,
 		`printf 'REMOTE_MODEL_CATALOG_SHA256=%s\\n' "$(sha256sum "$HOME/.yanhuo-ide/model-proxy-providers.json" 2>/dev/null | awk '{print $1}')"`,
-		`printf 'REMOTE_ISLO_CONFIG_SHA256=%s\\n' "$(sha256sum "$HOME/.yanhuo-ide/state/islo/config.json" 2>/dev/null | awk '{print $1}')"`,
 		`printf 'REMOTE_ACTIVE_RUNTIME_HASH=%s\\n' "$(cat "$HOME/.yanhuo-ide/runtime-hash" 2>/dev/null)"`,
 		`printf 'REMOTE_HOST_SERVICE_CONFIG_SHA256=%s\\n' "$(cat "$HOME/.yanhuo-ide/config-hash" 2>/dev/null)"`,
 		`printf 'REMOTE_HOST_SERVICE_PID_ALIVE=%s\\n' "$(PID="$(cat "$HOME/.yanhuo-ide/host-service.pid" 2>/dev/null)"; if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && ps -p "$PID" -o args= 2>/dev/null | grep -F "$HOME/.yanhuo-ide" | grep -F "host-service.js" >/dev/null 2>&1; then echo 1; else echo 0; fi)"`,
@@ -209,30 +235,12 @@ function remoteRuntimeInspectionCommand(runtimeHash, runtimeAlreadyVerified = fa
 }
 
 function remoteBootstrapProbeCommand() {
-	const discoveryPrefix = 'if [ "$ISLO_CONFIG_FRESH" != 1 ]; then ';
-	const isloConfigFreshnessProbe = [
-		'ISLO_CONFIG_FILE="$HOME/.yanhuo-ide/state/islo/config.json"',
-		'ISLO_DISCOVERY_STAMP="$HOME/.yanhuo-ide/state/islo/.discovery-at"',
-		"ISLO_CONFIG_FRESH=0",
-		'if [ -s "$ISLO_CONFIG_FILE" ] && grep -q \'"factory"\' "$ISLO_CONFIG_FILE" && grep -q \'"model"\' "$ISLO_CONFIG_FILE" && [ -f "$ISLO_DISCOVERY_STAMP" ]; then CONFIG_MTIME=$(stat -c %Y "$ISLO_DISCOVERY_STAMP" 2>/dev/null || echo 0); CONFIG_NOW=$(date +%s 2>/dev/null || echo 0); CONFIG_AGE=$((CONFIG_NOW - CONFIG_MTIME)); if [ "$CONFIG_AGE" -ge 0 ] && [ "$CONFIG_AGE" -lt 3600 ]; then ISLO_CONFIG_FRESH=1; fi; fi',
-	].join("; ");
-	const section = (name, command) => [
-		`printf '%s\\n' '__YANHUO_${name}_BEGIN__'`,
-		command,
-		`printf '\\n%s\\n' '__YANHUO_${name}_END__'`,
-	].join("; ");
 	return [
-		isloConfigFreshnessProbe,
 		'printf "OS=%s\\n" "$(uname -s 2>/dev/null)"',
 		'printf "ARCH=%s\\n" "$(uname -m 2>/dev/null)"',
 		'printf "NODE=%s\\n" "$(node --version 2>/dev/null)"',
 		'printf "NPM=%s\\n" "$(npm --version 2>/dev/null)"',
 		'printf "REAL_HOME=%s\\n" "$HOME"',
-		'printf "ISLO_SANDBOX=%s\\n" "$(printenv ISLO_SANDBOX_NAME 2>/dev/null)"',
-		'printf "ISLO_REGION=%s\\n" "$(printenv ISLO_REGION 2>/dev/null)"',
-		section("ISLO_CONFIG", 'cat "$HOME/.yanhuo-ide/state/islo/config.json" 2>/dev/null || true'),
-		section("ISLO_FACTORIES", `${discoveryPrefix}ISLO_FACTORIES_OUT=$(timeout 8s islo factory list -o json 2>/dev/null || true); printf '%s' "$ISLO_FACTORIES_OUT"; fi`),
-		section("ISLO_MODELS", `${discoveryPrefix}timeout 12s islo api "/inference/models?" -X GET -o json -i 2>/dev/null || true; if [ -n "$ISLO_FACTORIES_OUT" ]; then touch "$ISLO_DISCOVERY_STAMP" 2>/dev/null || true; fi; fi`),
 	].join("; ");
 }
 
@@ -434,8 +442,9 @@ SUPERSET_HOST_AUTO_UPDATE='false'
 SUPERSET_HOST_INSTALL_SOURCE='desktop'
 YANHUO_REMOTE_USER_HOME="$HOME"
 HOME="$BASE/home"
-SUPERSET_HOME_DIR="$BASE/home/.paradev"
-PARADEV_HOME_DIR="$BASE/home/.paradev"
+SUPERSET_HOME_DIR="$BASE/home/.yanhuo-desktop"
+YANHUO_DESKTOP_HOME_DIR="$BASE/home/.yanhuo-desktop"
+PARADEV_HOME_DIR="$BASE/home/.yanhuo-desktop"
 HOST_MANIFEST_DIR="$BASE/state/manifest"
 HOST_DB_PATH="$BASE/host.db"
 HOST_MIGRATIONS_FOLDER="$RUNTIME/drizzle"
@@ -443,8 +452,6 @@ SUPERSET_CHAT_V3_MIGRATIONS="$RUNTIME/chat-migrations"
 SUPERSET_AGENT_TEMPLATES_DIR="$RUNTIME/agent-templates"
 YANHUO_CODER_ACP_SCRIPT="$RUNTIME/yanhuo-coder-acp.mjs"
 YANHUO_SUBAGENT_MCP_SCRIPT="$RUNTIME/yanhuo-subagent-mcp.mjs"
-YANHUO_ISLO_ACP_BIN="$RUNTIME/islo-acp"
-YANHUO_ISLO_STATE_DIR="$BASE/state/islo"
 YANHUO_MODEL_PROXY_PROVIDERS_PATH="$BASE/model-proxy-providers.json"
 `;
 		const writeStarted = now();
@@ -505,9 +512,24 @@ async function createUpgradeRuntimeTar() {
 }
 
 async function main() {
+	if (!MAIN_ALIAS) {
+		console.error(
+			"Usage: node tools/perf-switch/coldstart-isolated-sshd.mjs --alias <ssh-alias> [--user <user>] [--remote-home <path>] [--runtime-tar <path> --runtime-hash <sha256>] [--setup-only]",
+		);
+		process.exit(2);
+	}
+	resolveRemoteIdentity();
+	const setupOnly = args.includes("--setup-only");
 	fs.mkdirSync(path.dirname(OUT_PATH), { recursive: true });
 	fs.mkdirSync(LOCAL_ROOT, { recursive: true });
-	if (!fs.existsSync(RUNTIME_TAR)) throw new Error(`runtime tar not found: ${RUNTIME_TAR}`);
+	if (!setupOnly) {
+		if (!argOf("--runtime-tar", process.env.YH_RUNTIME_TAR || "") || !fs.existsSync(RUNTIME_TAR)) {
+			throw new Error(`runtime tar not found (pass --runtime-tar <path>): ${RUNTIME_TAR}`);
+		}
+		if (!RUNTIME_HASH) {
+			throw new Error("missing --runtime-hash <sha256>");
+		}
+	}
 	const report = {
 		schemaVersion: 1,
 		startedAt: new Date().toISOString(),
@@ -518,16 +540,19 @@ async function main() {
 		},
 		endpoint: {
 			mainAlias: MAIN_ALIAS,
+			sshUser: SSH_USER,
 			nestedLocalPort: LOCAL_PORT,
 			nestedRemotePort: REMOTE_SSHD_PORT,
 			isolatedHome: ISOLATED_HOME,
 			formalBaseReadOnly: FORMAL_BASE,
 		},
-		runtime: {
-			path: RUNTIME_TAR,
-			hash: RUNTIME_HASH,
-			bytes: fs.statSync(RUNTIME_TAR).size,
-		},
+		runtime: setupOnly
+			? null
+			: {
+					path: RUNTIME_TAR,
+					hash: RUNTIME_HASH,
+					bytes: fs.statSync(RUNTIME_TAR).size,
+				},
 		scenarios: {},
 		settings: {
 			samplesD: SAMPLES_D,
