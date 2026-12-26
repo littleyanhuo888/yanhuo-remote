@@ -1,7 +1,8 @@
 # ===== 本次推送范围外的本地目录 =====
-# 第三方 Paradev 项目副本（自带独立 git 仓库，走 upstream 远程）
+# 独立本地桌面仓库（各自独立 git 仓库）
 paradev-build/
 paradev-fork/
+yanhuo-desktop/
 # 调研资料
 research/
 
