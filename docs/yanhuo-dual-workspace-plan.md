@@ -4,17 +4,14 @@
 
 ## 现场结论
 
-桌面安装目录包含 app.asar、controld.exe、yanhuo-coder-acp.mjs、islo-acp.exe 和 Linux 版 Islo 桥。此次检查没有改变运行配置、部署服务或发起模型请求。源码分析没有逐项比对安装包内代码。
 
 | 检查对象 | 观察 | 能得出的结论 |
 | --- | --- | --- |
-| Islo 开发机 | islo-dev 别名和 Bot 所用主机名均能 SSH 登录，远端存在 ~/.yanhuo-ide 和 /home/islo，SSH 配置提供代理 | 当前机器具备直接 SSH 条件。IDE 的 Islo 专用连接参数与 Go Bot 的 SSH 参数仍有差异，换机需复验 |
-| Bot 目标 | 全局默认本机。三条覆盖配置为两条本机、一条 SSH。SSH 项指向另一台机器，启用了工具，模型供应商走 OpenAI 兼容协议 | 切到 Islo 工作台不会让这条 Bot 自动改绑 |
+| Bot 目标 | 全局默认本机。三条覆盖配置为两条本机、一条 SSH。SSH 项指向另一台机器，启用了工具，模型供应商走 OpenAI 兼容协议 | 切到 SSH 工作台不会让这条 Bot 自动改绑 |
 | 当前 SSH Bot | 两次尝试分别在握手期间超时、被对端关闭，未进入工作目录验证 | 当前直连未通，无法据此确定目标是否安装服务、密钥是否有效 |
-| Bot 隧道 | 7 条主机记录均使用 4980。本机未发现该监听端口，Islo 远端回环地址 4980 拒绝连接 | 本次未见可用的默认隧道。端口相同会影响多机并发，本次没有证据表明发生了端口冲突 |
+| Bot 隧道 | 7 条主机记录均使用 4980。本机未发现该监听端口，SSH 远端回环地址 4980 拒绝连接 | 本次未见可用的默认隧道。端口相同会影响多机并发，本次没有证据表明发生了端口冲突 |
 | 验证范围 | Desktop 11 项、Host Service ACP 30 项、Go Bot 7 项通过。首次从仓库根跑 Bun 缺 Electron 预加载，已按子包配置复跑 | 测试覆盖选择、状态记忆、适配器和模拟工具通道。真实消息到远端文件仍待端到端验证 |
 
-[此前的安装版验收](islo-recheck-20261215-1905.md)记录了远程 Codex 和 Claude 读取两个项目文件并与 SSH 哈希相符。该证据属于此前构建的 IDE 聊天链路。
 
 ## 现有链路与代码入口
 
@@ -23,11 +20,10 @@
 | 链路 | 代码与职责 |
 | --- | --- |
 | 导航 | 桌面 _dashboard/hooks/useDashboardNavigation 打开 /cloud。NavigationRail/components/AgentSwitcher 读取 defaultRuntime。BotRuntimeControls 单独写主机和目录，切至 SSH 时可能选列表第一台 |
-| 工作区 | _dashboard/hooks/useIsloCloudMachines 只收 .islo，按组织和机器生成 hostUrl。cloudWorkbenchStore 保存一个继续目标和分项目偏好。useAccessibleWorkspaces 已支持特定主机查询，另有独立的托管云筛选 |
-| 远端连接 | apps/desktop/src/main/lib/remote-ide-connector.ts 管理远端运行时和连接。packages/shared/src/yanhuo-store.ts 处理 Islo 代理。Go Bot 直连依赖系统 SSH 配置补足差异 |
+| 工作区 | _dashboard/hooks/useRemoteCloudMachines 列出 SSH 主机，按组织和机器生成 hostUrl。cloudWorkbenchStore 保存一个继续目标和分项目偏好。useAccessibleWorkspaces 已支持特定主机查询，另有独立的托管云筛选 |
+| 远端连接 | apps/desktop/src/main/lib/remote-ide-connector.ts 管理远端运行时和连接。packages/shared/src/yanhuo-store.ts 处理 SSH 参数。Go Bot 直连依赖系统 SSH 配置补足差异 |
 | IDE 聊天 | packages/host-service/src/chat-v3/acpCatalogue.ts 登记入口，acpLaunch.ts 解析实际命令、环境、版本和 cwd。packages/chat-runtime/src/harness/acp/acpAdapter.ts 负责会话、增量、工具和审批 |
 | 自研 Agent | apps/desktop/scripts/build-yanhuo-coder-acp.ts 用 Bun 打包 apps/yanhuo-coder-acp/src/index.ts。engine.ts 维护会话、调用 streamLlmStep、处理工具循环，sandbox.ts 负责工作区工具及权限 |
-| Islo | cmd/islo-acp 与 internal/islo/bridge.go 经 Islo CLI 调用 factory agent-chats，按条件挂载工作区 MCP。另一路由 isloNativeAgents.ts 给原生 Codex、Claude 配置 Islo 推理，两种方式要分开诊断 |
 | 频道 Bot | internal/control/agents.go → bot_llm.go → bot_runtime.go。本机负责模型请求和循环，工具优先走隧道 /v1/exec，服务探测失败时尝试 SSH。密码登录依赖隧道。Anthropic 协议分支提前返回，未进入此工具循环 |
 | Bot 服务 | apps/desktop/src/lib/trpc/routers/yanhuo-ssh.ts 内嵌 Node 服务源码、部署和端口转发。yanhuo-cloud-bot.ts 即使 /v1/status 鉴权失败也可能返回 ok，界面会误判在线 |
 
@@ -41,10 +37,10 @@
 
 ### P1 让本机和云端各自恢复现场
 
-1. 顶栏设置「本机 | 云端 ▾」。首期接入已验证的 Islo，其他 SSH 机器在具备 IDE 连接能力后列入。仅有 SSH 的机器可显示为仅支持 Bot。保留云端管理页作为连接、用量与新建入口。
+1. 顶栏设置「本机 | 云端 ▾」。首期接入已验证的 SSH，其他 SSH 机器在具备 IDE 连接能力后列入。仅有 SSH 的机器可显示为仅支持 Bot。保留云端管理页作为连接、用量与新建入口。
 2. 当前窗口独立持有目标。按账号、组织、机器保存最近项目、工作区、会话与面板布局。使用稳定 machineId，sshHostId 只用于连接，hostUrl 由当前连接取得。迁移已有云端记忆时验证归属。
 3. 切换时先锁定目标，连接成功后只查该机器。恢复上次仍存在的工作区，否则展示该机项目列表。断线留在原目标，显示重连。切换不自动复制仓库、不终止旧任务、不自动发送消息。
-4. 侧栏、搜索、新建、文件、Git、终端、聊天与用量共用目标。以组织、机器、工作区隔离缓存和订阅，拒绝过期请求回写。保留跨机器总览作为显式入口。不能直接把现有托管云筛选当成 Islo。
+4. 侧栏、搜索、新建、文件、Git、终端、聊天与用量共用目标。以组织、机器、工作区隔离缓存和订阅，拒绝过期请求回写。保留跨机器总览作为显式入口。不能直接把现有托管云筛选当成 SSH。
 
 ### P2 统一 Bot 与 IDE 的执行目标
 

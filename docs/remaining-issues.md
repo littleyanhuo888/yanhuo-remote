@@ -6,7 +6,7 @@
 
 ### 1. ~~真实 host-workspace Bot turn 尚未端到端验证~~ 已解决（2026-12-16 晚）
 
-**已真实验证通过**：Bot 经 host-workspace 在 Islo 云端工作区真实写入文件，SHA-256 与独立 SSH ground truth 完全一致；审批模式、中断语义、严格失败语义均获真实证据。见 `dual-workspace-acceptance.md` 第 6 节。
+**已真实验证通过**：Bot 经 host-workspace 在 SSH 云端工作区真实写入文件，SHA-256 与独立 SSH ground truth 完全一致；审批模式、中断语义、严格失败语义均获真实证据。见 `dual-workspace-acceptance.md` 第 6 节。
 
 同轮发现并修复的关键 bug：chat-v3 tRPC 是纯 JSON 方言而 Go client 一律用 superjson 信封，导致此前 host-workspace 路径从未在真实 host 成功过。修复按前缀选择方言，fake host 测试严格化。
 
@@ -22,7 +22,7 @@
 
 缺失：
 
-- 本机 A → Islo B → 本机 A 的真实 UI 恢复；
+- 本机 A → SSH B → 本机 A 的真实 UI 恢复；
 - 快速连续切换；
 - 应用重启恢复；
 - 多窗口/多组织；
@@ -76,7 +76,7 @@ Host/ACP 层有部分权限超时机制；control-plane 镜像审批仍需要明
 
 2026-12-16 晚间真实环境观察：
 
-- 管理 SSH 连接反复抖动（`SSH command timed out after 15s`、`Connection timed out during banner exchange`），connector 重连退避周期达数分钟；同一时段手工 SSH 正常，疑似 islo proxy 或长连接复用问题。
+- 管理 SSH 连接反复抖动（`SSH command timed out after 15s`、`Connection timed out during banner exchange`），connector 重连退避周期达数分钟；同一时段手工 SSH 正常，疑似 SSH 代理 或长连接复用问题。
 - connector 重连时 `killMarkedOrphanTunnels` 先杀旧隧道，而新隧道尚未建立——kill-then-fail 窗口期内机器必然离线。
 - controld 重启（dev 管道重建会触发）使在途 turn 全部 interrupted；语义诚实但可用性受损。
 - host-service 控制隧道重连缓慢：失败后数分钟内反复 `connectedForMs: null` 的快速 close（5 秒周期），原因未完全定位（排除法：非 token、非 30s 超时；疑似握手在 mintJwt/上游建立前无日志地失败）。
@@ -92,7 +92,7 @@ Host/ACP 层有部分权限超时机制；control-plane 镜像审批仍需要明
 
 localStorage store 有上限且按组织隔离，但多窗口同时切换时的 storage event、late response 和 route race 未做 CDP adversarial test。
 
-### 10. `selectIsloCloudMachine` 仍有兼容型 fallback
+### 10. `selectRemoteCloudMachine` 仍有兼容型 fallback
 
 当 preferred machine 不存在时，云工作台派生逻辑会选择 connected/enabled 机器，以保证旧入口可用。全局 EnvironmentSwitcher 已改成 unavailable 表示，但 CloudWorkbench 旧路径是否可能让用户误以为仍是原机器，需要 UI 文案和真实验收确认。
 
@@ -100,7 +100,7 @@ localStorage store 有上限且按组织隔离，但多窗口同时切换时的 
 
 memory 在导航时发现 archived 会删除；如果删除发生在其他机器或 CLI，离线 cache 可能保留一段时间。需要 host event invalidation 或 TTL/reconciliation。
 
-### 12. Islo Gemini 未安装
+### 12. SSH Gemini 未安装
 
 只读探测显示远端有 Claude/Codex/OpenCode，缺 Gemini。UI 应只按真实 catalog 显示；不能把 Gemini 标成可用。Yanhuo Coder 的真实远端模型配置也未做付费推理验证。
 
@@ -122,7 +122,7 @@ memory 在导航时发现 archived 会删除；如果删除发生在其他机器
 
 ### 14. 仓库存在大量并行未提交修改
 
-`paradev-build` 有超过百个 tracked 文件变化，根仓库/Go 侧也有其他 Agent 的 Islo、usage、relay、OpenCode 改动。最终提交必须拆分并逐文件归因。
+`paradev-build` 有超过百个 tracked 文件变化，根仓库/Go 侧也有其他 Agent 的 usage、relay、OpenCode 改动。最终提交必须拆分并逐文件归因。
 
 建议至少拆为：
 
@@ -144,6 +144,6 @@ memory 在导航时发现 archived 会删除；如果删除发生在其他机器
 为了复查证据，以下临时目录尚未删除：
 
 - `/tmp/yanhuo-dual-local-20261216154452/dual-acceptance`
-- `/home/islo/yanhuo-dual-cloud-20261216154452/dual-acceptance`
+- `~/yanhuo-dual-cloud-20261216154452/dual-acceptance`
 
 它们只含测试 marker 和 git init 元数据。是否清理由用户决定；删除前不影响本轮结论。

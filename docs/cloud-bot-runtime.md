@@ -179,7 +179,7 @@ cloud bot worker
 
 ## 9. 当前上线判断
 
-当前代码已经具备并**真实验证通过**：**在本机 control plane 在线时，Bot turn 经 host-workspace 路径在云端 Islo 机器真实执行模型推理与文件写入**（2026-12-16 晚，SHA-256 ground truth 一致，证据见 `dual-workspace-acceptance.md` 第 6 节）。同轮修复了此前使该路径从未在真实 host 成功的 chat-v3 序列化方言 bug。
+当前代码已经具备并**真实验证通过**：**在本机 control plane 在线时，Bot turn 经 host-workspace 路径在云端 SSH 机器真实执行模型推理与文件写入**（2026-12-16 晚，SHA-256 ground truth 一致，证据见 `dual-workspace-acceptance.md` 第 6 节）。同轮修复了此前使该路径从未在真实 host 成功的 chat-v3 序列化方言 bug。
 
 已验证的真实行为还包括：
 

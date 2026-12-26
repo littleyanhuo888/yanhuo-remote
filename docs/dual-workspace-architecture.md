@@ -147,7 +147,7 @@ Bot 消息
   → relay websocket
   → 目标机器 Host Service chat-v3
   → ACP harness
-  → Yanhuo Coder / Claude / Codex / OpenCode / Gemini / Islo Agent
+  → Yanhuo Coder / Claude / Codex / OpenCode / Gemini Agent
 ```
 
 旧 SSH 兼容路径：
@@ -181,7 +181,7 @@ Bot 消息
 ## 6. 当前边界
 
 - 环境切换器覆盖“进入正确工作区”的主路径；编辑器标签、终端布局和文件树展开状态仍主要由现有 workspace 自身机制保存，本轮没有为它们另建跨机器统一格式。
-- 云端完整 IDE 的 UI 切换已经 CDP 部分验收（2026-12-16）：环境切换器真实选中 Islo 机器、localStorage 记忆正确持久化、renderer 经 relay 真实读取云端目录与文件内容并与 SSH ground truth 一致；快速连切、多窗口并发、重启恢复未系统验收。
+- 云端完整 IDE 的 UI 切换已经 CDP 部分验收（2026-12-16）：环境切换器真实选中 SSH 机器、localStorage 记忆正确持久化、renderer 经 relay 真实读取云端目录与文件内容并与 SSH ground truth 一致；快速连切、多窗口并发、重启恢复未系统验收。
 - Bot host-workspace 路径已真实验证（见 `dual-workspace-acceptance.md` 第 6 节），但云端连接稳定性是当前主要可用性风险（`remaining-issues.md` 7a）。
 - Host Service 与 relay 的在线状态依赖本机 control plane 与桌面端在线；这不等于 P4 云端常驻 Bot。
 - 多窗口、多账号、多组织的单元边界已有存储隔离，但真实多窗口并发切换未验收。

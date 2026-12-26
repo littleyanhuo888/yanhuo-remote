@@ -10,7 +10,7 @@
 | Go `controld` | 本地 control plane；认证、组织/机器权限、Bot 调度、turn 生命周期、relay 路由 |
 | Host Service | 目标机器上的项目/工作区/终端/文件/Git/chat-v3 入口 |
 | chat-v3 | Host Service 内统一的会话、排队、事件、审批、取消、持久化机制 |
-| ACP runtime | 启动和适配 Yanhuo Coder、Claude、Codex、OpenCode、Gemini、Islo Agent |
+| ACP runtime | 启动和适配 Yanhuo Coder、Claude、Codex、OpenCode、Gemini |
 | `yanhuo-coder-acp` | 自研 Agent 引擎，包含模型循环、工具、权限和会话持久化 |
 | TypeScript cloud agent runtime | 上游/云 fallback；本轮显式拒绝机器作用域目标，避免错误机器执行 |
 | Temporal agent-worker | 上游云常驻 Dev 执行体系；P4 可复用，不是本轮已部署能力 |
@@ -119,7 +119,6 @@ promptAgentSessionInThread
 - Codex；
 - OpenCode；
 - Gemini；
-- Islo Agent（按现有 Islo 接入方式）。
 
 桌面端 BotRuntimeControls 会按目标 Host Service 查询 agent 列表，仅显示 ACP-capable agent。模型、推理强度、权限模式来自目标机器实际 catalog；目标离线或未配置时不显示为可用。
 
@@ -177,7 +176,7 @@ apps/yanhuo-cli (新增候选)
 
 ## 8. 本轮未证明的部分
 
-- ~~Host-workspace 路径尚未在真实 Islo Host Service 上完成带模型推理的 Bot turn~~ **已真实验证通过**（2026-12-16 晚）：turn completed、云端文件 SHA-256 与独立 SSH ground truth 一致、真实 harness 进程与事件链证据齐全。同轮修复了使该路径从未真实成功的 chat-v3 序列化方言 bug（Go client 对纯 JSON 的 chat-v3 误用 superjson 信封），并把 fake host 测试严格化为按方言编解码。
+- ~~Host-workspace 路径尚未在真实 SSH Host Service 上完成带模型推理的 Bot turn~~ **已真实验证通过**（2026-12-16 晚）：turn completed、云端文件 SHA-256 与独立 SSH ground truth 一致、真实 harness 进程与事件链证据齐全。同轮修复了使该路径从未真实成功的 chat-v3 序列化方言 bug（Go client 对纯 JSON 的 chat-v3 误用 superjson 信封），并把 fake host 测试严格化为按方言编解码。
 - 真实验证同时暴露：chat-v3 的 query/mutation 契约此前只靠宽容 fake 维持，真实 host 严格 zod 校验——其他 relayed 调用路径应以同样的真实对照实验复核。
 - 真实 UI 的流式事件、审批点击和取消按钮尚未经 CDP 验收。
 - Claude/Codex/OpenCode 等其他 harness 在真实云端的 Bot turn 未逐一验证（yanhuo-coder-acp 已验证）。
