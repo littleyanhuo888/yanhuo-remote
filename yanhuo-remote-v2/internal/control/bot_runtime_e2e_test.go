@@ -15,13 +15,13 @@ func realBotSSHConfigFromEnv(t *testing.T, workdir string) (botRuntimeConfig, bo
 	}
 	hostID := strings.TrimSpace(os.Getenv("YANHUO_BOT_E2E_SSH_HOST_ID"))
 	if hostID == "" {
-		hostID = "sshcfg-islo-dev"
+		hostID = "sshcfg-devuser-dev"
 	}
 	if workdir == "" {
 		workdir = strings.TrimSpace(os.Getenv("YANHUO_BOT_E2E_WORKDIR"))
 	}
 	if workdir == "" {
-		workdir = "/home/islo"
+		workdir = "/home/devuser"
 	}
 	return botRuntimeConfig{
 		RuntimeMode: "ssh",

@@ -55,7 +55,6 @@ export interface AgentStatus {
   launchable?: boolean;
   /** 不可启动时面向用户的原因/安装提示。 */
   unavailableReason?: string;
-  /** 选中该代理时展示的简短说明(如 Islo 在远端沙箱执行,读写不到本机工作目录)。 */
   note?: string;
 }
 

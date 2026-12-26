@@ -437,8 +437,6 @@ func hostHarnessForPreset(presetID, command string) string {
 		return "gemini-acp"
 	case "opencode":
 		return "opencode-acp"
-	case "islo":
-		return "islo-acp"
 	case "vibe":
 		return "vibe-acp"
 	case "pi":

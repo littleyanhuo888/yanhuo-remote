@@ -3070,7 +3070,6 @@ async function main() {
 		{ remoteName: "pty-daemon.js", localName: "remote-host/pty-daemon.js" },
 		{ remoteName: "yanhuo-coder-acp.mjs", localName: "bin/yanhuo-coder-acp.mjs" },
 		{ remoteName: "yanhuo-subagent-mcp.mjs", localName: "bin/yanhuo-subagent-mcp.mjs" },
-		{ remoteName: "islo-acp", localName: "bin/islo-acp-linux-amd64" },
 	];
 	const expectedRemoteRuntimeHashes = Object.fromEntries(
 		runtimeArtifacts.map(({ remoteName, localName }) => [remoteName, sha256File(path.join(expectedResourcesDir, localName))]),

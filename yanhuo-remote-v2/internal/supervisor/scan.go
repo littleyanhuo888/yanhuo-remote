@@ -57,9 +57,6 @@ var presets = []preset{
 	{id: "codex", label: "OpenAI Codex", binary: "codex", driverTier: 1, acpCommand: []string{"codex-acp"}, loginHint: "codex login", acpInstallHint: "npm i -g codex-acp"},
 	{id: "gemini", label: "Gemini CLI", binary: "gemini", driverTier: 1, acpCommand: []string{"gemini", "--acp"}, loginHint: "gemini auth login"},
 	{id: "opencode", label: "OpenCode", binary: "opencode", driverTier: 1, acpCommand: []string{"opencode", "acp"}, loginHint: "opencode auth login"},
-	// Islo's CLI has no ACP mode: hostd itself bridges ACP onto the official
-	// CLI (hostd islo-acp), so the adapter binary is hostd.
-	{id: "islo", label: "Islo", binary: "islo", driverTier: 1, acpCommand: []string{"hostd", "islo-acp"}, loginHint: "islo login", lookup: LookupIsloCLI},
 	{id: "vibe", label: "Mistral Vibe", binary: "vibe", aliases: []string{"vibe-acp"}, driverTier: 1, acpCommand: []string{"vibe-acp"}},
 	{id: "zcode", label: "ZCode", binary: "zcode", driverTier: 2},
 	{id: "opensquilla", label: "OpenSquilla", binary: "opensquilla", driverTier: 2},
@@ -156,28 +153,6 @@ func LookupBinary(name string) string {
 	return ""
 }
 
-// LookupIsloCLI resolves the official Islo CLI: an explicit path in
-// YANHUO_ISLO_CLI, then PATH, then the Windows default install location.
-func LookupIsloCLI() string {
-	if explicit := strings.TrimSpace(os.Getenv("YANHUO_ISLO_CLI")); explicit != "" {
-		if st, err := os.Stat(explicit); err == nil && !st.IsDir() {
-			return explicit
-		}
-		return ""
-	}
-	if p := LookupBinary("islo"); p != "" {
-		return p
-	}
-	if runtime.GOOS == "windows" {
-		if local := os.Getenv("LOCALAPPDATA"); local != "" {
-			candidate := filepath.Join(local, `Programs\islo\bin\islo.exe`)
-			if st, err := os.Stat(candidate); err == nil && !st.IsDir() {
-				return candidate
-			}
-		}
-	}
-	return ""
-}
 
 func windowsInstallCandidates(name string) []string {
 	var out []string

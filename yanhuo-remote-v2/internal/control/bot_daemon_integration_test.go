@@ -29,7 +29,7 @@ func realSSHDaemonHostID() string {
 	if value := strings.TrimSpace(os.Getenv("YANHUO_BOT_E2E_SSH_HOST_ID")); value != "" {
 		return value
 	}
-	return "sshcfg-islo-dev"
+	return "sshcfg-devuser-dev"
 }
 
 func loadRealSSHDaemonEnvironment(t *testing.T, workdir string) (botRuntimeConfig, botEnvironment) {
@@ -50,7 +50,7 @@ func loadRealSSHDaemonEnvironment(t *testing.T, workdir string) (botRuntimeConfi
 		workdir = strings.TrimSpace(host.RemoteWorkdir)
 	}
 	if strings.TrimSpace(workdir) == "" {
-		workdir = "/home/islo"
+		workdir = "/home/devuser"
 	}
 	cfg := botRuntimeConfig{
 		RuntimeMode: "ssh",

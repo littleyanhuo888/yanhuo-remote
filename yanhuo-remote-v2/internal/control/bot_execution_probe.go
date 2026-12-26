@@ -46,8 +46,6 @@ func hostHarnessPresetID(harness string) string {
 		return "claude"
 	case "yanhuo-coder-acp":
 		return "yanhuo-coder"
-	case "islo-acp":
-		return "islo"
 	case "claude-acp":
 		return "claude"
 	case "codex-acp":

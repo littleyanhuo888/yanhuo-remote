@@ -16,7 +16,6 @@ import (
 
 	"github.com/coder/websocket"
 
-	"yanhuo-remote-v2/internal/islo"
 	"yanhuo-remote-v2/internal/notify"
 	"yanhuo-remote-v2/internal/protocol"
 	"yanhuo-remote-v2/internal/providers"
@@ -34,10 +33,6 @@ type hostConfig struct {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "islo-acp" {
-		runIsloACP(os.Args[2:])
-		return
-	}
 	if len(os.Args) > 1 && os.Args[1] == "mcp-subagent" {
 		runMCPSubagent(os.Args[2:])
 		return
@@ -50,7 +45,7 @@ func main() {
 	flag.Parse()
 
 	// The config directory must be absolute from here on: hostd launches
-	// child processes (the Islo bridge, MCP servers) with a session's cwd,
+	// child processes (MCP servers) with a session's cwd,
 	// where a relative --config-dir would point somewhere else entirely.
 	if abs, err := filepath.Abs(*configDir); err == nil {
 		*configDir = abs
@@ -123,10 +118,6 @@ func main() {
 		Command:  executable,
 		LocalURL: "http://" + *localAddr,
 	}
-	// Islo's ACP adapter is this executable (`hostd islo-acp`), launched with
-	// the resolved CLI and the state directory, so agents.list reports
-	// exactly what sessions.spawn starts.
-	agentLister := islo.AgentLister(executable, *configDir)
 	eventHub := hostruntime.NewEventHub(hostruntime.EventHubOptions{})
 	notifier, err := notify.NewNotifier(*configDir, notify.WithDeepLinkBaseFallback(cfg.RelayURL))
 	if err != nil {
@@ -138,7 +129,7 @@ func main() {
 		notifier = notify.NewDisabledNotifier(*configDir, notify.WithDeepLinkBaseFallback(cfg.RelayURL))
 	}
 	notifyOps := hostruntime.NewNotifyOps(notifier)
-	service := hostruntime.NewServiceWithOptions(st, cfg.Name, hostruntime.ServiceOptions{BlobDir: filepath.Join(*configDir, "blobs"), Providers: providerManager, MCPBridge: mcpBridge, AgentLister: agentLister, NotifyOps: notifyOps})
+	service := hostruntime.NewServiceWithOptions(st, cfg.Name, hostruntime.ServiceOptions{BlobDir: filepath.Join(*configDir, "blobs"), Providers: providerManager, MCPBridge: mcpBridge, NotifyOps: notifyOps})
 	if cfg.HostID != "" {
 		service.SetCredentials(&protocol.HostCredentials{HostID: cfg.HostID, DeviceToken: cfg.DeviceToken, RelayURL: cfg.RelayURL})
 	}
