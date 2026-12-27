@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -196,6 +198,9 @@ func TestMarkInterruptedTurnsAfterRestart(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("append event: %v", err)
 	}
+	if _, err := st.AppendJournalEvent(ctx, AppendEventInput{SessionID: sess.ID, TurnID: turn.ID, EventType: "permission_request", PayloadJSON: `{"permission":{"requestId":77}}`}); err != nil {
+		t.Fatal(err)
+	}
 	// Simulate the host process stopping without finishing the turn.
 	if err := st.Close(); err != nil {
 		t.Fatalf("close store: %v", err)
@@ -229,7 +234,7 @@ func TestMarkInterruptedTurnsAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("replay after restart: %v", err)
 	}
-	if len(events) != 1 || events[0].Seq != 1 {
+	if len(events) != 4 || events[2].EventType != "permission_cancelled" || events[3].EventType != "turn_failed" {
 		t.Fatalf("journal lost after restart: %+v", events)
 	}
 
@@ -240,13 +245,58 @@ func TestMarkInterruptedTurnsAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("append after restart: %v", err)
 	}
-	if ev.Seq != 2 {
-		t.Fatalf("expected seq 2 after restart, got %d", ev.Seq)
+	if ev.Seq != 5 {
+		t.Fatalf("expected seq 5 after restart, got %d", ev.Seq)
 	}
 
 	// An interrupted turn can no longer be finished.
 	err = reopened.FinishTurn(ctx, turn.ID, FinishTurnInput{Status: TurnStatusCompleted})
 	if !errors.Is(err, ErrTurnNotRunning) {
 		t.Fatalf("expected ErrTurnNotRunning for interrupted turn, got %v", err)
+	}
+}
+
+func TestRecoveryLegacyAndBlobApprovals(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	sess := mustCreateSession(t, st, "ws-1")
+	turn, err := st.StartTurn(ctx, StartTurnInput{SessionID: sess.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.db.Exec("UPDATE turns SET status=?,stop_reason=? WHERE id=?", TurnStatusInterrupted, StopReasonHostRestart, turn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(st.blobDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	blob := filepath.Join(st.blobDir, "approval.json")
+	if err = os.WriteFile(blob, []byte(`{"approvalId":"ap_blob","permission":{"requestId":77,"title":"`+strings.Repeat("x", 5000)+`"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []AppendEventInput{
+		{EventType: "permission_request", PayloadJSON: `{"approvalId":"sub_old","permission":{"requestId":"sub_old"}}`},
+		{EventType: "permission_resolved", PayloadJSON: `{"raw":{"requestId":"sub_old"}}`},
+		{EventType: "permission_request", LargeBlobPath: blob},
+		{EventType: "permission_request", PayloadJSON: `{"approvalId":"sub_pending","permission":{"requestId":"sub_pending"}}`},
+	} {
+		in.SessionID = sess.ID
+		if _, err = st.AppendJournalEvent(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if _, err = st.MarkInterruptedTurns(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := st.JournalSince(ctx, sess.ID, 4, 100)
+	if err != nil || len(events) != 3 || events[2].EventType != "turn_failed" {
+		t.Fatalf("%v %+v", err, events)
+	}
+	for _, id := range []string{"ap_blob", "sub_pending"} {
+		if !strings.Contains(events[0].PayloadJSON+events[1].PayloadJSON, id) {
+			t.Fatal(id)
+		}
 	}
 }

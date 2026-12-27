@@ -35,9 +35,108 @@ function Assert-DesktopPackage([string]$directory) {
     )) {
         if (!(Test-Path -LiteralPath (Join-Path $directory $path) -PathType Leaf)) { throw "desktop file missing (stale or incomplete build): $path" }
     }
+    $bin = Join-Path $resources 'resources\bin'
+    $manifest = Get-Content -LiteralPath (Join-Path $bin 'control-plane-manifest.json') -Raw | ConvertFrom-Json
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $bin 'controld.exe')).Hash -ne $manifest.outputs.'controld.exe'.sha256) {
+        throw 'controld.exe SHA-256 mismatch'
+    }
     foreach ($blocked in 'app', 'yanhuo-v2-install.json') {
         if (Test-Path -LiteralPath (Join-Path $resources $blocked)) {
             throw "unexpected V2 mobile payload inside new desktop resources: $blocked"
+        }
+    }
+}
+
+function Get-ProbePort {
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    try {
+        $listener.Start()
+        return $listener.LocalEndpoint.Port
+    } finally { $listener.Stop() }
+}
+
+function Get-ProbeCommands {
+    foreach ($scheme in 'superset','paradev') {
+        $path = "Software\Classes\$scheme\shell\open\command"
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($path)
+        try {
+            $entry = @{ Path = $path; Existed = $null -ne $key }
+            if ($key -and ($key.GetValueNames() -contains '')) {
+                $entry.Value = $key.GetValue('', $null, 'DoNotExpandEnvironmentNames')
+                $entry.Kind = $key.GetValueKind('')
+            }
+            $entry
+        } finally { if ($key) { $key.Dispose() } }
+    }
+}
+
+function Restore-ProbeCommands($entries) {
+    $failures = @()
+    foreach ($entry in $entries) {
+        $root = [Microsoft.Win32.Registry]::CurrentUser
+        $key = $null
+        try {
+            if ($entry.ContainsKey('Value')) {
+                $key = $root.CreateSubKey($entry.Path)
+                $key.SetValue('', $entry.Value, $entry.Kind)
+            } else {
+                $key = $root.OpenSubKey($entry.Path, $true)
+                if ($key) {
+                    $key.DeleteValue('', $false)
+                    if (!$entry.Existed -and !$key.ValueCount -and !$key.SubKeyCount) {
+                        $root.DeleteSubKey($entry.Path, $false)
+                    }
+                }
+            }
+        } catch { $failures += $_ }
+        finally { if ($key) { $key.Dispose() } }
+    }
+    if ($failures) { throw ($failures -join ', ') }
+}
+
+function Assert-DesktopHealth([string]$directory) {
+    do { $port = Get-ProbePort } while ($port -eq 4881)
+    do { $cdp = Get-ProbePort } while ($cdp -in 4881, $port)
+    $profileDir = Join-Path ([IO.Path]::GetTempPath()) ("yanhuo-probe-" + [guid]::NewGuid())
+    $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $directory 'YanhuoRemote.exe'))
+    $info.UseShellExecute = $false
+    $info.WindowStyle = 'Hidden'
+    $info.WorkingDirectory = $directory
+    $vars = $info.EnvironmentVariables
+    $vars.Remove('ELECTRON_RUN_AS_NODE')
+    foreach ($key in 'USERPROFILE','HOME','YANHUO_DESKTOP_HOME') { $vars[$key] = $profileDir }
+    $vars['APPDATA'] = Join-Path $profileDir 'AppData\Roaming'
+    $vars['LOCALAPPDATA'] = Join-Path $profileDir 'AppData\Local'
+    $vars['YANHUO_ISOLATED_TEST_MODE'] = '1'
+    $vars['YANHUO_ISOLATED_TEST_CONTROL_PORT'] = "$port"
+    $vars['YANHUO_ISOLATED_TEST_CDP_PORT'] = "$cdp"
+    $vars['YH_CONTROLD_ADMIN_PASSWORD'] = [guid]::NewGuid().ToString('N')
+    [IO.Directory]::CreateDirectory($vars['APPDATA']) | Out-Null
+    [IO.Directory]::CreateDirectory($vars['LOCALAPPDATA']) | Out-Null
+    $probe = $null
+    $commands = Get-ProbeCommands
+    try {
+        $probe = [Diagnostics.Process]::Start($info)
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        while (!$probe.HasExited -and $watch.Elapsed.TotalSeconds -lt 45) {
+            try {
+                $health = Invoke-RestMethod "http://127.0.0.1:$port/healthz" -TimeoutSec 2 -MaximumRedirection 0
+                if ($health.ok -eq $true -and $health.service -eq 'yanhuo-control' -and !$probe.HasExited) { return }
+            } catch { }
+            Start-Sleep -Milliseconds 300
+        }
+        throw "Isolated desktop failed health check on port $port"
+    } finally {
+        try {
+            if ($probe -and !$probe.HasExited) {
+                if ($PSVersionTable.PSVersion.Major -ge 7) { $probe.Kill($true) }
+                else { & taskkill.exe /PID $probe.Id /T /F | Out-Null }
+                $probe.WaitForExit(5000) | Out-Null
+            }
+        } finally { Restore-ProbeCommands $commands }
+        if ((Split-Path $profileDir -Parent) -eq [IO.Path]::GetTempPath().TrimEnd('\') -and
+            (Split-Path $profileDir -Leaf) -match '^yanhuo-probe-[0-9a-f-]{36}$') {
+            Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
 }
@@ -56,6 +155,7 @@ if ($bunCmd -and (Test-Path -LiteralPath $checkScript -PathType Leaf)) {
         Pop-Location
     }
 }
+Assert-DesktopHealth $built
 $liveResources = Join-Path $install 'resources'
 $liveExe = Join-Path $install 'YanhuoRemote.exe'
 $lock = [IO.File]::Open((Join-Path $install '.desktop-install.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)

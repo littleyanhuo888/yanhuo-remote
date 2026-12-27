@@ -77,10 +77,10 @@ Host/ACP 层有部分权限超时机制；control-plane 镜像审批仍需要明
 2026-12-16 晚间真实环境观察：
 
 - 管理 SSH 连接反复抖动（`SSH command timed out after 15s`、`Connection timed out during banner exchange`），connector 重连退避周期达数分钟；同一时段手工 SSH 正常，疑似 SSH 代理 或长连接复用问题。
-- connector 重连时 `killMarkedOrphanTunnels` 先杀旧隧道，而新隧道尚未建立——kill-then-fail 窗口期内机器必然离线。
+- connector 重连时先建立新隧道并切换活动连接，再调用 `retireReplacedConnection` 回收旧隧道和桥接进程。
 - controld 重启（dev 管道重建会触发）使在途 turn 全部 interrupted；语义诚实但可用性受损。
 - host-service 控制隧道重连缓慢：失败后数分钟内反复 `connectedForMs: null` 的快速 close（5 秒周期），原因未完全定位（排除法：非 token、非 30s 超时；疑似握手在 mintJwt/上游建立前无日志地失败）。
-- 建议：重连过程增加桥接层握手各阶段日志；隧道采用"先建后杀"重叠切换；controld 重启前尽量 drain 在途 turn；host-service 重连风暴增加 jitter/backoff 上限外的升级告警。
+- 建议：重连过程增加桥接层握手各阶段日志；验证新隧道建立失败时旧连接仍可用；controld 重启前尽量 drain 在途 turn；host-service 重连风暴增加 jitter/backoff 上限外的升级告警。
 
 ## P2 / 完整性与体验
 

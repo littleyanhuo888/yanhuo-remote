@@ -230,19 +230,7 @@ func decodeLegacyApprovalRequestID(raw json.RawMessage) (any, error) {
 	return value, nil
 }
 
-// decodeOpaqueApprovalID implements the dual approvalId contract. ACP hosts
-// expose approvalId as the canonical JSON encoding of the raw request id, so
-// such values are decoded back to string/json.Number before entering the legacy
-// runtime path. Subagent approval ids are plain opaque strings (for example
-// "subagent-..."); those are deliberately passed through unchanged.
-func decodeOpaqueApprovalID(approvalID string) any {
-	raw := json.RawMessage(approvalID)
-	value, err := decodeJSONScalarUseNumber(raw)
-	if err == nil && mobileCanonicalJSON(raw) == approvalID {
-		return value
-	}
-	return approvalID
-}
+type opaqueApprovalID string
 
 func validateApprovalIdentifierPresence(approvalID string, requestID json.RawMessage) error {
 	hasApprovalID := approvalID != ""
@@ -550,7 +538,7 @@ func (s *Service) dispatch(ctx context.Context, method string, params json.RawMe
 		}
 		var requestID any
 		if in.ApprovalID != "" {
-			requestID = decodeOpaqueApprovalID(in.ApprovalID)
+			requestID = opaqueApprovalID(in.ApprovalID)
 		} else {
 			decoded, err := decodeLegacyApprovalRequestID(in.RequestID)
 			if err != nil {

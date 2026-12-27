@@ -12,20 +12,30 @@ import (
 )
 
 type realtimeClient struct {
-	conn    *websocket.Conn
-	writeMu sync.Mutex
-	userID  string
-	status  string
+	conn     *websocket.Conn
+	writeMu  sync.Mutex
+	userID   string
+	status   string
+	visible  bool
+	lastSeen time.Time
 }
 
 type realtimeState struct {
+	pingInterval time.Duration
+	pingTimeout  time.Duration
+	now       func() time.Time
+	after     func(time.Duration, func()) *time.Timer
+	reminders map[[4]string]bool
+
 	mu    sync.Mutex
 	orgs  map[string]map[*realtimeClient]bool
 	users map[string]map[*realtimeClient]bool
 }
 
 func newRealtimeState() *realtimeState {
-	return &realtimeState{
+	return &realtimeState{now: time.Now, after: time.AfterFunc, reminders: make(map[[4]string]bool),
+		pingInterval: 30 * time.Second,
+		pingTimeout:  15 * time.Second,
 		orgs:  make(map[string]map[*realtimeClient]bool),
 		users: make(map[string]map[*realtimeClient]bool),
 	}
@@ -198,7 +208,7 @@ func (s *Server) handleRealtimeUserEvents(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return
 	}
-	client := &realtimeClient{conn: conn, userID: claims.Subject, status: "active"}
+	client := &realtimeClient{conn: conn, userID: claims.Subject}
 	s.realtime.mu.Lock()
 	if s.realtime.users[client.userID] == nil {
 		s.realtime.users[client.userID] = make(map[*realtimeClient]bool)
@@ -214,14 +224,38 @@ func (s *Server) handleRealtimeUserEvents(w http.ResponseWriter, r *http.Request
 		s.realtime.mu.Unlock()
 		_ = conn.Close(websocket.StatusNormalClosure, "closed")
 	}()
+	ctx, stop := context.WithCancel(r.Context())
+	defer stop()
+	// Read processes control frames internally. Only application messages
+	// below count towards foreground presence.
+	go func() {
+		ticker := time.NewTicker(s.realtime.pingInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				probe, cancel := context.WithTimeout(ctx, s.realtime.pingTimeout)
+				err := conn.Ping(probe)
+				cancel()
+				if err != nil {
+					stop()
+					_ = conn.CloseNow()
+					return
+				}
+			}
+		}
+	}()
 	for {
-		messageType, data, err := conn.Read(context.Background())
+		messageType, data, err := conn.Read(ctx)
 		if err != nil {
 			return
 		}
+		s.realtime.observe(client, data)
 		if messageType == websocket.MessageText && string(data) == "ping" {
 			client.writeMu.Lock()
-			_ = client.conn.Write(context.Background(), websocket.MessageText, []byte("pong"))
+			_ = client.conn.Write(ctx, websocket.MessageText, []byte("pong"))
 			client.writeMu.Unlock()
 		}
 	}
@@ -295,4 +329,18 @@ func (s *Server) handleRealtimeUsersPublish(w http.ResponseWriter, r *http.Reque
 		s.dispatchUserNotification(claims.Subject, sessionEvent)
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "delivered": delivered})
+}
+
+func (r *realtimeState) observe(c *realtimeClient, data []byte) {
+	var msg struct {
+		Type    string
+		Visible *bool
+	}
+	valid := json.Unmarshal(data, &msg) == nil && msg.Type == "visibility" && msg.Visible != nil
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c.lastSeen = r.now()
+	if valid {
+		c.visible = *msg.Visible
+	}
 }

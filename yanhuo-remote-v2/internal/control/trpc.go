@@ -933,6 +933,6 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 		if strings.HasPrefix(procedure, "channelMessage.") && strings.HasSuffix(procedure, "thread") {
 			return map[string]any{"items": []any{}, "nextCursor": nil}, nil
 		}
-		return nil, fmt.Errorf("procedure %s is not implemented in local control plane", procedure)
+		return nil, newTRPCError("NOT_IMPLEMENTED", fmt.Sprintf("No procedure found on path %q", procedure), http.StatusNotImplemented)
 	}
 }

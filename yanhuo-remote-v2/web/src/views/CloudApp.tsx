@@ -31,6 +31,7 @@ import type {
 } from '../lib/transport/types';
 import { ChatV3Projection, modesFromState } from '../lib/transport/chatV3';
 import {
+  CloudAuthError,
   clearCloudSession,
   cloudTransport,
   loadCloudSession,
@@ -112,6 +113,8 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [vm, setVm] = useState<ChatViewModel>(() => emptyChatViewModel());
+  const [historyHint, setHistoryHint] = useState('');
+  const [offline, setOffline] = useState(!navigator.onLine);
   const [status, setStatus] = useState<SourceStatus>('stopped');
   const [responding, setResponding] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -225,7 +228,15 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     setVm(emptyChatViewModel());
     setStatus('backoff');
     let cancelled = false;
-    void (async () => {
+    let timer: number | undefined;
+    let attempts = 0;
+    let loading = false;
+    let finished = false;
+    const load = async () => {
+      if (cancelled || loading || finished) return;
+      window.clearTimeout(timer);
+      loading = true;
+      setHistoryHint('正在加载会话历史…');
       try {
         const page = await cloudTransport.getItems(hostId, sessionId);
         if (cancelled) {
@@ -246,6 +257,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
           envelopes.length > 0
             ? (envelopes[envelopes.length - 1].cursor ?? null)
             : null;
+        setHistoryHint('');
         const close = cloudTransport.openStream(
           hostId,
           sessionId,
@@ -267,15 +279,39 @@ export function CloudApp({ initialError }: { initialError?: string }) {
           return;
         }
         streamCloseRef.current = close;
+        finished = true;
       } catch (error) {
-        if (!cancelled) {
-          setStatus('backoff');
+        if (cancelled) return;
+        setStatus('backoff');
+        if (error instanceof CloudAuthError) {
+          finished = true;
+          setHistoryHint(errorText(error));
           notify(errorText(error));
+          return;
         }
+        setHistoryHint(`加载失败（${errorText(error)}），正在等待重试…`);
+        const delay = Math.min(15000, 1000 * 2 ** attempts++) * (0.5 + Math.random() / 2);
+        timer = window.setTimeout(load, delay);
+      } finally {
+        loading = false;
       }
-    })();
+    };
+    const online = () => { setOffline(false); void load(); };
+    const disconnected = () => setOffline(true);
+    const visible = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    setOffline(!navigator.onLine);
+    window.addEventListener('online', online);
+    window.addEventListener('offline', disconnected);
+    document.addEventListener('visibilitychange', visible);
+    void load();
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', online);
+      window.removeEventListener('offline', disconnected);
+      document.removeEventListener('visibilitychange', visible);
       streamCloseRef.current?.();
       streamCloseRef.current = null;
     };
@@ -670,7 +706,11 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     );
   }
 
-  const currentHostSummary = currentHost ? toHostSummary(currentHost) : null;
+  const currentHostSummary = currentHost
+    ? toHostSummary(currentHost)
+    : view.name === 'chat'
+      ? { id: view.hostId, name: view.hostId, online: !offline }
+      : null;
 
   const split = wide && !!currentHostSummary;
   const list =
@@ -694,9 +734,9 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   const chat =
     view.name === 'chat' && currentHostSummary && currentSession ? (
       <>
-        {status === 'backoff' && (
+        {!vm.items.length && !outgoing.length && (offline || status === 'backoff') && (
           <div className="pair-tip" role="status">
-            实时连接未就绪，正在尝试连接…
+            {offline ? '网络离线，等待恢复…' : historyHint || '正在连接实时会话…'}
           </div>
         )}
         {outgoing

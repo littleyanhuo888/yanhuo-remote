@@ -1,0 +1,59 @@
+name: Remote v2
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  go:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: yanhuo-remote-v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: yanhuo-remote-v2/go.mod
+          cache-dependency-path: yanhuo-remote-v2/go.sum
+      - run: go vet ./...
+      - run: go test ./...
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: yanhuo-remote-v2/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: yanhuo-remote-v2/web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+  procedures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node tools/check-desktop-trpc.mjs
+        env:
+          TRPC_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+  required:
+    if: always()
+    needs: [go, web, procedures]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'length == 3 and all(.[]; .result == "success")' <<< "$RESULTS"

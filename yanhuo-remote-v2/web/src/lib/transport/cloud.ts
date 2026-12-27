@@ -542,6 +542,11 @@ export class ControlCloudTransport implements RemoteTransport {
     let retry = 0;
     let reconnectTimer: number | null = null;
     let pingTimer: number | null = null;
+    const visibility = () => {
+      if (socket?.readyState === WebSocket.OPEN)
+        socket.send(JSON.stringify({ type: 'visibility', visible: document.visibilityState === 'visible' }));
+    };
+    document.addEventListener('visibilitychange', visibility);
 
     const connect = (): void => {
       if (closed) {
@@ -553,6 +558,7 @@ export class ControlCloudTransport implements RemoteTransport {
         }
         socket = new WebSocket(url);
       socket.addEventListener('open', () => {
+        visibility();
         retry = 0;
         if (pingTimer !== null) {
           window.clearInterval(pingTimer);
@@ -592,6 +598,7 @@ export class ControlCloudTransport implements RemoteTransport {
     };
     connect();
     return () => {
+      document.removeEventListener('visibilitychange', visibility);
       closed = true;
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);

@@ -245,7 +245,13 @@ type publishedSessionEvent struct {
 func (s *Server) hasForegroundUser(userID string) bool {
 	s.realtime.mu.Lock()
 	defer s.realtime.mu.Unlock()
-	return len(s.realtime.users[userID]) > 0
+	now := s.realtime.now()
+	for c := range s.realtime.users[userID] {
+		if c.visible && now.Sub(c.lastSeen) < 40*time.Second {
+			return true
+		}
+	}
+	return false
 }
 
 func notificationEventType(kind string) (notify.EventType, bool) {
@@ -264,7 +270,47 @@ func notificationEventType(kind string) (notify.EventType, bool) {
 // dispatchUserNotification runs asynchronously: a slow Bark/Telegram/Webhook
 // endpoint must never hold the publishing host's HTTP request open.
 func (s *Server) dispatchUserNotification(userID string, event publishedSessionEvent) {
-	if s.notify == nil || s.hasForegroundUser(userID) {
+	if s.notify == nil {
+		return
+	}
+	if event.EventKind == "approval.requested" && event.ApprovalID != "" && event.SessionID != "" {
+		org, machine, ok := strings.Cut(event.HostID, ":")
+		if ok {
+			s.scheduleReminder(userID, event, func() bool {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				owns, err := s.auth.UserOwnsHost(ctx, userID, org, machine)
+				if err != nil || !owns {
+					return false
+				}
+				state, err := s.newHostAgentClient(org, machine, userID).approvalState(ctx, event.SessionID, event.ApprovalID)
+				return err == nil && state != nil && state.Status == "pending"
+			}, func() { s.sendUserNotification(userID, event) })
+		}
+	}
+	s.sendUserNotification(userID, event)
+}
+
+func (s *Server) scheduleReminder(user string, event publishedSessionEvent, pending func() bool, send func()) {
+	key := [4]string{user, event.HostID, event.SessionID, event.ApprovalID}
+	r := s.realtime
+	r.mu.Lock()
+	if r.reminders[key] {
+		r.mu.Unlock()
+		return
+	}
+	r.reminders[key] = true
+	r.mu.Unlock()
+	r.after(2*time.Minute, func() {
+		defer func() { r.mu.Lock(); delete(r.reminders, key); r.mu.Unlock() }()
+		if !s.hasForegroundUser(user) && pending() {
+			send()
+		}
+	})
+}
+
+func (s *Server) sendUserNotification(userID string, event publishedSessionEvent) {
+	if s.hasForegroundUser(userID) {
 		return
 	}
 	eventType, ok := notificationEventType(event.EventKind)

@@ -112,7 +112,7 @@ const (
 )
 
 // SessionDebugPendingApproval is the safe diagnostic view of a pending
-// approval. approvalId is the preferred opaque host-generated identifier; new
+// approval. ACP requires the opaque host-generated approvalId. New
 // hostd responses must populate it for every pending approval. It must be
 // stable for the lifetime of that pending request and never be reused for a
 // different approval in the same session. Its generation algorithm is
@@ -217,14 +217,9 @@ type SessionsDeleteResult struct {
 	DeletedAt int64  `json:"deletedAt"`
 }
 
-// ApprovalsRespondParams is the backward-compatible M1.1 form of the
-// pre-existing approvals.respond method. approvalId is preferred; requestId
-// is the legacy raw ACP JSON-RPC id accepted so older clients keep working.
-// Exactly one of approvalId/requestId must be present and optionId is
-// required; when requestId is used it must be a JSON string or number (other
-// JSON values are bad_params). hostd resolves approvalId back to the raw ACP
-// id internally; the raw id is a protocol correlation token, not a stable
-// public identifier.
+// ApprovalsRespondParams requires optionId and exactly one identifier.
+// ACP requires approvalId. Raw requestId returns approval_not_found because
+// agent restarts can reuse it. Subagents also accept requestId (string or number).
 type ApprovalsRespondParams struct {
 	CommandMeta
 	SessionID  string          `json:"sessionId"`
@@ -243,10 +238,9 @@ type ApprovalsRespondResult struct {
 }
 
 // ApprovalsCancelParams withdraws/denies one pending approval without
-// selecting one of its options. approvalId is preferred; requestId is the
-// legacy raw ACP JSON-RPC id accepted for backwards compatibility. Exactly
-// one of approvalId/requestId must be present, and requestId must be a JSON
-// string or number. Cancellation converges with
+// selecting one of its options. Supply exactly one identifier. ACP requires
+// approvalId and rejects requestId with approval_not_found. Subagents also
+// accept requestId as a JSON string or number. Cancellation converges with
 // respond/turn-cancel/process-exit through the pending-approval table: the
 // first path to remove the entry wins, and a later attempt fails with
 // approval_not_found because the approval is already gone.

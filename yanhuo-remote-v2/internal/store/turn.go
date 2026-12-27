@@ -166,7 +166,7 @@ func (s *Store) MarkInterruptedTurns(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return int(n), nil
+	return int(n), s.recoverJournal(ctx)
 }
 
 func scanTurn(row sessionScanner) (*Turn, error) {
