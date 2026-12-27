@@ -82,8 +82,64 @@ fi
 [[ $(stat -c %s "$BIN_SOURCE") -ge 1048576 ]] || die "controld binary '$BIN_SOURCE' is suspiciously small (<1 MiB)"
 [[ $(head -c 4 "$BIN_SOURCE" | od -An -tx1 | tr -d ' \n') == 7f454c46 ]] || die "controld binary '$BIN_SOURCE' is not an ELF executable"
 
+if [[ -n "$APK_META" && -z "$APK" ]]; then
+  die "--apk-meta requires --apk"
+fi
+
+APK_SHA256=""
+META_FILE=""
 if [[ -n "$APK" ]]; then
   [[ -f "$APK" ]] || die "--apk does not exist: $APK"
+  APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+  META_FILE="$APK_META"
+  if [[ -z "$META_FILE" ]]; then
+    CANDIDATE_META="${APK%.*}.json"
+    if [[ -f "$CANDIDATE_META" ]]; then
+      META_FILE="$CANDIDATE_META"
+    fi
+  fi
+  META_VERSION_CODE=""
+  META_VERSION_NAME=""
+  META_SHA256=""
+  if [[ -n "$META_FILE" ]]; then
+    [[ -f "$META_FILE" ]] || die "--apk-meta does not exist: $META_FILE"
+    META_LINE=""
+    if command -v node >/dev/null 2>&1; then
+      META_LINE="$(node -e '
+        const fs = require("fs");
+        const j = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+        const vc = j.versionCode ?? j.apk?.versionCode ?? "";
+        const vn = j.versionName ?? j.apk?.versionName ?? "";
+        const sh = j.sha256 ?? j.apk?.sha256 ?? "";
+        console.log([vc, vn, sh].join(" "));
+      ' "$META_FILE" | tr -d '\r')" || die "failed to parse APK metadata JSON: $META_FILE"
+    elif command -v python3 >/dev/null 2>&1; then
+      META_LINE="$(python3 -c '
+import json, sys
+j = json.load(open(sys.argv[1], encoding="utf-8"))
+apk = j.get("apk") if isinstance(j.get("apk"), dict) else {}
+print(j.get("versionCode", apk.get("versionCode", "")), j.get("versionName", apk.get("versionName", "")), j.get("sha256", apk.get("sha256", "")))
+' "$META_FILE" | tr -d '\r')" || die "failed to parse APK metadata JSON: $META_FILE"
+    elif command -v jq >/dev/null 2>&1; then
+      META_LINE="$(jq -r '[(.versionCode // .apk.versionCode // ""), (.versionName // .apk.versionName // ""), (.sha256 // .apk.sha256 // "")] | join(" ")' "$META_FILE" | tr -d '\r')" || die "failed to parse APK metadata JSON: $META_FILE"
+    else
+      die "node, python3, or jq is required to read APK metadata JSON: $META_FILE"
+    fi
+    read -r META_VERSION_CODE META_VERSION_NAME META_SHA256 <<< "$META_LINE"
+    if [[ -n "$META_SHA256" && "${META_SHA256,,}" != "${APK_SHA256,,}" ]]; then
+      die "APK sha256 mismatch: file=$APK_SHA256 meta=$META_SHA256 ($META_FILE)"
+    fi
+    if [[ -n "$VERSION_CODE" && "$VERSION_CODE" != "$META_VERSION_CODE" ]]; then
+      die "--version-code ($VERSION_CODE) does not match APK metadata versionCode ($META_VERSION_CODE)"
+    fi
+    if [[ -n "$VERSION_NAME" && "$VERSION_NAME" != "$META_VERSION_NAME" ]]; then
+      die "--version-name ($VERSION_NAME) does not match APK metadata versionName ($META_VERSION_NAME)"
+    fi
+    VERSION_CODE="${VERSION_CODE:-$META_VERSION_CODE}"
+    VERSION_NAME="${VERSION_NAME:-$META_VERSION_NAME}"
+  fi
+  [[ -n "$VERSION_CODE" && "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || die "valid positive --version-code (or APK metadata JSON) is required when installing --apk"
+  [[ -n "$VERSION_NAME" ]] || die "non-empty --version-name (or APK metadata JSON) is required when installing --apk"
 fi
 
 # --- dedicated system user & directories -------------------------------------
@@ -100,13 +156,23 @@ chmod 0700 "$DATA_DIR"
 UNIT_FILE="/etc/systemd/system/$SERVICE_NAME.service"
 BIN_STAGE="$INSTALL_ROOT/.controld.new.$$"
 WEB_STAGE="$INSTALL_ROOT/.web.new.$$"
+APK_DEST="$INSTALL_ROOT/download/YanhuoRemote-latest.apk"
+APK_PREV="$INSTALL_ROOT/download/.YanhuoRemote-latest.apk.prev"
+APK_STAGE="$INSTALL_ROOT/download/.YanhuoRemote-latest.apk.new.$$"
+RELEASE_FILE="$INSTALL_ROOT/mobile-release.json"
+RELEASE_PREV="$INSTALL_ROOT/.mobile-release.json.prev"
+RELEASE_STAGE="$INSTALL_ROOT/.mobile-release.json.new.$$"
 UNIT_PREV="$INSTALL_ROOT/.$SERVICE_NAME.service.prev"
 HAD_PREV_BIN=0
 HAD_PREV_WEB=0
 HAD_PREV_UNIT=0
+HAD_PREV_APK=0
+HAD_PREV_RELEASE=0
+WROTE_APK=0
+WROTE_RELEASE=0
 
 cleanup_stage() {
-  rm -rf "$BIN_STAGE" "$WEB_STAGE" 2>/dev/null || true
+  rm -rf "$BIN_STAGE" "$WEB_STAGE" "$APK_STAGE" "$RELEASE_STAGE" 2>/dev/null || true
 }
 trap cleanup_stage EXIT
 
@@ -119,6 +185,16 @@ rollback() {
     rm -rf "$INSTALL_ROOT/web"
     mv "$INSTALL_ROOT/web.prev" "$INSTALL_ROOT/web"
   fi
+  if [[ $HAD_PREV_APK -eq 1 && -f "$APK_PREV" ]]; then
+    mv -f "$APK_PREV" "$APK_DEST"
+  elif [[ $WROTE_APK -eq 1 ]]; then
+    rm -f "$APK_DEST"
+  fi
+  if [[ $HAD_PREV_RELEASE -eq 1 && -f "$RELEASE_PREV" ]]; then
+    mv -f "$RELEASE_PREV" "$RELEASE_FILE"
+  elif [[ $WROTE_RELEASE -eq 1 ]]; then
+    rm -f "$RELEASE_FILE"
+  fi
   if [[ $HAD_PREV_UNIT -eq 1 && -f "$UNIT_PREV" ]]; then
     install -m 0644 -o root -g root "$UNIT_PREV" "$UNIT_FILE"
   fi
@@ -128,11 +204,31 @@ rollback() {
   fi
 }
 
-# --- stage binary & web before swapping --------------------------------------
+# --- stage binary, web, APK & release metadata before swapping ---------------
 install -m 0755 -o root -g root "$BIN_SOURCE" "$BIN_STAGE"
 cp -a "$WEB_DIST" "$WEB_STAGE"
 chown -R root:root "$WEB_STAGE"
 chmod -R u=rwX,go=rX "$WEB_STAGE"
+
+if [[ -n "$APK" ]]; then
+  install -m 0644 -o root -g root "$APK" "$APK_STAGE"
+  PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  cat > "$RELEASE_STAGE" <<JSON
+{
+  "apk": {
+    "versionCode": $VERSION_CODE,
+    "versionName": "$VERSION_NAME",
+    "minSupportedVersionCode": 1,
+    "mandatory": false,
+    "downloadUrl": "/download/YanhuoRemote-latest.apk",
+    "sha256": "$APK_SHA256",
+    "changelog": "云端更新",
+    "publishedAt": "$PUBLISHED_AT"
+  }
+}
+JSON
+  chmod 0644 "$RELEASE_STAGE"
+fi
 
 if [[ -f "$INSTALL_ROOT/controld" ]]; then
   rm -f "$INSTALL_ROOT/controld.prev"
@@ -154,71 +250,21 @@ if [[ -f "$UNIT_FILE" ]]; then
 fi
 
 if [[ -n "$APK" ]]; then
-  install -m 0644 -o root -g root "$APK" "$INSTALL_ROOT/download/YanhuoRemote-latest.apk"
-  SHA256="$(sha256sum "$INSTALL_ROOT/download/YanhuoRemote-latest.apk" | awk '{print $1}')"
-  META_FILE="$APK_META"
-  if [[ -z "$META_FILE" ]]; then
-    CANDIDATE_META="${APK%.*}.json"
-    if [[ -f "$CANDIDATE_META" ]]; then
-      META_FILE="$CANDIDATE_META"
-    fi
+  if [[ -f "$APK_DEST" ]]; then
+    rm -f "$APK_PREV"
+    cp -a "$APK_DEST" "$APK_PREV"
+    HAD_PREV_APK=1
   fi
-  META_VERSION_CODE=""
-  META_VERSION_NAME=""
-  META_SHA256=""
-  if [[ -n "$META_FILE" ]]; then
-    [[ -f "$META_FILE" ]] || die "--apk-meta does not exist: $META_FILE"
-    if command -v node >/dev/null 2>&1; then
-      read -r META_VERSION_CODE META_VERSION_NAME META_SHA256 < <(node -e '
-        const fs = require("fs");
-        const j = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-        const vc = j.versionCode ?? j.apk?.versionCode ?? "";
-        const vn = j.versionName ?? j.apk?.versionName ?? "";
-        const sh = j.sha256 ?? j.apk?.sha256 ?? "";
-        console.log([vc, vn, sh].join(" "));
-      ' "$META_FILE")
-    elif command -v python3 >/dev/null 2>&1; then
-      read -r META_VERSION_CODE META_VERSION_NAME META_SHA256 < <(python3 -c '
-import json, sys
-j = json.load(open(sys.argv[1], encoding="utf-8"))
-apk = j.get("apk") if isinstance(j.get("apk"), dict) else {}
-print(j.get("versionCode", apk.get("versionCode", "")), j.get("versionName", apk.get("versionName", "")), j.get("sha256", apk.get("sha256", "")))
-' "$META_FILE")
-    elif command -v jq >/dev/null 2>&1; then
-      read -r META_VERSION_CODE META_VERSION_NAME META_SHA256 < <(jq -r '[(.versionCode // .apk.versionCode // ""), (.versionName // .apk.versionName // ""), (.sha256 // .apk.sha256 // "")] | join(" ")' "$META_FILE")
-    else
-      die "node, python3, or jq is required to read APK metadata JSON: $META_FILE"
-    fi
-    if [[ -n "$META_SHA256" && "${META_SHA256,,}" != "${SHA256,,}" ]]; then
-      die "APK sha256 mismatch: file=$SHA256 meta=$META_SHA256 ($META_FILE)"
-    fi
-    if [[ -n "$VERSION_CODE" && "$VERSION_CODE" != "$META_VERSION_CODE" ]]; then
-      die "--version-code ($VERSION_CODE) does not match APK metadata versionCode ($META_VERSION_CODE)"
-    fi
-    if [[ -n "$VERSION_NAME" && "$VERSION_NAME" != "$META_VERSION_NAME" ]]; then
-      die "--version-name ($VERSION_NAME) does not match APK metadata versionName ($META_VERSION_NAME)"
-    fi
-    VERSION_CODE="${VERSION_CODE:-$META_VERSION_CODE}"
-    VERSION_NAME="${VERSION_NAME:-$META_VERSION_NAME}"
+  mv -f "$APK_STAGE" "$APK_DEST"
+  WROTE_APK=1
+
+  if [[ -f "$RELEASE_FILE" ]]; then
+    rm -f "$RELEASE_PREV"
+    cp -a "$RELEASE_FILE" "$RELEASE_PREV"
+    HAD_PREV_RELEASE=1
   fi
-  [[ -n "$VERSION_CODE" && "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || die "valid positive --version-code (or APK metadata JSON) is required when installing --apk"
-  [[ -n "$VERSION_NAME" ]] || die "non-empty --version-name (or APK metadata JSON) is required when installing --apk"
-  PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  cat > "$INSTALL_ROOT/mobile-release.json" <<JSON
-{
-  "apk": {
-    "versionCode": $VERSION_CODE,
-    "versionName": "$VERSION_NAME",
-    "minSupportedVersionCode": 1,
-    "mandatory": false,
-    "downloadUrl": "/download/YanhuoRemote-latest.apk",
-    "sha256": "$SHA256",
-    "changelog": "云端更新",
-    "publishedAt": "$PUBLISHED_AT"
-  }
-}
-JSON
-  chmod 0644 "$INSTALL_ROOT/mobile-release.json"
+  mv -f "$RELEASE_STAGE" "$RELEASE_FILE"
+  WROTE_RELEASE=1
 fi
 
 if [[ ! -f "$ENV_FILE" ]]; then
