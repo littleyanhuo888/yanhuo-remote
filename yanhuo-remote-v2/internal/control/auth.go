@@ -638,6 +638,11 @@ func (s *AuthStore) CreateSession(ctx context.Context, userID, ip, userAgent str
 	return s.SessionByToken(ctx, session.Token)
 }
 
+const (
+	sessionLifetime       = 30 * 24 * time.Hour
+	sessionRenewThreshold = 15 * 24 * time.Hour
+)
+
 func (s *AuthStore) SessionByToken(ctx context.Context, token string) (*Session, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id,token,user_id,active_organization_id,active_team_id,expires_at,created_at,updated_at,coalesce(ip_address,''),coalesce(user_agent,'') FROM auth_sessions WHERE token=?`, token)
@@ -653,8 +658,18 @@ func (s *AuthStore) SessionByToken(ctx context.Context, token string) (*Session,
 	sess.ExpiresAt = isoTime(expires)
 	sess.CreatedAt = isoTime(created)
 	sess.UpdatedAt = isoTime(updated)
-	if time.Now().After(sess.ExpiresAt) {
+	now := time.Now().UTC()
+	if now.After(sess.ExpiresAt) {
 		return nil, errors.New("session expired")
+	}
+	if sess.ExpiresAt.Sub(now) < sessionRenewThreshold {
+		renewedAt := now.Truncate(time.Millisecond)
+		renewedExpiry := renewedAt.Add(sessionLifetime)
+		if _, err := s.db.ExecContext(ctx, `UPDATE auth_sessions SET expires_at=?,updated_at=? WHERE id=?`, renewedExpiry.UnixMilli(), renewedAt.UnixMilli(), sess.ID); err != nil {
+			return nil, err
+		}
+		sess.ExpiresAt = renewedExpiry
+		sess.UpdatedAt = renewedAt
 	}
 	orgs, err := s.OrganizationsForUser(ctx, sess.UserID)
 	if err != nil {

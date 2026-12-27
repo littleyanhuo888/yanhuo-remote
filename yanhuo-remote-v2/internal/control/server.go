@@ -125,6 +125,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/mobile/hosts/", s.handleMobileHosts)
 	s.mux.HandleFunc("/api/mobile/release", s.handleMobileRelease)
 	s.mux.HandleFunc("/api/mobile/notify/config", s.handleUserNotifyConfig)
+	s.mux.HandleFunc("/api/mobile/notify/test", s.handleUserNotifyTest)
 	s.mux.HandleFunc("/download/", s.handleDownload)
 }
 
@@ -428,7 +429,7 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("set-auth-jwt", token)
-	writeJSON(w, 200, map[string]any{"token": token})
+	writeJSON(w, 200, map[string]any{"token": token, "expiresAt": sess.ExpiresAt})
 }
 
 func (s *Server) signInResponse(w http.ResponseWriter, r *http.Request, user *User) {
@@ -489,6 +490,7 @@ func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request) {
 	if token := bearerToken(r); token != "" {
 		_ = s.auth.DeleteSession(r.Context(), token)
 	}
+	http.SetCookie(w, &http.Cookie{Name: "better-auth.session_token", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.mode == ModeCloud})
 	writeJSON(w, 200, map[string]any{"success": true})
 }
 

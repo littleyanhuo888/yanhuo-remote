@@ -37,6 +37,10 @@ func main() {
 		runMCPSubagent(os.Args[2:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "guard" {
+		runGuard(os.Args[2:])
+		return
+	}
 	configDir := flag.String("config-dir", defaultConfigDir(), "host config directory")
 	localAddr := flag.String("local", "127.0.0.1:4880", "local loopback listen address")
 	relayURL := flag.String("relay", "", "relay base URL used with --pair")
