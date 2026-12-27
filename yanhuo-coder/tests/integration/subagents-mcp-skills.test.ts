@@ -469,7 +469,7 @@ describe("Subagents capability matrix", () => {
 		const { cwd, manager, parent } = makeSubagentHarness({
 			maxConcurrent: 2,
 			async streamStep(options) {
-				const last = options.messages.at(-1);
+				const last = options.messages.filter((m) => m.metadata?.taskState !== true).at(-1);
 				if (last?.role === "tool") {
 					return { text: `after write: ${last.content}`, reasoning: "", toolCalls: [], usage: { inputTokens: 8, outputTokens: 4 } };
 				}
@@ -657,7 +657,7 @@ describe("Subagents capability matrix", () => {
 		const planHarness = makeSubagentHarness({
 			parentMode: "plan",
 			async streamStep(options) {
-				const last = options.messages.at(-1);
+				const last = options.messages.filter((m) => m.metadata?.taskState !== true).at(-1);
 				if (last?.role === "tool") {
 					return { text: `tool_reply=${last.content}`, reasoning: "", toolCalls: [], usage: { inputTokens: 8, outputTokens: 4 } };
 				}
@@ -701,7 +701,7 @@ describe("Subagents capability matrix", () => {
 				return { allowed: false, scope: "rejected" };
 			},
 			async streamStep(options) {
-				const last = options.messages.at(-1);
+				const last = options.messages.filter((m) => m.metadata?.taskState !== true).at(-1);
 				if (last?.role === "tool") {
 					return { text: `tool_reply=${last.content}`, reasoning: "", toolCalls: [], usage: { inputTokens: 8, outputTokens: 4 } };
 				}

@@ -370,7 +370,7 @@ for (const target of launchTargets) {
 
 				const modelServer = await startMockModelServer((request) => {
 					const body = request.body as { messages?: Array<{ role?: string; content?: unknown; tool_call_id?: string }> };
-					const msgs = body.messages ?? [];
+					const msgs = (body.messages ?? []).filter((m) => !(m.role === "user" && typeof m.content === "string" && m.content.includes("[Yanhuo task state")));
 					const lastUser = [...msgs].reverse().find((m) => m.role === "user");
 					const userText = typeof lastUser?.content === "string" ? lastUser.content : JSON.stringify(lastUser?.content ?? "");
 					const lastMsg = msgs.at(-1);
@@ -598,7 +598,7 @@ for (const target of launchTargets) {
 						messages?: Array<{ role?: string; content?: unknown }>;
 						tools?: Array<{ function?: { name?: string } }>;
 					};
-					const msgs = body.messages ?? [];
+					const msgs = (body.messages ?? []).filter((m) => !(m.role === "user" && typeof m.content === "string" && m.content.includes("[Yanhuo task state")));
 					const serialized = JSON.stringify(msgs);
 					if (serialized.includes("You are an exploration subagent")) {
 						return { sse: openAiChatTextSse("subagent child findings", { usage: { prompt_tokens: 9, completion_tokens: 4 } }) };
@@ -804,7 +804,7 @@ describe("real Paradev AcpAdapter end-to-end compatibility (dev-ts + compiled-ex
 				}));
 				const secondaryModel = await startMockModelServer((request) => {
 					const body = request.body as { messages?: Array<{ role?: string; content?: unknown }> };
-					const msgs = body.messages ?? [];
+					const msgs = (body.messages ?? []).filter((m) => !(m.role === "user" && typeof m.content === "string" && m.content.includes("[Yanhuo task state")));
 					const lastUser = [...msgs].reverse().find((m) => m.role === "user");
 					const userText = typeof lastUser?.content === "string" ? lastUser.content : JSON.stringify(lastUser?.content ?? "");
 					const lastMsg = msgs.at(-1);

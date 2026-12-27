@@ -163,7 +163,7 @@ describe("Context, permissions, and session recovery formal regression", () => {
 					};
 				}
 				modelPayloads.push(serialized);
-				const last = options.messages.at(-1);
+				const last = options.messages.filter((m) => m.metadata?.taskState !== true).at(-1);
 				if (last?.role === "tool") {
 					return {
 						text: `processed tool ${last.toolCallId} cleanly`,
@@ -415,7 +415,7 @@ describe("Context, permissions, and session recovery formal regression", () => {
 				if (serialized.includes("Summarize this coding conversation")) {
 					return { text: "tight-model summary", reasoning: "", toolCalls: [], usage: { inputTokens: 150, outputTokens: 20 } };
 				}
-				const last = options.messages.at(-1);
+				const last = options.messages.filter((m) => m.metadata?.taskState !== true).at(-1);
 				if (last?.role === "tool") {
 					return { text: `tool size=${last.content.length}`, reasoning: "", toolCalls: [], usage: { inputTokens: 180, outputTokens: 15 } };
 				}
@@ -527,7 +527,7 @@ describe("Context, permissions, and session recovery formal regression", () => {
 						options.signal.addEventListener("abort", () => reject(options.signal.reason ?? new Error("cancelled")), { once: true });
 					});
 				}
-				const last = options.messages.at(-1);
+				const last = options.messages.filter((m) => m.metadata?.taskState !== true).at(-1);
 				if (last?.role === "tool") {
 					return { text: `tool outcome: ${last.content}`, reasoning: "", toolCalls: [], usage: { inputTokens: 10, outputTokens: 5 } };
 				}
@@ -686,7 +686,7 @@ describe("Context, permissions, and session recovery formal regression", () => {
 		const provider1: CoreProviderAdapter = {
 			resolveModel: () => makeResolvedModel("m", 64_000),
 			async streamStep(options) {
-				const last = options.messages.at(-1);
+				const last = options.messages.filter((m) => m.metadata?.taskState !== true).at(-1);
 				if (phase === 1 && last?.role !== "tool") {
 					return {
 						text: "",
@@ -749,7 +749,7 @@ describe("Context, permissions, and session recovery formal regression", () => {
 			resolveModel: () => makeResolvedModel("m", 64_000),
 			async streamStep(options) {
 				modelSeenHistory.push(options.messages);
-				const last = options.messages.at(-1);
+				const last = options.messages.filter((m) => m.metadata?.taskState !== true).at(-1);
 				if (last?.role === "tool" && last.name === "read_file") {
 					return {
 						text: `verified user edit intact: ${last.content.includes("user manual hotfix")}`,
