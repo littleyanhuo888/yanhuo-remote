@@ -33,6 +33,7 @@ type Server struct {
 	chatRelaySecret []byte
 	botTurns        *botTurnRunner
 	agentTickets    *agentSessionTicketStore
+	wsTickets       *wsTicketStore
 	agentHub        *agentSessionHub
 	community       communityLogin
 
@@ -59,7 +60,7 @@ func NewServerWithRelayURL(auth *AuthStore, key *rsa.PrivateKey, kid, issuer, re
 	if relayURL == "" {
 		relayURL = issuer
 	}
-	s := &Server{auth: auth, key: key, keyID: kid, issuer: issuer, mux: http.NewServeMux(), relay: newRelayState(), realtime: newRealtimeState(), relayURL: relayURL, botTurns: newBotTurnRunner(), agentTickets: newAgentSessionTicketStore(), agentHub: newAgentSessionHub(), mode: ModeLocal}
+	s := &Server{auth: auth, key: key, keyID: kid, issuer: issuer, mux: http.NewServeMux(), relay: newRelayState(), realtime: newRealtimeState(), relayURL: relayURL, botTurns: newBotTurnRunner(), agentTickets: newAgentSessionTicketStore(), wsTickets: newWSTicketStore(), agentHub: newAgentSessionHub(), mode: ModeLocal}
 	s.notify = newUserNotifyStore(auth)
 	s.release = newMobileReleaseState()
 	s.routes()
@@ -97,6 +98,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/auth/sign-in/email", s.handleSignInEmail)
 	s.mux.HandleFunc("/api/auth/sign-up/email", s.handleSignUpEmail)
 	s.mux.HandleFunc("/api/auth/sign-out", s.handleSignOut)
+	s.mux.HandleFunc("POST /api/auth/ws-ticket", s.handleCreateWSTicket)
+	s.mux.HandleFunc("GET /api/avatars/", s.handleAvatarFile)
 	s.mux.HandleFunc("/api/auth/desktop/connect", s.handleDesktopConnect)
 	s.mux.HandleFunc("GET "+communityCallbackPath, s.finishCommunityLogin)
 	s.mux.HandleFunc("GET "+communityMobileCallbackPath, s.finishCommunityLogin)
@@ -627,7 +630,11 @@ func (s *Server) handleSetActiveOrganization(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, 405, map[string]any{"message": "method not allowed"})
 		return
 	}
-	token := bearerToken(r)
+	sess, user, err := s.session(r)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "UNAUTHORIZED"})
+		return
+	}
 	var body struct {
 		OrganizationID string `json:"organizationId"`
 	}
@@ -635,9 +642,25 @@ func (s *Server) handleSetActiveOrganization(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, 400, map[string]any{"message": "invalid json"})
 		return
 	}
-	if err := s.auth.SetActiveOrganization(r.Context(), token, body.OrganizationID); err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+	orgID := strings.TrimSpace(body.OrganizationID)
+	if orgID == "" {
+		writeJSON(w, 400, map[string]any{"message": "organizationId is required"})
 		return
+	}
+	member, memberErr := s.auth.IsOrganizationMember(r.Context(), user.ID, orgID)
+	if memberErr != nil {
+		writeJSON(w, 500, map[string]any{"error": "could not verify membership"})
+		return
+	}
+	if !member {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "FORBIDDEN"})
+		return
+	}
+	if sess.ID != "jwt" {
+		if err := s.auth.SetActiveOrganization(r.Context(), sess.Token, orgID); err != nil {
+			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			return
+		}
 	}
 	writeJSON(w, 200, map[string]any{"success": true})
 }

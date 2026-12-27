@@ -43,6 +43,7 @@ type User struct {
 	Email               string     `json:"email"`
 	EmailVerified       bool       `json:"emailVerified"`
 	Image               *string    `json:"image"`
+	Locale              *string    `json:"locale,omitempty"`
 	OnboardedAt         *time.Time `json:"onboardedAt"`
 	DeletionRequestedAt *time.Time `json:"deletionRequestedAt"`
 	CreatedAt           time.Time  `json:"createdAt"`
@@ -251,7 +252,45 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 	if err := s.ensureAgentSessionHostBindingColumn(ctx); err != nil {
 		return err
 	}
+	if err := s.ensureUsersLocaleColumn(ctx); err != nil {
+		return err
+	}
 	return s.ensureAgentSessionEventDedupeColumn(ctx)
+}
+
+func (s *AuthStore) ensureUsersLocaleColumn(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(users)`)
+	if err != nil {
+		return err
+	}
+	hasLocale := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull int
+		var defaultValue any
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "locale" {
+			hasLocale = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if !hasLocale {
+		if _, err := s.db.ExecContext(ctx, `ALTER TABLE users ADD COLUMN locale TEXT`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *AuthStore) ensureAgentSessionHostBindingColumn(ctx context.Context) error {
@@ -488,29 +527,51 @@ func (s *AuthStore) DefaultUser(ctx context.Context) (*User, error) {
 
 func (s *AuthStore) UserByEmail(ctx context.Context, email string) (*User, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id,email,name,image,email_verified,onboarded_at,deletion_requested_at,created_at,updated_at FROM users WHERE email=?`, email)
+		`SELECT id,email,name,image,locale,email_verified,onboarded_at,deletion_requested_at,created_at,updated_at FROM users WHERE email=?`, email)
 	return scanUser(row)
 }
 
 func (s *AuthStore) UserByID(ctx context.Context, id string) (*User, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id,email,name,image,email_verified,onboarded_at,deletion_requested_at,created_at,updated_at FROM users WHERE id=?`, id)
+		`SELECT id,email,name,image,locale,email_verified,onboarded_at,deletion_requested_at,created_at,updated_at FROM users WHERE id=?`, id)
 	return scanUser(row)
+}
+
+func (s *AuthStore) UpdateUserName(ctx context.Context, userID, name string) (*User, error) {
+	if _, err := s.db.ExecContext(ctx, `UPDATE users SET name=?,updated_at=? WHERE id=?`, name, nowMillis(), userID); err != nil {
+		return nil, err
+	}
+	return s.UserByID(ctx, userID)
+}
+
+func (s *AuthStore) UpdateUserLocale(ctx context.Context, userID string, locale *string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET locale=?,updated_at=? WHERE id=?`, nullableString(locale), nowMillis(), userID)
+	return err
+}
+
+func (s *AuthStore) UpdateUserImage(ctx context.Context, userID, imageURL string) (*User, error) {
+	if _, err := s.db.ExecContext(ctx, `UPDATE users SET image=?,updated_at=? WHERE id=?`, imageURL, nowMillis(), userID); err != nil {
+		return nil, err
+	}
+	return s.UserByID(ctx, userID)
 }
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanUser(row rowScanner) (*User, error) {
 	var u User
-	var image sql.NullString
+	var image, locale sql.NullString
 	var emailVerified int
 	var onboarded, deletion sql.NullInt64
 	var created, updated int64
-	if err := row.Scan(&u.ID, &u.Email, &u.Name, &image, &emailVerified, &onboarded, &deletion, &created, &updated); err != nil {
+	if err := row.Scan(&u.ID, &u.Email, &u.Name, &image, &locale, &emailVerified, &onboarded, &deletion, &created, &updated); err != nil {
 		return nil, err
 	}
 	if image.Valid {
 		u.Image = &image.String
+	}
+	if locale.Valid {
+		u.Locale = &locale.String
 	}
 	u.EmailVerified = emailVerified != 0
 	u.OnboardedAt = timeFromMillis(onboarded)
@@ -676,8 +737,19 @@ func (s *AuthStore) SessionByToken(ctx context.Context, token string) (*Session,
 		return nil, err
 	}
 	sess.OrganizationIDs = make([]string, 0, len(orgs))
+	activeValid := false
 	for _, org := range orgs {
 		sess.OrganizationIDs = append(sess.OrganizationIDs, org.ID)
+		if org.ID == sess.ActiveOrganizationID {
+			activeValid = true
+		}
+	}
+	if !activeValid {
+		if len(sess.OrganizationIDs) > 0 {
+			sess.ActiveOrganizationID = sess.OrganizationIDs[0]
+		} else {
+			sess.ActiveOrganizationID = ""
+		}
 	}
 	sess.Role = "owner"
 	sess.Plan = "pro"

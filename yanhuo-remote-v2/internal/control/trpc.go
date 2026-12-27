@@ -289,6 +289,7 @@ var cloudContentWriteProcedures = map[string]bool{
 	"agent.attachHostSession": true, "agent.inboundMessage": true,
 	"githubUser.connect": true, "githubUser.disconnect": true,
 	"integration.github.triggerSync": true, "integration.github.disconnect": true,
+	"user.uploadAvatar": true,
 }
 
 func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.RawMessage, sess *Session, user *User) (any, error) {
@@ -302,6 +303,13 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 	case "organization.list":
 		return s.auth.OrganizationsForUser(ctx, user.ID)
 	case "organization.listMembers":
+		member, err := s.auth.IsOrganizationMember(ctx, user.ID, sess.ActiveOrganizationID)
+		if err != nil {
+			return nil, err
+		}
+		if !member {
+			return nil, newTRPCError("FORBIDDEN", "Not a member of this organization", 403)
+		}
 		return s.auth.ListOrganizationMembers(ctx, sess.ActiveOrganizationID)
 	case "organization.getActiveFromJwt", "organization.getByIdFromJwt":
 		targetID := sess.ActiveOrganizationID
@@ -349,6 +357,57 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 		}, nil
 	case "user.me":
 		return user, nil
+	case "user.updateProfile":
+		rawName, err := requiredString(input, "name")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		name := strings.TrimSpace(rawName)
+		if name == "" || len([]rune(name)) > 100 || strings.ContainsAny(name, "\r\n\x00") {
+			return nil, newTRPCError("BAD_REQUEST", "name must be 1-100 characters", 400)
+		}
+		return s.auth.UpdateUserName(ctx, user.ID, name)
+	case "user.updateLocale":
+		raw, exists := input["locale"]
+		if !exists {
+			return nil, newTRPCError("BAD_REQUEST", "locale is required", 400)
+		}
+		var locale *string
+		if raw != nil {
+			value, ok := raw.(string)
+			if !ok || !validLocaleTag(value) {
+				return nil, newTRPCError("BAD_REQUEST", "Invalid locale tag", 400)
+			}
+			locale = &value
+		}
+		if err := s.auth.UpdateUserLocale(ctx, user.ID, locale); err != nil {
+			return nil, err
+		}
+		return map[string]any{"success": true}, nil
+	case "user.uploadAvatar":
+		if s.mode == ModeCloud {
+			return nil, newTRPCError("FORBIDDEN", "头像上传仅在桌面本机模式开放。", 403)
+		}
+		fileData, err := requiredString(input, "fileData")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		mimeType, err := requiredString(input, "mimeType")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		if _, err := requiredString(input, "fileName"); err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		avatarURL, err := s.saveLocalAvatar(user.ID, mimeType, fileData)
+		if err != nil {
+			return nil, err
+		}
+		updatedUser, err := s.auth.UpdateUserImage(ctx, user.ID, avatarURL)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"success": true, "url": avatarURL, "user": updatedUser}, nil
 	case "user.myOrganization", "user.myOrganizations":
 		orgs, err := s.auth.OrganizationsForUser(ctx, user.ID)
 		if err != nil {
@@ -395,7 +454,69 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 		}
 		return rows, nil
 	case "host.listMembers":
+		member, err := s.auth.IsOrganizationMember(ctx, user.ID, sess.ActiveOrganizationID)
+		if err != nil {
+			return nil, err
+		}
+		if !member {
+			return nil, newTRPCError("FORBIDDEN", "Not a member of this organization", 403)
+		}
 		return s.auth.ListHostMembers(ctx, sess.ActiveOrganizationID)
+	case "host.rename":
+		machineID, err := requiredString(input, "hostId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		rawName, err := requiredString(input, "name")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		name := strings.TrimSpace(rawName)
+		if name == "" || len([]rune(name)) > 120 || strings.ContainsAny(name, "\r\n\x00") {
+			return nil, newTRPCError("BAD_REQUEST", "name must be 1-120 characters", 400)
+		}
+		member, err := s.auth.IsOrganizationMember(ctx, user.ID, sess.ActiveOrganizationID)
+		if err != nil {
+			return nil, err
+		}
+		if !member {
+			return nil, newTRPCError("FORBIDDEN", "Not a member of this organization", 403)
+		}
+		owns, err := s.auth.UserOwnsHost(ctx, user.ID, sess.ActiveOrganizationID, machineID)
+		if err != nil {
+			return nil, err
+		}
+		if !owns {
+			return nil, newTRPCError("FORBIDDEN", "Only host owners can rename this host", 403)
+		}
+		if err := s.auth.RenameHost(ctx, sess.ActiveOrganizationID, machineID, name); err != nil {
+			return nil, newTRPCError("NOT_FOUND", "Host not found in this organization", 404)
+		}
+		return map[string]any{"success": true, "txid": 0}, nil
+	case "host.delete":
+		machineID, err := requiredString(input, "hostId")
+		if err != nil {
+			return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		member, err := s.auth.IsOrganizationMember(ctx, user.ID, sess.ActiveOrganizationID)
+		if err != nil {
+			return nil, err
+		}
+		if !member {
+			return nil, newTRPCError("FORBIDDEN", "Not a member of this organization", 403)
+		}
+		owns, err := s.auth.UserOwnsHost(ctx, user.ID, sess.ActiveOrganizationID, machineID)
+		if err != nil {
+			return nil, err
+		}
+		if !owns {
+			return nil, newTRPCError("FORBIDDEN", "Only host owners can delete this host", 403)
+		}
+		if err := s.auth.DeleteHost(ctx, sess.ActiveOrganizationID, machineID); err != nil {
+			return nil, err
+		}
+		s.disconnectRelayHost(sess.ActiveOrganizationID + ":" + machineID)
+		return map[string]any{"success": true, "txid": 0}, nil
 	case "host.ensure":
 		organizationID, err := requiredString(input, "organizationId")
 		if err != nil || !validUUID(organizationID) {

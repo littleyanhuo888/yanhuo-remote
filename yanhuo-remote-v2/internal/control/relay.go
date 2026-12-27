@@ -441,7 +441,8 @@ func writeRelayRequestBody(dial *websocket.Conn, body io.Reader) error {
 }
 
 func (s *Server) handleRelayHostHTTP(w http.ResponseWriter, r *http.Request, hostID, rest string, claims *controlJWTClaims) {
-	stream, err := s.prepareRelayStream(hostID, "http", rest+querySuffix(r.URL.RawQuery), "")
+	cleanQuery := stripTicketQuery(r.URL.RawQuery)
+	stream, err := s.prepareRelayStream(hostID, "http", rest+querySuffix(cleanQuery), "")
 	if err != nil {
 		http.Error(w, "relay: "+err.Error(), relayCloseStatus(err))
 		return
@@ -459,7 +460,7 @@ func (s *Server) handleRelayHostHTTP(w http.ResponseWriter, r *http.Request, hos
 		return dial.Write(ctx, websocket.MessageText, data)
 	}
 	if err := writeText(map[string]any{
-		"type": "http:request", "method": r.Method, "path": rest + querySuffix(r.URL.RawQuery), "headers": relayRequestHeaders(r, claims.Subject),
+		"type": "http:request", "method": r.Method, "path": rest + querySuffix(cleanQuery), "headers": relayRequestHeaders(r, claims.Subject),
 	}); err != nil {
 		http.Error(w, "relay: request write failed", http.StatusBadGateway)
 		return
@@ -604,7 +605,8 @@ func querySuffix(rawQuery string) string {
 }
 
 func (s *Server) handleRelayHostWS(w http.ResponseWriter, r *http.Request, hostID, rest string) {
-	stream, err := s.prepareRelayStream(hostID, "ws", rest, r.URL.RawQuery)
+	cleanQuery := stripTicketQuery(r.URL.RawQuery)
+	stream, err := s.prepareRelayStream(hostID, "ws", rest, cleanQuery)
 	if err != nil {
 		http.Error(w, "relay: "+err.Error(), relayCloseStatus(err))
 		return
@@ -623,6 +625,36 @@ func (s *Server) handleRelayHostWS(w http.ResponseWriter, r *http.Request, hostI
 	s.failRelayStream(stream, nil)
 }
 
+func (s *Server) authorizeRelayTicket(ctx context.Context, ticket, hostID string) (*controlJWTClaims, error) {
+	entry, ok := s.wsTickets.consume(ticket)
+	if !ok {
+		return nil, errors.New("invalid or expired ticket")
+	}
+	organizationID, machineID, ok := strings.Cut(hostID, ":")
+	if !ok || organizationID == "" || machineID == "" {
+		return nil, errors.New("invalid host id")
+	}
+	orgAllowed := false
+	for _, claimed := range entry.organizationIDs {
+		if claimed == organizationID {
+			orgAllowed = true
+			break
+		}
+	}
+	if !orgAllowed {
+		return nil, errors.New("host organization is not allowed for ticket")
+	}
+	member, err := s.auth.IsOrganizationMember(ctx, entry.userID, organizationID)
+	if err != nil || !member {
+		return nil, errors.New("organization membership required")
+	}
+	allowed, err := s.auth.UserHasHost(ctx, entry.userID, organizationID, machineID)
+	if err != nil || !allowed {
+		return nil, errors.New("device access required")
+	}
+	return &controlJWTClaims{Subject: entry.userID, OrganizationID: entry.organizationIDs}, nil
+}
+
 func (s *Server) handleRelayHosts(w http.ResponseWriter, r *http.Request) {
 	trimmed := strings.TrimPrefix(r.URL.Path, "/hosts/")
 	parts := strings.SplitN(trimmed, "/", 2)
@@ -635,7 +667,13 @@ func (s *Server) handleRelayHosts(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 2 {
 		rest += parts[1]
 	}
-	claims, err := s.authorizeRelayHost(r.Context(), relayToken(r), hostID, false)
+	var claims *controlJWTClaims
+	var err error
+	if ticket := r.URL.Query().Get("ticket"); ticket != "" {
+		claims, err = s.authorizeRelayTicket(r.Context(), ticket, hostID)
+	} else {
+		claims, err = s.authorizeRelayHost(r.Context(), relayToken(r), hostID, false)
+	}
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return

@@ -140,9 +140,35 @@ type hostCollectedApproval struct {
 	id             string
 	title          string
 	status         string
+	pendingSince   time.Time
 	rejectionSent  bool
 	rejectionError string
 }
+
+const defaultHostDMApprovalTimeout = 30 * time.Minute
+
+var hostDMApprovalTimeout = defaultHostDMApprovalTimeout
+
+func getHostDMApprovalTimeout() time.Duration {
+	return parsePositiveTimeoutSeconds("YH_BOT_APPROVAL_TIMEOUT_SECONDS", hostDMApprovalTimeout)
+}
+
+var errHostApprovalTimeout = errors.New("host approval timed out")
+
+type hostApprovalTimeoutError struct {
+	timeout time.Duration
+	cause   error
+}
+
+func (e *hostApprovalTimeoutError) Error() string {
+	msg := fmt.Sprintf("私聊审批超时（超过 %s 未处理），已自动取消审批并结束当前回合", formatBotTimeout(e.timeout))
+	if e.cause != nil {
+		return msg + "：" + e.cause.Error()
+	}
+	return msg
+}
+
+func (e *hostApprovalTimeoutError) Unwrap() error { return errHostApprovalTimeout }
 
 type hostTurnMirror struct {
 	item  func(map[string]any)
@@ -247,6 +273,13 @@ func (c *hostTurnCollection) processApproval(item *hostChatItem) {
 	}
 	approval.title = item.Title
 	approval.status = item.Status
+	if item.Status == "pending" {
+		if approval.pendingSince.IsZero() {
+			approval.pendingSince = time.Now()
+		}
+	} else {
+		approval.pendingSince = time.Time{}
+	}
 }
 
 func (c *hostTurnCollection) processEnvelope(envelope *hostChatEnvelope) error {
@@ -425,10 +458,53 @@ func rejectPendingHostApprovals(ctx context.Context, client *hostAgentClient, se
 	return firstErr
 }
 
+func earliestPendingApprovalDeadline(collection *hostTurnCollection, timeout time.Duration) (time.Time, bool) {
+	if collection.autoRejectApprovals || timeout <= 0 {
+		return time.Time{}, false
+	}
+	var earliest time.Time
+	for _, approval := range collection.approvals {
+		if approval.status != "pending" || approval.rejectionSent {
+			continue
+		}
+		since := approval.pendingSince
+		if since.IsZero() {
+			since = time.Now()
+			approval.pendingSince = since
+		}
+		deadline := since.Add(timeout)
+		if earliest.IsZero() || deadline.Before(earliest) {
+			earliest = deadline
+		}
+	}
+	if earliest.IsZero() {
+		return time.Time{}, false
+	}
+	return earliest, true
+}
+
 func consumeHostTurnStream(ctx context.Context, conn *websocket.Conn, client *hostAgentClient, sessionID string, collection *hostTurnCollection, progress func(string, string)) (int, error) {
 	processed := 0
+	approvalTimeout := getHostDMApprovalTimeout()
 	for {
-		_, data, err := conn.Read(ctx)
+		readCtx := ctx
+		readCancel := func() {}
+		hasTimer := false
+		if deadline, ok := earliestPendingApprovalDeadline(collection, approvalTimeout); ok {
+			if !time.Now().Before(deadline) {
+				cancelErr := rejectPendingHostApprovals(ctx, client, sessionID, collection)
+				return processed, &hostApprovalTimeoutError{timeout: approvalTimeout, cause: cancelErr}
+			}
+			readCtx, readCancel = context.WithDeadline(ctx, deadline)
+			hasTimer = true
+		}
+		_, data, err := conn.Read(readCtx)
+		deadlineHit := hasTimer && ctx.Err() == nil && errors.Is(readCtx.Err(), context.DeadlineExceeded)
+		readCancel()
+		if deadlineHit {
+			cancelErr := rejectPendingHostApprovals(ctx, client, sessionID, collection)
+			return processed, &hostApprovalTimeoutError{timeout: approvalTimeout, cause: cancelErr}
+		}
 		if err != nil {
 			return processed, err
 		}
@@ -749,6 +825,9 @@ func (c *hostAgentClient) collectTurnInto(ctx context.Context, sessionID string,
 		if ctx.Err() != nil {
 			cancelHostTurnAfterContext(ctx, c, sessionID, promptItemID, clientID, promptQueued, collection)
 			return collection, ctx.Err()
+		}
+		if errors.Is(err, errHostApprovalTimeout) {
+			return collection, err
 		}
 		if errors.Is(err, errHostChatStreamReset) {
 			since = nil

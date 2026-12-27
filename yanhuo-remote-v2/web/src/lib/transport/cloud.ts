@@ -483,6 +483,23 @@ export class ControlCloudTransport implements RemoteTransport {
     return (await response.json()) as NotifyTestResult;
   }
 
+  private async requestWSTicket(): Promise<string> {
+    const response = await cloudFetch('/api/auth/ws-ticket', {
+      method: 'POST',
+    });
+    if (response.status === 401) {
+      throw new CloudAuthError('登录已过期，请重新登录。');
+    }
+    if (!response.ok) {
+      throw new Error('无法获取实时连接票据');
+    }
+    const payload = (await response.json().catch(() => null)) as { ticket?: unknown } | null;
+    if (!payload || typeof payload.ticket !== 'string' || !payload.ticket) {
+      throw new Error('无法获取实时连接票据');
+    }
+    return payload.ticket;
+  }
+
   openStream(
     hostId: string,
     sessionId: string,
@@ -492,10 +509,9 @@ export class ControlCloudTransport implements RemoteTransport {
     onConnected?: () => void,
   ): () => void {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    // Browser WebSocket handshakes cannot carry Authorization headers, and the
-    // session cookie holds the opaque session token while realtime/relay
-    // endpoints verify the RS256 control JWT. The JWT only lives for one hour,
-    // so it is refreshed and baked into the URL again on every reconnect.
+    // Browser WebSocket handshakes cannot carry Authorization headers. Fetch a
+    // short-lived, single-use WS ticket for every connect/reconnect so the
+    // control JWT never appears in WebSocket URLs or proxy logs.
     const buildUrl = async (): Promise<string> => {
       const params = new URLSearchParams({ deltas: 'text,tool_input', nestedSubagents: '1' });
       if (since) {
@@ -503,10 +519,8 @@ export class ControlCloudTransport implements RemoteTransport {
         // (chat-protocol parseCursor), not JSON.
         params.set('since', `${since.epoch}:${since.seq}`);
       }
-      const session = await ensureFreshCloudJWT();
-      if (session) {
-        params.set('token', session.jwt);
-      }
+      const ticket = await this.requestWSTicket();
+      params.set('ticket', ticket);
       return `${protocol}//${window.location.host}/hosts/${encodeURIComponent(hostId)}/chat-v3/sessions/${encodeURIComponent(sessionId)}/stream?${params.toString()}`;
     };
 
@@ -543,9 +557,8 @@ export class ControlCloudTransport implements RemoteTransport {
   subscribeUserEvents(onEvent: (event: CloudUserEvent) => void): () => void {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const buildUrl = async (): Promise<string> => {
-      const session = await ensureFreshCloudJWT();
-      const suffix = session ? `?token=${encodeURIComponent(session.jwt)}` : '';
-      return `${protocol}//${window.location.host}/v2/user/events${suffix}`;
+      const ticket = await this.requestWSTicket();
+      return `${protocol}//${window.location.host}/v2/user/events?ticket=${encodeURIComponent(ticket)}`;
     };
 
     const sendVisibility = () => {

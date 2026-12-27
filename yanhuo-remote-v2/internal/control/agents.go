@@ -1118,19 +1118,40 @@ func (s *Server) runBotTurnWithResume(turnID string, resume bool) {
 		body = formatBotThinking(effort, thinking, status == "running", seconds) + "\n" + answer
 	}
 	finished := nowMillis()
-	terminalResult, terminalErr := s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status=?,response_text=?,error=?,updated_at=?,finished_at=? WHERE id=? AND (status='running' OR (status='interrupted' AND ?='interrupted'))`, status, answer, errorString(runErr), finished, finished, turnID, status)
+	tx, txErr := s.auth.db.BeginTx(ctx, nil)
+	if txErr != nil {
+		logRequest("bot turn %s terminal tx begin failed: %v", turnID, txErr)
+		return
+	}
+	terminalResult, terminalErr := tx.ExecContext(ctx, `UPDATE agent_turns SET status=?,response_text=?,error=?,updated_at=?,finished_at=? WHERE id=? AND (status='running' OR (status='interrupted' AND ?='interrupted'))`, status, answer, errorString(runErr), finished, finished, turnID, status)
 	if terminalErr != nil {
+		_ = tx.Rollback()
 		logRequest("bot turn %s terminal update failed: %v", turnID, terminalErr)
 		return
 	}
 	terminalRows, terminalRowsErr := terminalResult.RowsAffected()
 	if terminalRowsErr != nil || terminalRows == 0 {
+		_ = tx.Rollback()
+		return
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE agent_sessions SET last_activity_at=? WHERE id=?`, finished, sessionID); err != nil {
+		_ = tx.Rollback()
+		logRequest("bot turn %s session activity update failed: %v", turnID, err)
+		return
+	}
+	if messageID != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE channel_messages SET body=? WHERE id=?`, body, messageID); err != nil {
+			_ = tx.Rollback()
+			logRequest("bot turn %s message update failed: %v", turnID, err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		logRequest("bot turn %s terminal commit failed: %v", turnID, err)
 		return
 	}
 	s.recordBotTurnFinished(ctx, sessionID, turnID, status, answer, thinking, now, finished, runErr)
-	_, _ = s.auth.db.ExecContext(ctx, `UPDATE agent_sessions SET last_activity_at=? WHERE id=?`, finished, sessionID)
 	if messageID != "" {
-		_, _ = s.auth.db.ExecContext(ctx, `UPDATE channel_messages SET body=? WHERE id=?`, body, messageID)
 		if row, e := s.auth.messageByID(ctx, messageID); e == nil {
 			if items, we := s.auth.wireMessages(ctx, []*channelMessageRow{row}); we == nil && len(items) > 0 {
 				s.publishChannelMessage(ctx, channelID, items[0])
@@ -1221,17 +1242,18 @@ func callOpenAIStream(ctx context.Context, selection *botModelSelection, message
 	if selection.Provider.APIKey != "" {
 		req.Header.Set("authorization", "Bearer "+selection.Provider.APIKey)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, bodyRC, cancelReq, err := doBotModelRequest(ctx, req)
 	if err != nil {
 		return "", "", err
 	}
-	defer resp.Body.Close()
+	defer cancelReq()
+	defer bodyRC.Close()
 	if resp.StatusCode >= 400 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		b, _ := io.ReadAll(io.LimitReader(bodyRC, 1024))
 		return "", "", fmt.Errorf("model provider returned %d: %s", resp.StatusCode, string(b))
 	}
 	var answer, thinking strings.Builder
-	scanner := bufio.NewScanner(resp.Body)
+	scanner := bufio.NewScanner(bodyRC)
 	scanner.Buffer(make([]byte, 4096), 1024*1024)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -1289,13 +1311,14 @@ func callAnthropic(ctx context.Context, selection *botModelSelection, messages [
 	req.Header.Set("content-type", "application/json")
 	req.Header.Set("x-api-key", selection.Provider.APIKey)
 	req.Header.Set("anthropic-version", "2023-06-01")
-	resp, err := http.DefaultClient.Do(req)
+	resp, bodyRC, cancelReq, err := doBotModelRequest(ctx, req)
 	if err != nil {
 		return "", "", err
 	}
-	defer resp.Body.Close()
+	defer cancelReq()
+	defer bodyRC.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		body, _ := io.ReadAll(io.LimitReader(bodyRC, 1024))
 		return "", "", fmt.Errorf("model provider returned %d: %s", resp.StatusCode, string(body))
 	}
 	var out struct {
@@ -1304,7 +1327,7 @@ func callAnthropic(ctx context.Context, selection *botModelSelection, messages [
 			Text string `json:"text"`
 		} `json:"content"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := json.NewDecoder(bodyRC).Decode(&out); err != nil {
 		return "", "", err
 	}
 	var answer, thinking strings.Builder
@@ -1665,16 +1688,9 @@ func (s *Server) finishRecoveredBotTurn(ctx context.Context, turn recoveredBotTu
 	if finishErr != nil {
 		errorValue = finishErr.Error()
 	}
-	result, err := s.auth.db.ExecContext(ctx, `UPDATE agent_turns SET status=?,response_text=?,error=?,updated_at=?,finished_at=? WHERE id=? AND status='running'`, status, answer, errorValue, finished, finished, turn.id)
-	if err != nil {
-		return err
-	}
-	if rows, rowsErr := result.RowsAffected(); rowsErr != nil || rows == 0 {
-		return nil
-	}
-	s.recordBotTurnFinished(ctx, turn.sessionID, turn.id, status, answer, thinking, turn.startedAt, finished, finishErr)
+	body := ""
 	if turn.messageID != "" {
-		body := answer
+		body = answer
 		if body == "" && finishErr != nil {
 			body = "⚠️ " + finishErr.Error()
 		}
@@ -1685,12 +1701,34 @@ func (s *Server) finishRecoveredBotTurn(ctx context.Context, turn recoveredBotTu
 			}
 			body = formatBotThinking(botReasoningEffort(turn.agentID), thinking, false, seconds) + "\n" + body
 		}
-		if body != "" {
-			_, _ = s.auth.db.ExecContext(ctx, `UPDATE channel_messages SET body=? WHERE id=?`, body, turn.messageID)
-			if row, err := s.auth.messageByID(ctx, turn.messageID); err == nil {
-				if items, wireErr := s.auth.wireMessages(ctx, []*channelMessageRow{row}); wireErr == nil && len(items) > 0 {
-					s.publishChannelMessage(ctx, turn.channelID, items[0])
-				}
+	}
+	tx, err := s.auth.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE agent_turns SET status=?,response_text=?,error=?,updated_at=?,finished_at=? WHERE id=? AND status='running'`, status, answer, errorValue, finished, finished, turn.id)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if rows, rowsErr := result.RowsAffected(); rowsErr != nil || rows == 0 {
+		_ = tx.Rollback()
+		return nil
+	}
+	if turn.messageID != "" && body != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE channel_messages SET body=? WHERE id=?`, body, turn.messageID); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.recordBotTurnFinished(ctx, turn.sessionID, turn.id, status, answer, thinking, turn.startedAt, finished, finishErr)
+	if turn.messageID != "" && body != "" {
+		if row, err := s.auth.messageByID(ctx, turn.messageID); err == nil {
+			if items, wireErr := s.auth.wireMessages(ctx, []*channelMessageRow{row}); wireErr == nil && len(items) > 0 {
+				s.publishChannelMessage(ctx, turn.channelID, items[0])
 			}
 		}
 	}

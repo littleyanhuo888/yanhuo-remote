@@ -198,4 +198,89 @@ describe('ControlCloudTransport tRPC wire format', () => {
     const hostsCall = calls.find((c) => String(c[0]).includes('/api/mobile/hosts'));
     expect(new Headers(hostsCall?.[1]?.headers).get('authorization')).toBe(`Bearer ${freshJwt}`);
   });
+
+  it('uses one-time tickets instead of JWT in WebSocket URLs and re-fetches on reconnect', async () => {
+    vi.useFakeTimers();
+    try {
+      const jwt = fakeJwt(Math.floor(Date.now() / 1000) + 3600);
+      saveCloudSession({
+        token: 'session-token',
+        jwt,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        user: { id: 'user-1', name: 'alice' },
+      } as never);
+
+      let ticketSeq = 0;
+      const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+        if (String(input).includes('/api/auth/ws-ticket') && init?.method === 'POST') {
+          ticketSeq += 1;
+          return jsonResponse({ ticket: `ws-ticket-${ticketSeq}`, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+        }
+        return jsonResponse({}, { status: 404 });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const createdSockets: Array<{ url: string; emit: (type: string, event?: unknown) => void; close: () => void }> = [];
+      class FakeWebSocket {
+        static OPEN = 1;
+        readyState = 1;
+        url: string;
+        private listeners = new Map<string, Array<(e: unknown) => void>>();
+        constructor(url: string) {
+          this.url = url;
+          createdSockets.push(this);
+        }
+        addEventListener(type: string, fn: (e: unknown) => void): void {
+          const list = this.listeners.get(type) ?? [];
+          list.push(fn);
+          this.listeners.set(type, list);
+        }
+        removeEventListener(type: string, fn: (e: unknown) => void): void {
+          const list = this.listeners.get(type) ?? [];
+          this.listeners.set(type, list.filter((item) => item !== fn));
+        }
+        emit(type: string, event: unknown = {}): void {
+          for (const fn of this.listeners.get(type) ?? []) {
+            fn(event);
+          }
+        }
+        send(): void {}
+        close(): void {}
+      }
+      vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+
+      const flushMicrotasks = async () => {
+        for (let i = 0; i < 10; i += 1) {
+          await Promise.resolve();
+        }
+      };
+
+      const { cloudTransport } = await import('./cloud');
+      const stopStream = cloudTransport.openStream('org:m', 's1', null, () => {});
+      await flushMicrotasks();
+      expect(createdSockets.length).toBe(1);
+      expect(createdSockets[0]!.url).toContain('ticket=ws-ticket-1');
+      expect(createdSockets[0]!.url).not.toContain(jwt);
+      expect(createdSockets[0]!.url).not.toContain('token=');
+
+      // Simulate disconnect -> reconnect requests a fresh ticket.
+      createdSockets[0]!.emit('close');
+      await vi.advanceTimersByTimeAsync(2_000);
+      await flushMicrotasks();
+      expect(createdSockets.length).toBe(2);
+      expect(createdSockets[1]!.url).toContain('ticket=ws-ticket-2');
+      expect(createdSockets[1]!.url).not.toContain(jwt);
+      stopStream();
+
+      const stopEvents = cloudTransport.subscribeUserEvents(() => {});
+      await flushMicrotasks();
+      expect(createdSockets.length).toBe(3);
+      expect(createdSockets[2]!.url).toContain('/v2/user/events?ticket=ws-ticket-3');
+      expect(createdSockets[2]!.url).not.toContain(jwt);
+      expect(createdSockets[2]!.url).not.toContain('token=');
+      stopEvents();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -199,16 +199,27 @@ func (s *Server) handleRealtimeNudge(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRealtimeUserEvents(w http.ResponseWriter, r *http.Request) {
-	claims, err := s.verifyControlJWT(realtimeSocketToken(r))
-	if err != nil {
-		http.Error(w, "unauthorized", 401)
-		return
+	var userID string
+	if ticket := r.URL.Query().Get("ticket"); ticket != "" {
+		entry, ok := s.wsTickets.consume(ticket)
+		if !ok {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		userID = entry.userID
+	} else {
+		claims, err := s.verifyControlJWT(realtimeSocketToken(r))
+		if err != nil {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		userID = claims.Subject
 	}
 	conn, err := acceptRelayWebSocket(w, r)
 	if err != nil {
 		return
 	}
-	client := &realtimeClient{conn: conn, userID: claims.Subject}
+	client := &realtimeClient{conn: conn, userID: userID}
 	s.realtime.mu.Lock()
 	if s.realtime.users[client.userID] == nil {
 		s.realtime.users[client.userID] = make(map[*realtimeClient]bool)

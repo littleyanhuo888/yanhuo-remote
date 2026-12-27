@@ -54,7 +54,7 @@ type preset struct {
 
 var presets = []preset{
 	{id: "claude", label: "Claude Code", binary: "claude", driverTier: 1, acpCommand: []string{"claude-agent-acp"}, loginHint: "claude auth login", acpInstallHint: "npm i -g @agentclientprotocol/claude-agent-acp"},
-	{id: "codex", label: "OpenAI Codex", binary: "codex", driverTier: 1, acpCommand: []string{"codex-acp"}, loginHint: "codex login", acpInstallHint: "npm i -g codex-acp"},
+	{id: "codex", label: "OpenAI Codex", binary: "codex", driverTier: 1, acpCommand: []string{"codex-acp"}, loginHint: "codex login", acpInstallHint: "npm i -g @agentclientprotocol/codex-acp"},
 	{id: "gemini", label: "Gemini CLI", binary: "gemini", driverTier: 1, acpCommand: []string{"gemini", "--acp"}, loginHint: "gemini auth login"},
 	{id: "opencode", label: "OpenCode", binary: "opencode", driverTier: 1, acpCommand: []string{"opencode", "acp"}, loginHint: "opencode auth login"},
 	{id: "vibe", label: "Mistral Vibe", binary: "vibe", aliases: []string{"vibe-acp"}, driverTier: 1, acpCommand: []string{"vibe-acp"}},
