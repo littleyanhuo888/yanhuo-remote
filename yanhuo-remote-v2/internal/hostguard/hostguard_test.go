@@ -512,6 +512,94 @@ func TestRenderTaskXML(t *testing.T) {
 	}
 }
 
+func TestConcurrentReconcileAndEnsureSpawnOnlyOnce(t *testing.T) {
+	home := t.TempDir()
+	srv := newFakeHealthServer(t, "sec-race", 5001)
+	writeTestLaunch(t, home, "org-race", srv.port(), "sec-race")
+
+	var spawns atomic.Int64
+	g, err := NewGuard(Options{
+		HomeDir:        home,
+		HealthInterval: 100 * time.Millisecond,
+		HealthTimeout:  500 * time.Millisecond,
+		Spawner: func(cfg LaunchConfig) (ManagedProcess, error) {
+			n := spawns.Add(1)
+			// Slow spawn exposes missing per-org locking between reconcileAll and ensure.
+			time.Sleep(150 * time.Millisecond)
+			p := newFakeProc(int(5000 + n))
+			srv.pid.Store(int64(p.pid))
+			srv.healthy.Store(true)
+			return p, nil
+		},
+		IsAlive: func(pid int) bool { return pid >= 5001 },
+		Kill:    func(int) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Fire concurrent reconcileAll + ensure HTTP calls for the same org.
+	var infoBytes []byte
+	go func() { _ = g.Run(ctx) }()
+	waitFor(t, 2*time.Second, func() bool {
+		var err error
+		infoBytes, err = os.ReadFile(GuardInfoPath(home))
+		return err == nil && len(infoBytes) > 0
+	})
+	var info GuardInfo
+	if err := json.Unmarshal(infoBytes, &info); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req, _ := http.NewRequest(http.MethodPost, info.Endpoint+"/v1/orgs/org-race/ensure", bytes.NewReader([]byte("{}")))
+			req.Header.Set("Authorization", "Bearer "+info.Token)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultClient.Do(req)
+			if err == nil {
+				resp.Body.Close()
+			}
+		}()
+	}
+	for i := 0; i < 3; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			g.reconcileAll(ctx)
+		}()
+	}
+	wg.Wait()
+	if got := spawns.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 spawn under concurrent reconcile/ensure, got %d", got)
+	}
+}
+
+func TestRotatingLogWriterRotatesAtLimit(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "guard.log")
+	w, err := NewRotatingLogWriter(logPath, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	for i := 0; i < 6; i++ {
+		if _, err := w.Write([]byte("0123456789abcdef\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(logPath); err != nil {
+		t.Fatalf("expected active log file: %v", err)
+	}
+	if _, err := os.Stat(logPath + ".1"); err != nil {
+		t.Fatalf("expected rotated log file .1: %v", err)
+	}
+}
+
 func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)

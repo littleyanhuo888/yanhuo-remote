@@ -13,6 +13,7 @@ const (
 	LaunchFileName           = "launch.json"
 	ManifestFileName         = "manifest.json"
 	GuardFileName            = "guard.json"
+	GuardLogFileName         = "guard.log"
 	GuardLockFileName        = "guard.lock"
 	ResumeMarkerFileName     = "chat-resume-marker.json"
 	DefaultTaskName          = "YanhuoRemoteHostGuard"
@@ -110,6 +111,10 @@ func ManifestPath(homeDir, orgID string) string {
 
 func GuardInfoPath(homeDir string) string {
 	return filepath.Join(homeDir, GuardFileName)
+}
+
+func GuardLogPath(homeDir string) string {
+	return filepath.Join(homeDir, GuardLogFileName)
 }
 
 func GuardLockPath(homeDir string) string {

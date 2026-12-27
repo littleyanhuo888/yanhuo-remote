@@ -123,6 +123,7 @@ type Guard struct {
 	keepAwake  *KeepAwake
 
 	mu          sync.Mutex
+	orgLocks    map[string]*sync.Mutex
 	endpoint    string
 	port        int
 	orgs        map[string]*managedOrg
@@ -184,6 +185,7 @@ func NewGuard(opts Options) (*Guard, error) {
 		httpClient: &http.Client{Timeout: opts.HealthTimeout},
 		keepAwake:  NewKeepAwake(opts.DisableKeepAwake),
 		orgs:       make(map[string]*managedOrg),
+		orgLocks:   make(map[string]*sync.Mutex),
 		wakeCh:     make(chan struct{}, 1),
 	}, nil
 }
@@ -331,6 +333,21 @@ func (g *Guard) Snapshot() GuardSnapshot {
 	}
 }
 
+func (g *Guard) lockOrg(orgID string) func() {
+	g.mu.Lock()
+	if g.orgLocks == nil {
+		g.orgLocks = make(map[string]*sync.Mutex)
+	}
+	lk, ok := g.orgLocks[orgID]
+	if !ok {
+		lk = &sync.Mutex{}
+		g.orgLocks[orgID] = lk
+	}
+	g.mu.Unlock()
+	lk.Lock()
+	return lk.Unlock
+}
+
 func (g *Guard) reconcileAll(ctx context.Context) {
 	configs, err := DiscoverLaunchConfigs(g.opts.HomeDir)
 	if err != nil {
@@ -358,26 +375,33 @@ func (g *Guard) reconcileAll(ctx context.Context) {
 		return
 	}
 
-	// Ensure tracked entries match disk.
-	g.mu.Lock()
-	for id, cfg := range configs {
-		entry, ok := g.orgs[id]
-		if !ok {
-			g.orgs[id] = &managedOrg{cfg: cfg, state: "stopped", updatedAt: time.Now()}
-		} else {
-			entry.cfg = cfg
-		}
-	}
 	orgIDs := make([]string, 0, len(configs))
 	for id := range configs {
 		orgIDs = append(orgIDs, id)
 	}
-	g.mu.Unlock()
 
 	totalRunning := 0
 	totalAwaiting := 0
 	for _, id := range orgIDs {
+		unlock := g.lockOrg(id)
+		g.mu.Lock()
+		if g.paused {
+			g.mu.Unlock()
+			unlock()
+			continue
+		}
+		// Re-read launch.json under the org lock so concurrent stop/remove
+		// cannot be undone by a stale snapshot from DiscoverLaunchConfigs.
+		cfg, err := ReadLaunchConfig(LaunchPath(g.opts.HomeDir, id))
+		if err != nil {
+			g.mu.Unlock()
+			unlock()
+			continue
+		}
+		g.ensureOrgEntryLocked(id, cfg)
+		g.mu.Unlock()
 		running, awaiting := g.checkOrg(ctx, id)
+		unlock()
 		totalRunning += running
 		totalAwaiting += awaiting
 	}
@@ -847,6 +871,8 @@ func (g *Guard) handler() http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid organizationId"})
 			return
 		}
+		unlock := g.lockOrg(orgID)
+		defer unlock()
 		cfg, err := ReadLaunchConfig(LaunchPath(g.opts.HomeDir, orgID))
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
@@ -876,6 +902,8 @@ func (g *Guard) handler() http.Handler {
 			ResumeChats bool `json:"resumeChats"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		unlock := g.lockOrg(orgID)
+		defer unlock()
 		if err := g.stopOrg(r.Context(), orgID, false, body.ResumeChats, false); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -904,6 +932,8 @@ func (g *Guard) handler() http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid organizationId"})
 			return
 		}
+		unlock := g.lockOrg(orgID)
+		defer unlock()
 		if err := g.stopOrg(r.Context(), orgID, false, false, true); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -928,11 +958,17 @@ func (g *Guard) handler() http.Handler {
 	}))
 	mux.HandleFunc("POST /v1/orgs/{orgId}/stop", g.withAuth(func(w http.ResponseWriter, r *http.Request) {
 		orgID := r.PathValue("orgId")
+		if !IsSafeOrgID(orgID) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid organizationId"})
+			return
+		}
 		var body struct {
 			RemoveLaunch bool `json:"removeLaunch"`
 			ResumeChats  bool `json:"resumeChats"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		unlock := g.lockOrg(orgID)
+		defer unlock()
 		if err := g.stopOrg(r.Context(), orgID, body.RemoveLaunch, body.ResumeChats, false); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -984,8 +1020,21 @@ func (g *Guard) handler() http.Handler {
 
 		g.keepAwake.Update(0, 0)
 		if body.StopServices {
+			if configs, err := DiscoverLaunchConfigs(g.opts.HomeDir); err == nil {
+				seen := make(map[string]struct{}, len(orgIDs)+len(configs))
+				for _, id := range orgIDs {
+					seen[id] = struct{}{}
+				}
+				for id := range configs {
+					if _, ok := seen[id]; !ok {
+						orgIDs = append(orgIDs, id)
+					}
+				}
+			}
 			for _, id := range orgIDs {
+				unlock := g.lockOrg(id)
 				_ = g.stopOrg(r.Context(), id, false, body.ResumeChats, false)
+				unlock()
 			}
 		}
 		writeJSON(w, http.StatusOK, g.Snapshot())
@@ -1069,6 +1118,66 @@ func buildChildEnv(cfg LaunchConfig) []string {
 		out = append(out, k+"="+v)
 	}
 	return out
+}
+
+// RotatingLogWriter is a thread-safe file writer that rotates <path> to <path>.1
+// once the active file reaches maxBytes (default 10 MB).
+type RotatingLogWriter struct {
+	mu       sync.Mutex
+	path     string
+	maxBytes int64
+	file     *os.File
+	size     int64
+}
+
+func NewRotatingLogWriter(logPath string, maxBytes int64) (*RotatingLogWriter, error) {
+	if maxBytes <= 0 {
+		maxBytes = DefaultMaxLogBytes
+	}
+	f, err := openRotatingLog(logPath, maxBytes)
+	if err != nil {
+		return nil, err
+	}
+	var size int64
+	if st, err := f.Stat(); err == nil {
+		size = st.Size()
+	}
+	return &RotatingLogWriter{path: logPath, maxBytes: maxBytes, file: f, size: size}, nil
+}
+
+func (w *RotatingLogWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file != nil && w.size+int64(len(p)) > w.maxBytes && w.size > 0 {
+		_ = w.file.Close()
+		_ = os.Remove(w.path + ".1")
+		_ = os.Rename(w.path, w.path+".1")
+		f, err := os.OpenFile(w.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			w.file = nil
+			w.size = 0
+			return 0, err
+		}
+		w.file = f
+		w.size = 0
+	}
+	if w.file == nil {
+		return 0, errors.New("rotating log writer is closed")
+	}
+	n, err := w.file.Write(p)
+	w.size += int64(n)
+	return n, err
+}
+
+func (w *RotatingLogWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file == nil {
+		return nil
+	}
+	err := w.file.Close()
+	w.file = nil
+	return err
 }
 
 func openRotatingLog(logPath string, maxBytes int64) (*os.File, error) {

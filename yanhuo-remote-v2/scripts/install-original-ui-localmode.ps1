@@ -1,21 +1,25 @@
 param(
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\YanhuoRemote'),
-    [string]$BuiltDir = (Join-Path $PSScriptRoot '..\..\paradev-build\apps\desktop\release\win-unpacked'),
-    [string]$GuardHomeDir = ''
+    [string]$BuiltDir = (Join-Path $PSScriptRoot '..\..\yanhuo-desktop\apps\desktop\release\win-unpacked'),
+    [string]$GuardHomeDir = '',
+    [string]$GuardHostDir = '',
+    [string]$GuardTaskName = '',
+    [switch]$SkipGuardInstall
 )
 
 $ErrorActionPreference = 'Stop'
 $install = (Resolve-Path -LiteralPath $InstallDir).ProviderPath
 $built = (Resolve-Path -LiteralPath $BuiltDir).ProviderPath
-$desktopDir = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\paradev-build\apps\desktop')).ProviderPath
-$desktopBuild = (Resolve-Path -LiteralPath (Join-Path $desktopDir 'release')).ProviderPath
+$desktopDir = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\yanhuo-desktop\apps\desktop')).ProviderPath
+$desktopBuild = Join-Path $desktopDir 'release'
 $desktopCache = Join-Path $desktopDir '.cache'
-$allowedUnderRelease = $built.StartsWith($desktopBuild + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
+$allowedUnderRelease = (Test-Path -LiteralPath $desktopBuild -PathType Container) -and
+    $built.StartsWith(((Resolve-Path -LiteralPath $desktopBuild).ProviderPath) + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
 $allowedUnderCache = (Test-Path -LiteralPath $desktopCache -PathType Container) -and
     $built.StartsWith(((Resolve-Path -LiteralPath $desktopCache).ProviderPath) + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -and
     ($built -match '\\release\\win-unpacked$')
 if (!$allowedUnderRelease -and !$allowedUnderCache) {
-    throw 'BuiltDir must be an unpacked release under paradev-build/apps/desktop/release or an isolated .cache/*/release/win-unpacked candidate'
+    throw 'BuiltDir must be an unpacked release under yanhuo-desktop/apps/desktop/release or an isolated .cache/*/release/win-unpacked candidate'
 }
 if ($built -match '\\release\\latest(\\|$)') {
     throw "refusing to install from legacy stale cache path: $built"
@@ -168,14 +172,18 @@ $stamp = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString
 $stage = Join-Path $install "desktop-update-$stamp"
 $resourcesBackup = Join-Path $install "resources.original-backup-$stamp"
 $exeBackup = Join-Path $install "YanhuoRemote.exe.original-backup-$stamp"
+function Resolve-GuardHomeDir {
+    param([string]$HomeDir)
+    if (![string]::IsNullOrWhiteSpace($HomeDir)) { return $HomeDir }
+    if ($env:YANHUO_DESKTOP_HOME) { return $env:YANHUO_DESKTOP_HOME }
+    if ($env:SUPERSET_HOME_DIR) { return $env:SUPERSET_HOME_DIR }
+    return (Join-Path $env:USERPROFILE '.yanhuo-desktop')
+}
+
 function Resolve-GuardInfo {
     param([string]$HomeDir)
-    if ([string]::IsNullOrWhiteSpace($HomeDir)) {
-        if ($env:YANHUO_DESKTOP_HOME) { $HomeDir = $env:YANHUO_DESKTOP_HOME }
-        elseif ($env:SUPERSET_HOME_DIR) { $HomeDir = $env:SUPERSET_HOME_DIR }
-        else { $HomeDir = Join-Path $env:USERPROFILE '.yanhuo-desktop' }
-    }
-    $guardPath = Join-Path $HomeDir 'guard.json'
+    $resolved = Resolve-GuardHomeDir -HomeDir $HomeDir
+    $guardPath = Join-Path $resolved 'guard.json'
     if (!(Test-Path -LiteralPath $guardPath -PathType Leaf)) { return $null }
     try {
         $info = Get-Content -LiteralPath $guardPath -Raw | ConvertFrom-Json
@@ -252,6 +260,65 @@ try {
     Move-Item -LiteralPath (Join-Path $stage 'YanhuoRemote.exe') -Destination $liveExe
     $newExeLive = $true
     Assert-DesktopPackage $install
+
+    if (!$SkipGuardInstall) {
+        $resolvedHome = Resolve-GuardHomeDir -HomeDir $GuardHomeDir
+        $targetHostDir = if ([string]::IsNullOrWhiteSpace($GuardHostDir)) { Join-Path $env:LOCALAPPDATA 'YanhuoHost' } else { $GuardHostDir }
+        $newHostdExe = Join-Path $liveResources 'resources\bin\hostd.exe'
+        $installArgs = @('guard', 'install', '--home', $resolvedHome, '--host-dir', $targetHostDir)
+        if (![string]::IsNullOrWhiteSpace($GuardTaskName)) {
+            $installArgs += @('--task-name', $GuardTaskName)
+        }
+        & $newHostdExe @installArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "hostd guard install failed (exit $LASTEXITCODE)"
+        }
+        [Console]::Out.WriteLine("guard task installed (hostDir=$targetHostDir)")
+
+        if ($pausedGuard -and $pausedGuard.pid) {
+            $oldPid = [int]$pausedGuard.pid
+            $oldGuardProc = Get-Process -Id $oldPid -ErrorAction SilentlyContinue
+            if ($oldGuardProc) {
+                Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue
+                $oldGuardProc | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
+            }
+            $guardJsonPath = Join-Path $resolvedHome 'guard.json'
+            if (Test-Path -LiteralPath $guardJsonPath -PathType Leaf) {
+                try {
+                    $curInfo = Get-Content -LiteralPath $guardJsonPath -Raw | ConvertFrom-Json
+                    if ([int]$curInfo.pid -eq $oldPid) {
+                        Remove-Item -LiteralPath $guardJsonPath -Force -ErrorAction SilentlyContinue
+                    }
+                } catch {}
+            }
+            $installedHostdExe = Join-Path $targetHostDir 'hostd.exe'
+            $runArgs = @('guard', 'run', '--home', $resolvedHome)
+            if (![string]::IsNullOrWhiteSpace($GuardTaskName)) {
+                $runArgs += @('--task-name', $GuardTaskName)
+            }
+            Start-Process -FilePath $installedHostdExe -ArgumentList $runArgs -WindowStyle Hidden | Out-Null
+            $deadline = (Get-Date).AddSeconds(10)
+            $restarted = $false
+            while ((Get-Date) -lt $deadline) {
+                $nextInfo = Resolve-GuardInfo -HomeDir $resolvedHome
+                if ($nextInfo -and [int]$nextInfo.pid -ne $oldPid) {
+                    try {
+                        $hdrs = @{ Authorization = "Bearer $($nextInfo.token)" }
+                        Invoke-RestMethod -Uri "$($nextInfo.endpoint.TrimEnd('/'))/v1/status" -Headers $hdrs -TimeoutSec 2 | Out-Null
+                        $restarted = $true
+                        break
+                    } catch {}
+                }
+                Start-Sleep -Milliseconds 150
+            }
+            if (!$restarted) {
+                Write-Warning "Updated hostd guard did not report healthy within 10s"
+            } else {
+                [Console]::Out.WriteLine("guard restarted (new binary)")
+            }
+            $pausedGuard = $null
+        }
+    }
 
     Write-Output "installed backup=$resourcesBackup exeBackup=$exeBackup"
 } catch {

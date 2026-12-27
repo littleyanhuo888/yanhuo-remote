@@ -32,6 +32,12 @@ func runGuard(args []string) {
 
 	switch action {
 	case "run":
+		if logWriter, err := hostguard.NewRotatingLogWriter(hostguard.GuardLogPath(*homeDir), hostguard.DefaultMaxLogBytes); err == nil {
+			log.SetOutput(logWriter)
+			defer logWriter.Close()
+		} else {
+			log.Printf("[hostguard] could not open log file: %v", err)
+		}
 		g, err := hostguard.NewGuard(hostguard.Options{
 			HomeDir:          *homeDir,
 			HealthInterval:   *healthInterval,

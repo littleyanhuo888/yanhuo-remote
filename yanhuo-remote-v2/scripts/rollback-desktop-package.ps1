@@ -80,6 +80,16 @@ if ($pair) {
   $pausedGuard = $null
   try {
     $pausedGuard = Pause-HostGuard -HomeDir $GuardHomeDir -Reason 'desktop-rollback'
+
+    $controlExe = Join-Path $resources 'resources\bin\controld.exe'
+    $hostdExe = Join-Path $resources 'resources\bin\hostd.exe'
+    $running = @(Get-Process YanhuoRemote, controld, hostd -ErrorAction SilentlyContinue |
+      Where-Object { $_.Path -in $exe, $controlExe, $hostdExe })
+    if ($running.Count -gt 0) {
+      $running | Stop-Process -Force -ErrorAction SilentlyContinue
+      $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+    }
+
     foreach ($move in @(@($resources,"$resources$save"),@($exe,"$exe$save"),@($pair.FullName,$resources),@($oldExe,$exe))) {
       Move-Item -LiteralPath $move[0] -Destination $move[1]
       $undo.Push($move)
@@ -90,6 +100,10 @@ if ($pair) {
     while ($undo.Count) {
       $move = $undo.Pop()
       Move-Item -LiteralPath $move[1] -Destination $move[0]
+    }
+    $savedResources = "$resources$save"
+    if ((Test-Path -LiteralPath $savedResources -PathType Container) -and !(Get-ChildItem -LiteralPath $savedResources -Force | Select-Object -First 1)) {
+      Remove-Item -LiteralPath $savedResources -Force -ErrorAction SilentlyContinue
     }
     throw $failure
   } finally {

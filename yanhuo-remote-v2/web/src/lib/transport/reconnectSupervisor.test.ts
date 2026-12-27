@@ -210,4 +210,30 @@ describe('WebSocketReconnectSupervisor', () => {
 
     supervisor.stop();
   });
+
+  it('forceReconnect starts a parallel dial while active', async () => {
+    let urlCalls = 0;
+    const supervisor = new WebSocketReconnectSupervisor({
+      buildUrl: async () => `ws://test/${++urlCalls}`,
+      onMessage: () => {},
+      createSocket: (url) => {
+        const s = new FakeSocket(url);
+        sockets.push(s);
+        return s as unknown as WebSocket;
+      },
+    });
+
+    supervisor.start();
+    await flushMicrotasks();
+    const first = sockets[0];
+    first.emitOpen();
+
+    supervisor.forceReconnect();
+    await flushMicrotasks();
+    expect(sockets).toHaveLength(2);
+    sockets[1].emitOpen();
+    expect(first.closeCount).toBe(1);
+
+    supervisor.stop();
+  });
 });

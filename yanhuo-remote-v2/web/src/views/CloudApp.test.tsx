@@ -12,6 +12,7 @@ vi.mock('../lib/transport/cloud', async (original) => ({
     listHosts: vi.fn(async () => []),
     listSessions: vi.fn(async () => []),
     subscribeUserEvents: vi.fn(() => () => {}),
+    reconnectActiveStreams: vi.fn(),
     getItems: vi.fn(),
     openStream: vi.fn(() => () => {}),
     getNotifyConfig: vi.fn(async () => ({
@@ -47,16 +48,22 @@ vi.mock('../lib/navigation', () => ({ useSplitViewport: () => false }));
 vi.mock('./ChatView', () => ({
   default: ({
     vm,
+    responding,
     approvalsDisabled,
     onOpenNotifySettings,
     onSend,
   }: {
     vm: unknown;
+    responding?: boolean;
     approvalsDisabled?: boolean;
     onOpenNotifySettings?: () => void;
     onSend?: (text: string) => void;
   }) => (
-    <div data-testid="chat-mock" data-approvals-disabled={String(Boolean(approvalsDisabled))}>
+    <div
+      data-testid="chat-mock"
+      data-responding={String(Boolean(responding))}
+      data-approvals-disabled={String(Boolean(approvalsDisabled))}
+    >
       {JSON.stringify(vm)}
       {onOpenNotifySettings ? (
         <button type="button" onClick={onOpenNotifySettings}>
@@ -295,4 +302,110 @@ test('opens NotifySettingsSheet without webpush option from hosts and chat views
   await act(async () => {});
   const select = screen.getByLabelText('通知渠道') as HTMLSelectElement;
   expect(Array.from(select.options).map((o) => o.value)).not.toContain('webpush');
+});
+
+test('approval buttons stay enabled while turnActive is true on live stream', async () => {
+  vi.mocked(cloudTransport.getItems).mockResolvedValueOnce({
+    ok: true,
+    envelopes: [
+      {
+        v: 1,
+        sessionId: 's',
+        ts: 1,
+        cursor: { epoch: 'e1', seq: 1 },
+        event: {
+          type: 'turn',
+          turn: { id: 't1', status: 'running', startedAtMs: 1 },
+        },
+      },
+      {
+        v: 1,
+        sessionId: 's',
+        ts: 2,
+        cursor: { epoch: 'e1', seq: 2 },
+        event: {
+          type: 'item',
+          turnId: 't1',
+          item: {
+            id: 'ap-live',
+            kind: 'approval_request',
+            startedAtMs: 2,
+            title: 'Allow bash',
+            status: 'pending',
+            options: [{ optionId: 'allow', label: 'Allow', kind: 'allow_once' }],
+          },
+        },
+      },
+    ],
+  });
+
+  history.replaceState({}, '', '/?hostId=h&sessionId=s');
+  const app = render(<CloudApp />);
+  await act(async () => {});
+
+  const chat = app.getByTestId('chat-mock');
+  expect(chat.textContent).toContain('"turnActive":true');
+  expect(chat.getAttribute('data-responding')).toBe('false');
+  expect(chat.getAttribute('data-approvals-disabled')).toBe('false');
+});
+
+test('logout from chat page does not write cache back on cleanup, and mount prunes other users', async () => {
+  await cloudCache.write(
+    'h',
+    's-other',
+    'other-user',
+    [
+      {
+        v: 1,
+        sessionId: 's-other',
+        ts: 1,
+        cursor: { epoch: 'e1', seq: 1 },
+        event: { type: 'item', turnId: 't1', item: { id: 'm0', kind: 'agent_message', startedAtMs: 1, text: 'secret' } },
+      },
+    ],
+    null,
+  );
+  vi.mocked(cloudTransport.getItems).mockResolvedValueOnce({
+    ok: true,
+    envelopes: [
+      {
+        v: 1,
+        sessionId: 's',
+        ts: 2,
+        cursor: { epoch: 'e1', seq: 1 },
+        event: { type: 'item', turnId: 't1', item: { id: 'm1', kind: 'agent_message', startedAtMs: 2, text: 'mine' } },
+      },
+    ],
+  });
+
+  history.replaceState({}, '', '/?hostId=h&sessionId=s');
+  render(<CloudApp />);
+  await act(async () => {});
+
+  expect(await cloudCache.read('h', 's-other', 'other-user')).toBeNull();
+  expect(await cloudCache.read('h', 's', 'user-1')).not.toBeNull();
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '退出' }));
+  });
+  await act(async () => {});
+
+  expect(await cloudCache.read('h', 's', 'user-1')).toBeNull();
+});
+
+test('user events disconnect triggers stream reconnect', async () => {
+  let onDisconnect: (() => void) | undefined;
+  vi.mocked(cloudTransport.subscribeUserEvents).mockImplementation((_onEvent, disconnectCb) => {
+    onDisconnect = disconnectCb;
+    return () => {};
+  });
+  vi.mocked(cloudTransport.getItems).mockResolvedValueOnce({ ok: true, envelopes: [] });
+
+  history.replaceState({}, '', '/?hostId=h&sessionId=s');
+  render(<CloudApp />);
+  await act(async () => {});
+
+  expect(onDisconnect).toBeTypeOf('function');
+  onDisconnect?.();
+  expect(cloudTransport.reconnectActiveStreams).toHaveBeenCalledTimes(1);
 });

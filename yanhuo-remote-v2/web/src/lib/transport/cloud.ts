@@ -397,6 +397,13 @@ async function hostTrpc<T>(hostId: string, prefix: string, procedure: string, in
 
 export class ControlCloudTransport implements RemoteTransport {
   readonly kind = 'control-cloud' as const;
+  private streamSupervisors = new Set<WebSocketReconnectSupervisor>();
+
+  reconnectActiveStreams(): void {
+    for (const supervisor of this.streamSupervisors) {
+      supervisor.forceReconnect();
+    }
+  }
 
   async listHosts(): Promise<CloudHost[]> {
     const response = await cloudFetch('/api/mobile/hosts', { cache: 'no-store' });
@@ -631,13 +638,15 @@ export class ControlCloudTransport implements RemoteTransport {
         onError?.('实时连接中断，正在重连…');
       },
     });
+    this.streamSupervisors.add(supervisor);
     supervisor.start();
     return () => {
+      this.streamSupervisors.delete(supervisor);
       supervisor.stop();
     };
   }
 
-  subscribeUserEvents(onEvent: (event: CloudUserEvent) => void): () => void {
+  subscribeUserEvents(onEvent: (event: CloudUserEvent) => void, onDisconnect?: () => void): () => void {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const buildUrl = async (): Promise<string> => {
       const ticket = await this.requestWSTicket();
@@ -659,6 +668,9 @@ export class ControlCloudTransport implements RemoteTransport {
         pongPayload: 'pong',
       },
       onOpen: sendVisibility,
+      onClose: () => {
+        onDisconnect?.();
+      },
       onMessage: (data) => {
         try {
           const parsed = JSON.parse(data) as CloudUserEvent;

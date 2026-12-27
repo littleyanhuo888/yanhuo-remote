@@ -122,6 +122,17 @@ export class WebSocketReconnectSupervisor {
     return true;
   }
 
+  /**
+   * Triggers an immediate reconnect attempt (parallel replacement dial if a
+   * socket is currently active, or cancelling backoff to dial right away).
+   */
+  forceReconnect(): void {
+    if (this.closed || !this.started) {
+      return;
+    }
+    this.handleResumeTrigger();
+  }
+
   private clearReconnectTimer(): void {
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);

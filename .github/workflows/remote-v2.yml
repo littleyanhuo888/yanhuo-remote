@@ -45,6 +45,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: git remote set-head origin -a
       - run: node tools/check-desktop-trpc.mjs
         env:
           TRPC_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

@@ -40,6 +40,7 @@ export interface CloudSessionCache {
     updatedAt?: number,
   ): Promise<void>;
   remove(hostId: string, sessionId: string): Promise<void>;
+  pruneOtherUsers(userId: string): Promise<void>;
   clearAll(): Promise<void>;
   close(): void;
 }
@@ -122,6 +123,7 @@ export function createCloudCache(options: CreateCloudCacheOptions = {}): CloudSe
   let dbPromise: Promise<IDBDatabase | null> | null = null;
   let closed = false;
   let useMemory = !allowIDB;
+  let mutationEpoch = 0;
 
   const pruneMemory = (): void => {
     if (memMeta.size <= sessionLimit) {
@@ -238,6 +240,7 @@ export function createCloudCache(options: CreateCloudCacheOptions = {}): CloudSe
     },
 
     async write(hostId, sessionId, userId, envelopes, nextBefore, updatedAt = Date.now()) {
+      const myEpoch = mutationEpoch;
       const key = cacheKey(hostId, sessionId);
       const trimmed = trimEnvelopesToByteCap(envelopes, byteCap);
       const meta: CloudCacheMeta = {
@@ -251,6 +254,9 @@ export function createCloudCache(options: CreateCloudCacheOptions = {}): CloudSe
         nextBefore,
       };
       const db = await openDb();
+      if (myEpoch !== mutationEpoch) {
+        return;
+      }
       if (!db) {
         memMeta.set(key, meta);
         memEnvelopes.set(key, [...trimmed.envelopes]);
@@ -274,6 +280,9 @@ export function createCloudCache(options: CreateCloudCacheOptions = {}): CloudSe
         }
         await txDone(tx);
       } catch {
+        if (myEpoch !== mutationEpoch) {
+          return;
+        }
         useMemory = true;
         memMeta.set(key, meta);
         memEnvelopes.set(key, [...trimmed.envelopes]);
@@ -299,7 +308,37 @@ export function createCloudCache(options: CreateCloudCacheOptions = {}): CloudSe
       }
     },
 
+    async pruneOtherUsers(userId) {
+      mutationEpoch += 1;
+      for (const [key, meta] of memMeta.entries()) {
+        if (meta.userId !== userId) {
+          memMeta.delete(key);
+          memEnvelopes.delete(key);
+        }
+      }
+      const db = await openDb();
+      if (!db) {
+        return;
+      }
+      try {
+        const tx = db.transaction([STORE_META, STORE_ENVELOPES], 'readwrite');
+        const metaStore = tx.objectStore(STORE_META);
+        const envStore = tx.objectStore(STORE_ENVELOPES);
+        const allMetas = (await requestToPromise(metaStore.getAll())) as CloudCacheMeta[];
+        for (const meta of allMetas) {
+          if (meta.userId !== userId) {
+            metaStore.delete(meta.key);
+            envStore.delete(meta.key);
+          }
+        }
+        await txDone(tx);
+      } catch {
+        // best-effort
+      }
+    },
+
     async clearAll() {
+      mutationEpoch += 1;
       memMeta.clear();
       memEnvelopes.clear();
       const db = await openDb();

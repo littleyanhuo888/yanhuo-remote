@@ -130,6 +130,8 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   const [notifyTesting, setNotifyTesting] = useState(false);
   const [notifyError, setNotifyError] = useState<string | null>(null);
   const lastUserIdRef = useRef<string | null>(session?.user?.id ?? null);
+  const activeUserIdRef = useRef<string | null>(session?.user?.id ?? null);
+  activeUserIdRef.current = session?.user?.id ?? null;
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const operation = useRef(0);
   useEffect(() => {
@@ -160,6 +162,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   }, []);
 
   const handleAuthExpired = useCallback((reason: string) => {
+    activeUserIdRef.current = null;
     saveCloudReturnTo();
     clearCloudSession();
     streamCloseRef.current?.();
@@ -248,6 +251,10 @@ export function CloudApp({ initialError }: { initialError?: string }) {
 
   useEffect(() => {
     const nextUserId = session?.user?.id ?? null;
+    activeUserIdRef.current = nextUserId;
+    if (nextUserId) {
+      void cloudCache.pruneOtherUsers(nextUserId);
+    }
     if (lastUserIdRef.current && nextUserId && lastUserIdRef.current !== nextUserId) {
       void cloudCache.clearAll();
       setNotifyConfig(null);
@@ -292,14 +299,14 @@ export function CloudApp({ initialError }: { initialError?: string }) {
         window.clearTimeout(cacheWriteTimer);
         cacheWriteTimer = undefined;
       }
-      if (!liveResolved) {
+      if (!liveResolved || activeUserIdRef.current !== userId) {
         return;
       }
       void cloudCache.write(hostId, sessionId, userId, cachedEnvelopes, latestBefore);
     };
 
     const scheduleCacheWrite = () => {
-      if (!liveResolved || cancelled) {
+      if (!liveResolved || cancelled || activeUserIdRef.current !== userId) {
         return;
       }
       if (cacheWriteTimer !== undefined) {
@@ -307,7 +314,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
       }
       cacheWriteTimer = window.setTimeout(() => {
         cacheWriteTimer = undefined;
-        if (!cancelled && liveResolved) {
+        if (!cancelled && liveResolved && activeUserIdRef.current === userId) {
           void cloudCache.write(hostId, sessionId, userId, cachedEnvelopes, latestBefore);
         }
       }, 500);
@@ -355,7 +362,9 @@ export function CloudApp({ initialError }: { initialError?: string }) {
           projection.apply(envelope);
         }
         setVm(projection.viewModel());
-        void cloudCache.write(hostId, sessionId, userId, cachedEnvelopes, latestBefore);
+        if (activeUserIdRef.current === userId) {
+          void cloudCache.write(hostId, sessionId, userId, cachedEnvelopes, latestBefore);
+        }
         const last =
           envelopes.length > 0
             ? (envelopes[envelopes.length - 1].cursor ?? null)
@@ -445,30 +454,35 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     if (!session) {
       return undefined;
     }
-    return cloudTransport.subscribeUserEvents((event: CloudUserEvent) => {
-      switch (event.type) {
-        case 'app.update_available':
-          void checkUpdates();
-          break;
-        case 'host.presence':
-        case 'host.online':
-        case 'host.offline':
-        case 'presence':
-          void loadHosts();
-          break;
-        case 'session.changed':
-          if (
-            view.name !== 'hosts' &&
-            typeof event.hostId === 'string' &&
-            event.hostId === view.hostId
-          ) {
-            void loadSessions(view.hostId, true);
-          }
-          break;
-        default:
-          break;
-      }
-    });
+    return cloudTransport.subscribeUserEvents(
+      (event: CloudUserEvent) => {
+        switch (event.type) {
+          case 'app.update_available':
+            void checkUpdates();
+            break;
+          case 'host.presence':
+          case 'host.online':
+          case 'host.offline':
+          case 'presence':
+            void loadHosts();
+            break;
+          case 'session.changed':
+            if (
+              view.name !== 'hosts' &&
+              typeof event.hostId === 'string' &&
+              event.hostId === view.hostId
+            ) {
+              void loadSessions(view.hostId, true);
+            }
+            break;
+          default:
+            break;
+        }
+      },
+      () => {
+        cloudTransport.reconnectActiveStreams?.();
+      },
+    );
   }, [session, view, checkUpdates, loadHosts, loadSessions]);
 
   useEffect(() => {
@@ -852,6 +866,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   }, []);
 
   const logout = useCallback(() => {
+    activeUserIdRef.current = null;
     void cloudCache.clearAll();
     setNotifyOpen(false);
     setNotifyConfig(null);
@@ -985,7 +1000,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
               : vm
           }
           status={status}
-          responding={responding || vm.turnActive}
+          responding={responding}
           modes={modes}
           configOptions={configOptions}
           onBack={handleBack}

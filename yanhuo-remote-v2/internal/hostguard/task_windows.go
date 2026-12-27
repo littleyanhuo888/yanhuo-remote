@@ -36,6 +36,11 @@ func InstallTask(taskName, hostDir, homeDir, sourceExe string) (*TaskStatus, err
 			return nil, fmt.Errorf("copy hostd.exe to %s: %w", targetExe, err)
 		}
 	}
+	if matches, err := filepath.Glob(filepath.Join(hostDir, "hostd.exe.old.*")); err == nil {
+		for _, stale := range matches {
+			_ = os.Remove(stale)
+		}
+	}
 	userID := currentWindowsUserID()
 	xml := RenderTaskXML(TaskSpec{
 		TaskName:    taskName,

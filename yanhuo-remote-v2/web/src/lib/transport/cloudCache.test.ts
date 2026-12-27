@@ -90,4 +90,16 @@ describe('cloudCache', () => {
     expect(last.cursor?.seq).toBe(8);
     expect(hit!.envelopes.length).toBeLessThan(8);
   });
+
+  it('prunes cached sessions belonging to other users', async () => {
+    const cache = createCloudCache({ disableIndexedDB: true });
+    caches.push(cache);
+
+    await cache.write('h1', 's-old', 'user-a', [makeEnvelope(1, 'secret-a')], null);
+    await cache.write('h1', 's-new', 'user-b', [makeEnvelope(2, 'data-b')], null);
+
+    await cache.pruneOtherUsers('user-b');
+    expect(await cache.read('h1', 's-old', 'user-a')).toBeNull();
+    expect(await cache.read('h1', 's-new', 'user-b')).not.toBeNull();
+  });
 });
