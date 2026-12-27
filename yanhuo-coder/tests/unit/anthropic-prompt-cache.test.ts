@@ -245,4 +245,61 @@ describe("Anthropic prompt caching (5.1)", () => {
 		expect(seen).toHaveLength(4);
 		expect(hasAnyCacheControl(seen[2])).toBe(true);
 	});
+
+	test("marks the last non-taskState block instead of ephemeral taskState", async () => {
+		const seen: Array<Record<string, unknown>> = [];
+		const server = Bun.serve({
+			port: 0,
+			async fetch(req) {
+				seen.push((await req.json()) as Record<string, unknown>);
+				return sseDoneResponse();
+			},
+		});
+		servers.push(server);
+
+		const provider: ProviderConfig = {
+			id: "cache-test-taskstate",
+			name: "Cache TaskState",
+			protocol: "anthropic",
+			baseUrl: `http://127.0.0.1:${server.port}`,
+			apiKey: "test-key",
+			models: [{ id: "claude-test" }],
+			maxRetries: 0,
+		};
+		const capabilities = capabilitiesFor(provider, "claude-test", "off");
+		const http = new ProviderHttpClient({ maxRetries: 0 });
+
+		await streamAnthropicStep({
+			http,
+			provider,
+			model: "claude-test",
+			reasoningEffort: "off",
+			capabilities,
+			messages: [
+				{ role: "system", content: "You are helpful." },
+				{ role: "user", content: "read file" },
+				{
+					role: "assistant",
+					content: "",
+					toolCalls: [{ id: "c1", name: "read_file", argumentsJson: '{"path":"a.txt"}' }],
+				},
+				{ role: "tool", toolCallId: "c1", name: "read_file", content: "file content" },
+				{
+					role: "user",
+					content: "[Yanhuo task state - ephemeral runtime context]\nruntime state",
+					metadata: { ephemeral: true, taskState: true },
+				},
+			],
+		});
+
+		expect(seen).toHaveLength(1);
+		const msgs = seen[0]!.messages as Array<{ role: string; content: Array<Record<string, unknown>> }>;
+		const lastUser = msgs[msgs.length - 1]!;
+		expect(lastUser.role).toBe("user");
+		expect(lastUser.content).toHaveLength(2);
+		expect(lastUser.content[0]?.type).toBe("tool_result");
+		expect(lastUser.content[0]?.cache_control).toEqual({ type: "ephemeral" });
+		expect(lastUser.content[1]?.type).toBe("text");
+		expect(lastUser.content[1]?.cache_control).toBeUndefined();
+	});
 });

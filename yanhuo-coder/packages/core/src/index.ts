@@ -559,8 +559,8 @@ export class AgentCore {
         const assistantMessageId = randomId("msg", 6);
         const messagesForModel = [
           { role: "system" as const, content: systemPrompt },
-          ...(taskState ? [{ role: "user" as const, content: taskState, metadata: { ephemeral: true, taskState: true } }] : []),
           ...session.messages,
+          ...(taskState ? [{ role: "user" as const, content: taskState, metadata: { ephemeral: true, taskState: true } }] : []),
         ];
         const result = await this.streamStepWithTimeout({
           provider: resolved.provider,

@@ -56,19 +56,28 @@ export function resetAnthropicPromptCacheState(): void {
 
 function applyPromptCacheToMessages(
 	messages: AnthropicWireMessage[],
+	taskStateBlocks: WeakSet<Record<string, unknown>>,
 ): { messages: AnthropicWireMessage[]; applied: boolean } {
-	let lastUserIdx = -1;
+	let targetMsgIdx = -1;
+	let targetBlockIdx = -1;
 	for (let i = messages.length - 1; i >= 0; i -= 1) {
-		if (messages[i]?.role === "user" && (messages[i]?.content.length ?? 0) > 0) {
-			lastUserIdx = i;
-			break;
+		const message = messages[i];
+		if (!message || message.role !== "user" || message.content.length === 0) continue;
+		for (let b = message.content.length - 1; b >= 0; b -= 1) {
+			const block = message.content[b];
+			if (block && !taskStateBlocks.has(block)) {
+				targetMsgIdx = i;
+				targetBlockIdx = b;
+				break;
+			}
 		}
+		if (targetMsgIdx >= 0) break;
 	}
-	if (lastUserIdx < 0) return { messages, applied: false };
+	if (targetMsgIdx < 0 || targetBlockIdx < 0) return { messages, applied: false };
 	const cloned = messages.map((message, idx) => {
-		if (idx !== lastUserIdx) return message;
+		if (idx !== targetMsgIdx) return message;
 		const content = message.content.map((block, blockIdx) =>
-			blockIdx === message.content.length - 1
+			blockIdx === targetBlockIdx
 				? { ...block, cache_control: { ...EPHEMERAL_CACHE_CONTROL } }
 				: block,
 		);
@@ -103,9 +112,11 @@ interface AnthropicWireMessage {
 function convertMessages(messages: ConversationMessage[]): {
 	system: string;
 	messages: AnthropicWireMessage[];
+	taskStateBlocks: WeakSet<Record<string, unknown>>;
 } {
 	const systemParts: string[] = [];
 	const wire: AnthropicWireMessage[] = [];
+	const taskStateBlocks = new WeakSet<Record<string, unknown>>();
 	const appendUserBlocks = (blocks: Array<Record<string, unknown>>) => {
 		if (blocks.length === 0) return;
 		const last = wire[wire.length - 1];
@@ -119,7 +130,13 @@ function convertMessages(messages: ConversationMessage[]): {
 			continue;
 		}
 		if (message.role === "user") {
-			if (message.content) appendUserBlocks([{ type: "text", text: message.content }]);
+			if (message.content) {
+				const block: Record<string, unknown> = { type: "text", text: message.content };
+				if (message.metadata?.taskState === true) {
+					taskStateBlocks.add(block);
+				}
+				appendUserBlocks([block]);
+			}
 			continue;
 		}
 		if (message.role === "tool") {
@@ -153,7 +170,7 @@ function convertMessages(messages: ConversationMessage[]): {
 		}
 		if (blocks.length > 0) wire.push({ role: "assistant", content: blocks });
 	}
-	return { system: systemParts.join("\n\n"), messages: wire };
+	return { system: systemParts.join("\n\n"), messages: wire, taskStateBlocks };
 }
 
 function streamError(providerId: string, value: unknown): ProviderRequestError {
@@ -232,7 +249,7 @@ export async function streamAnthropicStep(
 		let applied = false;
 		let wireMessages = converted.messages;
 		if (useCache) {
-			const cached = applyPromptCacheToMessages(converted.messages);
+			const cached = applyPromptCacheToMessages(converted.messages, converted.taskStateBlocks);
 			wireMessages = cached.messages;
 			if (cached.applied) applied = true;
 		}
