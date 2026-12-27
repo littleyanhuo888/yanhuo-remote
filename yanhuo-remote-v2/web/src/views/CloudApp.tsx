@@ -35,10 +35,13 @@ import { ChatV3Projection, modesFromState } from '../lib/transport/chatV3';
 import { cloudCache } from '../lib/transport/cloudCache';
 import {
   CloudAuthError,
+  CloudHostForbiddenError,
+  HOST_FORBIDDEN_MESSAGE,
   clearCloudSession,
   cloudTransport,
   loadCloudSession,
   onCloudAuthExpired,
+  onCloudHostForbidden,
   requestCloudLogin,
   saveCloudReturnTo,
 } from '../lib/transport/cloud';
@@ -179,6 +182,36 @@ export function CloudApp({ initialError }: { initialError?: string }) {
 
   useEffect(() => onCloudAuthExpired(handleAuthExpired), [handleAuthExpired]);
 
+  const navigateView = useCallback((next: View, replace = false) => {
+    setView(next);
+    try {
+      const url = new URL(window.location.href);
+      if (next.name === 'hosts') {
+        url.searchParams.delete('hostId');
+        url.searchParams.delete('sessionId');
+        url.searchParams.delete('approvalId');
+      } else if (next.name === 'sessions') {
+        url.searchParams.set('hostId', next.hostId);
+        url.searchParams.delete('sessionId');
+        url.searchParams.delete('approvalId');
+      } else {
+        url.searchParams.set('hostId', next.hostId);
+        url.searchParams.set('sessionId', next.sessionId);
+        if (next.approvalId) {
+          url.searchParams.set('approvalId', next.approvalId);
+        } else {
+          url.searchParams.delete('approvalId');
+        }
+      }
+      const path = url.pathname + url.search + url.hash;
+      if (replace) window.history.replaceState({ cloud: true }, '', path);
+      else
+        window.history.pushState({ cloud: true, cloudParent: true }, '', path);
+    } catch {
+      // History API unavailable; state still drives the view.
+    }
+  }, []);
+
   const loadHosts = useCallback(async () => {
     if (!session) {
       return;
@@ -199,6 +232,27 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     }
   }, [session, handleAuthExpired]);
 
+  const handleHostForbidden = useCallback(
+    (reason: string) => {
+      streamCloseRef.current?.();
+      streamCloseRef.current = null;
+      setNewSessionOpen(false);
+      setSettingsOpen(false);
+      setChanges(false);
+      setSessionsHost('');
+      setSessions([]);
+      setSessionsError(null);
+      setHistoryHint('');
+      setHostsError(null);
+      navigateView({ name: 'hosts' }, true);
+      notify(reason || HOST_FORBIDDEN_MESSAGE);
+      void loadHosts();
+    },
+    [navigateView, notify, loadHosts],
+  );
+
+  useEffect(() => onCloudHostForbidden(handleHostForbidden), [handleHostForbidden]);
+
   const loadSessions = useCallback(async (hostId: string, quiet = false) => {
     const seq = ++requestSeq.current;
     if (!quiet) {
@@ -215,11 +269,15 @@ export function CloudApp({ initialError }: { initialError?: string }) {
         handleAuthExpired(errorText(error));
         return;
       }
+      if (error instanceof CloudHostForbiddenError) {
+        handleHostForbidden(errorText(error));
+        return;
+      }
       if (seq === requestSeq.current) setSessionsError(errorText(error));
     } finally {
       if (seq === requestSeq.current) setSessionsLoading(false);
     }
-  }, [handleAuthExpired]);
+  }, [handleAuthExpired, handleHostForbidden]);
 
   useEffect(() => {
     if (!session) {
@@ -421,6 +479,11 @@ export function CloudApp({ initialError }: { initialError?: string }) {
           handleAuthExpired(errorText(error));
           return;
         }
+        if (error instanceof CloudHostForbiddenError) {
+          finished = true;
+          handleHostForbidden(errorText(error));
+          return;
+        }
         setHistoryHint(`加载失败（${errorText(error)}），正在等待重试…`);
         const delay = Math.min(15000, 1000 * 2 ** attempts++) * (0.5 + Math.random() / 2);
         timer = window.setTimeout(load, delay);
@@ -448,7 +511,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
       streamCloseRef.current?.();
       streamCloseRef.current = null;
     };
-  }, [session, view, applyEnvelope, notify, handleAuthExpired]);
+  }, [session, view, applyEnvelope, notify, handleAuthExpired, handleHostForbidden]);
 
   useEffect(() => {
     if (!session) {
@@ -492,36 +555,6 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   }, []);
 
   const wide = useSplitViewport();
-
-  const navigateView = useCallback((next: View, replace = false) => {
-    setView(next);
-    try {
-      const url = new URL(window.location.href);
-      if (next.name === 'hosts') {
-        url.searchParams.delete('hostId');
-        url.searchParams.delete('sessionId');
-        url.searchParams.delete('approvalId');
-      } else if (next.name === 'sessions') {
-        url.searchParams.set('hostId', next.hostId);
-        url.searchParams.delete('sessionId');
-        url.searchParams.delete('approvalId');
-      } else {
-        url.searchParams.set('hostId', next.hostId);
-        url.searchParams.set('sessionId', next.sessionId);
-        if (next.approvalId) {
-          url.searchParams.set('approvalId', next.approvalId);
-        } else {
-          url.searchParams.delete('approvalId');
-        }
-      }
-      const path = url.pathname + url.search + url.hash;
-      if (replace) window.history.replaceState({ cloud: true }, '', path);
-      else
-        window.history.pushState({ cloud: true, cloudParent: true }, '', path);
-    } catch {
-      // History API unavailable; state still drives the view.
-    }
-  }, []);
 
   const currentHost = useMemo(() => {
     const hostId = view.name === 'hosts' ? '' : view.hostId;
@@ -613,6 +646,10 @@ export function CloudApp({ initialError }: { initialError?: string }) {
         handleAuthExpired(errorText(error));
         return;
       }
+      if (error instanceof CloudHostForbiddenError) {
+        handleHostForbidden(errorText(error));
+        return;
+      }
       if (projection === projectionRef.current) notify(errorText(error));
     } finally {
       if (projection === projectionRef.current) setLoadingEarlier(false);
@@ -642,6 +679,10 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     } catch (error) {
       if (error instanceof CloudAuthError) {
         handleAuthExpired(errorText(error));
+        return;
+      }
+      if (error instanceof CloudHostForbiddenError) {
+        handleHostForbidden(errorText(error));
         return;
       }
       if (projection === projectionRef.current) {

@@ -378,10 +378,51 @@ func TestWSTicketSingleUseUserBoundAndStripped(t *testing.T) {
 	tB := requestTicket(f.jwtB)
 	badURL := "ws" + strings.TrimPrefix(f.server.URL, "http") + "/hosts/" + f.hostID + "/chat-v3/sessions/s1/stream?ticket=" + url.QueryEscape(tB)
 	_, bresp, berr := websocket.Dial(ctx, badURL, nil)
-	if berr == nil || bresp == nil || bresp.StatusCode != http.StatusUnauthorized {
+	if berr == nil || bresp == nil || bresp.StatusCode != http.StatusForbidden {
 		t.Fatalf("user B ticket must not access user A host, got err=%v resp=%v", berr, bresp)
 	}
 	_ = io.Discard
+}
+
+func TestRelayHostsReturns403ForDeletedOrUnauthorizedHostAnd401ForInvalidToken(t *testing.T) {
+	f := newIsolationFixture(t)
+	ctx := context.Background()
+
+	// Invalid token -> 401
+	res, _ := controlRequest(t, f, http.MethodGet, "/hosts/"+f.hostID+"/api/health", "not-a-valid-jwt", "")
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("invalid token must return 401, got %d", res.StatusCode)
+	}
+
+	// Valid user B accessing user A's host -> 403
+	res, _ = controlRequest(t, f, http.MethodGet, "/hosts/"+f.hostID+"/api/health", f.jwtB, "")
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("unauthorized user B with valid token must return 403, got %d", res.StatusCode)
+	}
+
+	// Valid user A accessing a deleted/non-existent host -> 403
+	if err := f.auth.DeleteHost(ctx, f.orgA, "machine-a"); err != nil {
+		t.Fatal(err)
+	}
+	res, _ = controlRequest(t, f, http.MethodGet, "/hosts/"+f.hostID+"/api/health", f.jwtA, "")
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("deleted host with valid token must return 403, got %d", res.StatusCode)
+	}
+
+	// Valid ticket for user A accessing deleted host -> 403
+	tres, tdata := controlRequest(t, f, http.MethodPost, "/api/auth/ws-ticket", f.jwtA, "")
+	if tres.StatusCode != http.StatusOK {
+		t.Fatalf("ws-ticket failed: %d %s", tres.StatusCode, tdata)
+	}
+	var ticketOut struct {
+		Ticket string `json:"ticket"`
+	}
+	_ = json.Unmarshal(tdata, &ticketOut)
+	wsURL := "ws" + strings.TrimPrefix(f.server.URL, "http") + "/hosts/" + f.hostID + "/chat-v3/sessions/s1/stream?ticket=" + url.QueryEscape(ticketOut.Ticket)
+	_, wresp, werr := websocket.Dial(ctx, wsURL, nil)
+	if werr == nil || wresp == nil || wresp.StatusCode != http.StatusForbidden {
+		t.Fatalf("valid ticket for deleted host must return 403, got err=%v resp=%v", werr, wresp)
+	}
 }
 
 func TestCodexACPInstallHintUsesOfficialPackage(t *testing.T) {

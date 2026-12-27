@@ -181,8 +181,8 @@ func TestRelayControlRegisterRequiresOwnerAndHostsRequireMember(t *testing.T) {
 	if status := relayStatus(t, httpServer.URL, memberJWT, hostsPath); status == http.StatusUnauthorized {
 		t.Error("non-owner member with host access must pass the /hosts auth gate")
 	}
-	if status := relayStatus(t, httpServer.URL, outsiderJWT, hostsPath); status != http.StatusUnauthorized {
-		t.Errorf("outsider must be rejected at /hosts, got %d", status)
+	if status := relayStatus(t, httpServer.URL, outsiderJWT, hostsPath); status != http.StatusForbidden {
+		t.Errorf("outsider must be rejected at /hosts with 403, got %d", status)
 	}
 }
 

@@ -115,7 +115,7 @@ func TestTenantIsolationHostsAndPublish(t *testing.T) {
 	}
 
 	res, _ = controlRequest(t, f, http.MethodGet, "/hosts/"+f.hostID+"/api/health", f.jwtB, "")
-	if res.StatusCode != http.StatusUnauthorized {
+	if res.StatusCode != http.StatusForbidden {
 		t.Errorf("user B must not proxy to A's host, got %d", res.StatusCode)
 	}
 	res, data = controlRequest(t, f, http.MethodGet, "/presence?hostIds="+url.QueryEscape(f.hostID), f.jwtB, "")

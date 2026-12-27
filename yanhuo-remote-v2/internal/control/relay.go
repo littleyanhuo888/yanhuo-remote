@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -83,6 +84,8 @@ func relayToken(r *http.Request) string {
 	return bearerToken(r)
 }
 
+var errRelayForbidden = errors.New("forbidden")
+
 func (s *Server) authorizeRelayHost(ctx context.Context, token, hostID string, register bool) (*controlJWTClaims, error) {
 	if token == "" {
 		return nil, errors.New("missing token")
@@ -103,13 +106,13 @@ func (s *Server) authorizeRelayHost(ctx context.Context, token, hostID string, r
 	}
 	organizationID, machineID, ok := strings.Cut(hostID, ":")
 	if !ok || organizationID == "" || machineID == "" {
-		return nil, errors.New("invalid host id")
+		return nil, fmt.Errorf("%w: invalid host id", errRelayForbidden)
 	}
 	for _, claimed := range claims.OrganizationID {
 		if claimed == organizationID {
 			member, err := s.auth.IsOrganizationMember(ctx, claims.Subject, organizationID)
 			if err != nil || !member {
-				return nil, errors.New("organization membership required")
+				return nil, fmt.Errorf("%w: organization membership required", errRelayForbidden)
 			}
 			checkAccess := s.auth.UserHasHost
 			if register {
@@ -117,12 +120,12 @@ func (s *Server) authorizeRelayHost(ctx context.Context, token, hostID string, r
 			}
 			allowed, err := checkAccess(ctx, claims.Subject, organizationID, machineID)
 			if err != nil || !allowed {
-				return nil, errors.New("device access required")
+				return nil, fmt.Errorf("%w: device access required", errRelayForbidden)
 			}
 			return claims, nil
 		}
 	}
-	return nil, errors.New("host organization is not in jwt")
+	return nil, fmt.Errorf("%w: host organization is not in jwt", errRelayForbidden)
 }
 
 func verifyChatRelayToken(token, hostID, role string, secret []byte) bool {
@@ -632,7 +635,7 @@ func (s *Server) authorizeRelayTicket(ctx context.Context, ticket, hostID string
 	}
 	organizationID, machineID, ok := strings.Cut(hostID, ":")
 	if !ok || organizationID == "" || machineID == "" {
-		return nil, errors.New("invalid host id")
+		return nil, fmt.Errorf("%w: invalid host id", errRelayForbidden)
 	}
 	orgAllowed := false
 	for _, claimed := range entry.organizationIDs {
@@ -642,15 +645,15 @@ func (s *Server) authorizeRelayTicket(ctx context.Context, ticket, hostID string
 		}
 	}
 	if !orgAllowed {
-		return nil, errors.New("host organization is not allowed for ticket")
+		return nil, fmt.Errorf("%w: host organization is not allowed for ticket", errRelayForbidden)
 	}
 	member, err := s.auth.IsOrganizationMember(ctx, entry.userID, organizationID)
 	if err != nil || !member {
-		return nil, errors.New("organization membership required")
+		return nil, fmt.Errorf("%w: organization membership required", errRelayForbidden)
 	}
 	allowed, err := s.auth.UserHasHost(ctx, entry.userID, organizationID, machineID)
 	if err != nil || !allowed {
-		return nil, errors.New("device access required")
+		return nil, fmt.Errorf("%w: device access required", errRelayForbidden)
 	}
 	return &controlJWTClaims{Subject: entry.userID, OrganizationID: entry.organizationIDs}, nil
 }
@@ -675,6 +678,10 @@ func (s *Server) handleRelayHosts(w http.ResponseWriter, r *http.Request) {
 		claims, err = s.authorizeRelayHost(r.Context(), relayToken(r), hostID, false)
 	}
 	if err != nil {
+		if errors.Is(err, errRelayForbidden) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}

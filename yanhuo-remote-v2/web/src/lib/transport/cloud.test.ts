@@ -305,4 +305,49 @@ describe('ControlCloudTransport tRPC wire format', () => {
     expect(window.location.search).toBe('?hostId=org1%3Ah1&sessionId=s-42');
     expect(window.sessionStorage.getItem('yanhuo-remote-v2.cloudReturnTo.v1')).toBeNull();
   });
+
+  it('does not log out on 403 from /hosts/ and checks /api/auth/token before logging out on 401 from /hosts/', async () => {
+    const jwt = fakeJwt(Math.floor(Date.now() / 1000) + 3600);
+    saveCloudSession({
+      token: 'session-token',
+      jwt,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      user: { id: 'user-1', name: 'alice' },
+    } as never);
+
+    const { cloudTransport } = await import('./cloud');
+
+    // Case 1: /hosts/ returns 403 -> session preserved, throws host-forbidden error
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'forbidden' }, { status: 403 })));
+    await expect(cloudTransport.getSession('org:deleted', 's1')).rejects.toThrow('主机已删除或没有权限');
+    expect(loadCloudSession()?.token).toBe('session-token');
+
+    // Case 2: /hosts/ returns 401, /api/auth/token returns 200 -> session preserved (not logged out)
+    let tokenChecked = false;
+    let hostCalls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/api/auth/token')) {
+        tokenChecked = true;
+        return jsonResponse({ token: jwt, expiresAt: new Date(Date.now() + 3600_000).toISOString() }, { status: 200 });
+      }
+      hostCalls += 1;
+      return jsonResponse({ error: 'unauthorized' }, { status: 401 });
+    }));
+    await expect(cloudTransport.getSession('org:deleted', 's1')).rejects.toThrow('主机已删除或没有权限');
+    expect(tokenChecked).toBe(true);
+    expect(hostCalls).toBe(2);
+    expect(loadCloudSession()?.token).toBe('session-token');
+
+    // Case 3: /hosts/ returns 401 and /api/auth/token returns 401 -> session cleared, throws auth error
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/api/auth/token')) {
+        return jsonResponse({ error: 'expired' }, { status: 401 });
+      }
+      return jsonResponse({ error: 'unauthorized' }, { status: 401 });
+    }));
+    await expect(cloudTransport.getSession('org:h', 's1')).rejects.toThrow('登录已过期');
+    expect(loadCloudSession()).toBeNull();
+  });
 });

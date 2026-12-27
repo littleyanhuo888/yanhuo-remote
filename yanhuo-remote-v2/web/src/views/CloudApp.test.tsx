@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { vi, test, expect, afterEach, beforeEach } from 'vitest';
 import { CloudApp } from './CloudApp';
-import { cloudTransport, CloudAuthError } from '../lib/transport/cloud';
+import { cloudTransport, CloudAuthError, CloudHostForbiddenError } from '../lib/transport/cloud';
 import { cloudCache } from '../lib/transport/cloudCache';
 import type { CloudEnvelope } from '../lib/transport/types';
 
@@ -233,6 +233,17 @@ test('401 on sending message returns to login with reason and preserves session 
   expect(screen.getByText('使用烟火账号登录')).toBeTruthy();
   expect(screen.getByRole('alert').textContent).toContain('登录已过期');
   expect(window.sessionStorage.getItem('yanhuo-remote-v2.cloudReturnTo.v1')).toBe('/?hostId=org1%3Ah1&sessionId=s-99');
+});
+
+test('host 403 while chat is open keeps login and navigates back to hosts list', async () => {
+  history.replaceState({}, '', '/?hostId=org1%3Adeleted&sessionId=s-1');
+  vi.mocked(cloudTransport.getItems).mockRejectedValueOnce(new CloudHostForbiddenError('主机已删除或没有权限'));
+  vi.mocked(cloudTransport.listHosts).mockResolvedValue([]);
+  render(<CloudApp />);
+  await act(async () => {});
+  expect(screen.queryByText('使用烟火账号登录')).toBeNull();
+  expect(window.location.search).toBe('');
+  expect(document.body.textContent).toContain('主机已删除或没有权限');
 });
 
 test('logout clears cached cloud sessions', async () => {

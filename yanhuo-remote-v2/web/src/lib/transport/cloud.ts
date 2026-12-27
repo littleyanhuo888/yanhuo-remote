@@ -24,6 +24,11 @@ const OAUTH_ERROR_PARAM = 'oauth_error';
 type CloudAuthExpiredListener = (reason: string) => void;
 const authExpiredListeners = new Set<CloudAuthExpiredListener>();
 
+type CloudHostForbiddenListener = (reason: string) => void;
+const hostForbiddenListeners = new Set<CloudHostForbiddenListener>();
+
+export const HOST_FORBIDDEN_MESSAGE = '主机已删除或没有权限';
+
 function safeSessionStorageGet(key: string): string | null {
   try {
     return window.sessionStorage.getItem(key);
@@ -86,6 +91,26 @@ export class CloudAuthError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'CloudAuthError';
+  }
+}
+
+export function onCloudHostForbidden(listener: CloudHostForbiddenListener): () => void {
+  hostForbiddenListeners.add(listener);
+  return () => {
+    hostForbiddenListeners.delete(listener);
+  };
+}
+
+export function notifyCloudHostForbidden(reason = HOST_FORBIDDEN_MESSAGE): void {
+  for (const listener of hostForbiddenListeners) {
+    listener(reason);
+  }
+}
+
+export class CloudHostForbiddenError extends Error {
+  constructor(message = HOST_FORBIDDEN_MESSAGE) {
+    super(message);
+    this.name = 'CloudHostForbiddenError';
   }
 }
 
@@ -322,7 +347,35 @@ export async function ensureFreshCloudJWT(): Promise<CloudSession | null> {
   return refreshInflight;
 }
 
+async function verifySessionAndRefreshJWT(session: CloudSession): Promise<CloudSession> {
+  const response = await fetch('/api/auth/token', {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${session.token}` },
+    credentials: 'same-origin',
+  });
+  if (response.status === 401) {
+    const reason = '登录已过期，请重新登录。';
+    notifyCloudAuthExpired(reason);
+    throw new CloudAuthError(reason);
+  }
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const payload = (await response.json().catch(() => null)) as { token?: unknown; expiresAt?: unknown } | null;
+  if (!payload || typeof payload.token !== 'string') {
+    return session;
+  }
+  const nextExpiresAt =
+    typeof payload.expiresAt === 'string' && !Number.isNaN(Date.parse(payload.expiresAt))
+      ? payload.expiresAt
+      : session.expiresAt;
+  const refreshed: CloudSession = { ...session, jwt: payload.token, expiresAt: nextExpiresAt };
+  saveCloudSession(refreshed);
+  return refreshed;
+}
+
 async function cloudFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const isHostPath = path.startsWith('/hosts/');
   const session = await ensureFreshCloudJWT();
   const headers = new Headers(init.headers);
   if (session) {
@@ -339,7 +392,26 @@ async function cloudFetch(path: string, init: RequestInit = {}): Promise<Respons
     headers,
     credentials: 'same-origin',
   });
+  if (isHostPath && response.status === 403) {
+    notifyCloudHostForbidden(HOST_FORBIDDEN_MESSAGE);
+    throw new CloudHostForbiddenError(HOST_FORBIDDEN_MESSAGE);
+  }
   if (response.status === 401) {
+    if (isHostPath && session) {
+      const refreshed = await verifySessionAndRefreshJWT(session);
+      const retryHeaders = new Headers(headers);
+      retryHeaders.set('Authorization', `Bearer ${refreshed.jwt}`);
+      const retryResponse = await fetch(path, {
+        ...init,
+        headers: retryHeaders,
+        credentials: 'same-origin',
+      });
+      if (retryResponse.status === 401 || retryResponse.status === 403) {
+        notifyCloudHostForbidden(HOST_FORBIDDEN_MESSAGE);
+        throw new CloudHostForbiddenError(HOST_FORBIDDEN_MESSAGE);
+      }
+      return retryResponse;
+    }
     const reason = '登录已过期，请重新登录。';
     notifyCloudAuthExpired(reason);
     throw new CloudAuthError(reason);
