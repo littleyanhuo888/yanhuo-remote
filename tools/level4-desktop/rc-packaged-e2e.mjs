@@ -801,7 +801,7 @@ async function hostTrpcCall(baseUrl, authHeaders, procedure, input, method = "PO
 }
 
 function readLocalHostManifest() {
-	const hostRoot = path.join(HOME, ".paradev", "host");
+	const hostRoot = path.join(HOME, ".yanhuo-desktop", "host");
 	if (!fs.existsSync(hostRoot)) return null;
 	for (const orgDir of fs.readdirSync(hostRoot)) {
 		const mf = path.join(hostRoot, orgDir, "manifest.json");
@@ -876,7 +876,7 @@ function prepareIsolatedProfile() {
 
 	// Clean previous Phase 4 renderer/local state cleanly (never touching YanhuoLevel4Test or formal install;
 	// keep home/.yanhuo/control once initialized so orgId & remote host.env remain stable across runs)
-	for (const sub of ["home/AppData", "home/.paradev", "project-a-src"]) {
+	for (const sub of ["home/AppData", "home/.paradev", "home/.yanhuo-desktop"]) {
 		fs.rmSync(path.join(TEST_ROOT, sub), { recursive: true, force: true });
 	}
 	if (process.env.RC_RESET_CONTROL === "1") {
@@ -946,17 +946,14 @@ function prepareIsolatedProfile() {
 		),
 	);
 
-	// Initialize clean Local Project A git repo
-	fs.writeFileSync(path.join(PROJECT_A_SRC, "README.md"), `# Local Project A\nMarker: ${LOCAL_MARKER}\n`);
-	fs.writeFileSync(path.join(PROJECT_A_SRC, "shared.txt"), `LOCAL_A_SHARED\n${LOCAL_MARKER}\n`);
-	fs.writeFileSync(path.join(PROJECT_A_SRC, "a-only.txt"), `ONLY_ON_WINDOWS_LOCAL ${LOCAL_MARKER}\n`);
-	execFileSync("git", ["init", "-b", "local-rc-a"], { cwd: PROJECT_A_SRC, stdio: "ignore" });
-	execFileSync("git", ["add", "."], { cwd: PROJECT_A_SRC, stdio: "ignore" });
-	execFileSync(
-		"git",
-		["-c", "user.name=RC Test", "-c", "user.email=rc@local.test", "commit", "-m", "init local-rc-a"],
-		{ cwd: PROJECT_A_SRC, stdio: "ignore" },
-	);
+	// Use the existing isolated fixture without creating any commits.
+	const git = (...args) => execFileSync("git", args, { cwd: PROJECT_A_SRC, encoding: "utf8" }).trim();
+	if (path.resolve(git("rev-parse", "--show-toplevel")) !== path.resolve(PROJECT_A_SRC) ||
+		git("branch", "--show-current") !== "local-rc-a" || git("status", "--porcelain") ||
+		!fs.readFileSync(path.join(PROJECT_A_SRC, "a-only.txt"), "utf8").includes("ONLY_ON_WINDOWS_LOCAL " + LOCAL_MARKER) ||
+		!fs.readFileSync(path.join(PROJECT_A_SRC, "shared.txt"), "utf8").includes(LOCAL_MARKER)) {
+		throw new Error("Expected a clean isolated local-rc-a fixture for " + RUN_ID);
+	}
 }
 
 function spawnPackagedElectron(runTag) {
@@ -1442,6 +1439,9 @@ async function getWorkspaceSnapshot() {
 			body: (document.body?.innerText || '').slice(0, 5000),
 			fileTreeContainerCount: containers.length,
 			visibleFileTreeContainerCount: visibleContainerCount,
+			surfaceOwners: [...document.querySelectorAll("[data-terminal-workspace],[data-composer-workspace]")]
+				.filter(el => !el.closest("#terminal-parking,[inert]") && el.checkVisibility({checkVisibilityCSS:true, checkOpacity:true}) && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0)
+				.map(({dataset: d}) => ({workspaceId: d.terminalWorkspace ?? d.composerWorkspace, hostId: d.terminalHost ?? d.composerHost})),
 			visibleXterms: [...document.querySelectorAll('.xterm')].filter((el) => {
 				const r = el.getBoundingClientRect();
 				return r.width > 0 && r.height > 0 && !el.closest('[inert]');
@@ -1523,6 +1523,7 @@ function compactSample(snap, correctNeedle, wrongNeedle) {
 // The fixed trailingWindowMs therefore no longer inflates actionable timings.
 function startEnvironmentSwitchObserver({
 	expectedWorkspaceId,
+	expectedHostId,
 	correctNeedle,
 	wrongNeedle,
 	clickPageTs,
@@ -1568,7 +1569,9 @@ function startEnvironmentSwitchObserver({
 			lastSnap = snap;
 			const correct = snap.tree.includes(correctNeedle) && !snap.tree.includes(wrongNeedle);
 			const onTargetRoute = snap.hash.includes(`/workspace/${expectedWorkspaceId}`);
-			const wrongOnTargetRoute = onTargetRoute && snap.tree.includes(wrongNeedle);
+			const wrongSurface = expectedHostId && snap.surfaceOwners.some(row =>
+				row.workspaceId !== expectedWorkspaceId || (row.hostId && row.hostId !== expectedHostId));
+			const wrongOnTargetRoute = onTargetRoute && (snap.tree.includes(wrongNeedle) || wrongSurface);
 			if (onTargetRoute && firstRouteT === null) firstRouteT = snap.t;
 			if (wrongOnTargetRoute) {
 				if (leakStart === null) leakStart = snap.t;
@@ -1763,11 +1766,123 @@ async function measureFileOpenInteraction(fileName, contentNeedle, clickPageTs) 
 	};
 }
 
+// Evaluated in the renderer. Never select a parked helper or an unrelated textarea.
+function surfaceNodes(owner) {
+	const visible = (el) => el && !el.closest("#terminal-parking,[inert],[aria-hidden=true]") &&
+		el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+		el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
+	const one = (selector) => {
+		const matches = [...document.querySelectorAll(selector)].filter(visible);
+		return matches.length === 1 ? matches[0] : null;
+	};
+	const term = one("[data-terminal-workspace] .xterm");
+	const chat = one('[data-composer-workspace] :is([contenteditable="true"],textarea):not([disabled],[readonly],[aria-disabled=true])');
+	const t = term?.closest("[data-terminal-workspace]")?.dataset;
+	const a = chat?.closest("[data-composer-workspace]")?.dataset;
+	const route = location.hash.split("?")[0].split("/").includes(owner.workspaceId);
+	const terminal = term?.querySelector(".xterm-helper-textarea:not([disabled],[readonly])");
+	const hasScreen = [...(term?.querySelectorAll(".xterm-rows > div,canvas") ?? [])].some(visible);
+	const rightHost = (id) => id && (owner.hostId ? id === owner.hostId : id !== owner.remoteId);
+	const terminalOk = route && t?.terminalWorkspace === owner.workspaceId &&
+		rightHost(t.terminalHost) && t.terminalState === "open" && t.terminalId &&
+		(!owner.terminalId || t.terminalId === owner.terminalId) && hasScreen && terminal;
+	const chatOk = route && a?.composerWorkspace === owner.workspaceId && rightHost(a.composerHost) &&
+		(!owner.sessionId || owner.sessionId === a.composerSession) && chat;
+	return { terminal: terminalOk || null, chat: chatOk || null, t, a, route, hasScreen,
+		editor: one(".cm-content[contenteditable=true]"),
+		draft: chat?.value ?? chat?.textContent ?? "" };
+}
+
+function surfaceEval(owner, body) {
+	const { workspaceId, hostId, terminalId, sessionId } = owner;
+	const spec = JSON.stringify({ workspaceId, hostId, terminalId, sessionId, remoteId: REMOTE_MACHINE_ID });
+	return `(() => { const s = (${surfaceNodes.toString()})(${spec}); ${body} })()`;
+}
+
+async function primeSurfaces(owner, file, needle) {
+	for (const [key, modifiers, condition] of [["J", 11, "s.chat"], ["D", 10, "s.chat && s.terminal"]]) {
+		for (const type of ["keyDown", "keyUp"]) {
+			await cdp.send("Input.dispatchKeyEvent", { type, key, code: "Key" + key, windowsVirtualKeyCode: key.charCodeAt(0), modifiers });
+		}
+		await cdp.waitFor(surfaceEval(owner, "return Boolean(" + condition + ");"), {
+			timeoutMs: 25000, intervalMs: 100, label: "visible workspace split " + key,
+		});
+	}
+	await measureFileOpenInteraction(file, needle, await cdp.evaluate("performance.now()"));
+	const identity = await cdp.evaluate(surfaceEval(owner, `
+		if (!s.editor || !s.terminal || !s.chat || s.t.terminalHost !== s.a.composerHost || s.draft.trim()) return null;
+		return { hostId: s.t.terminalHost, terminalId: s.t.terminalId, sessionId: s.a.composerSession };
+	`));
+	if (!identity) throw new Error("Expected editor, live terminal and fresh chat in the same workspace");
+	Object.assign(owner, identity);
+}
+
+async function proveSurfaces(owner, other, cycle, clickPageTs) {
+	const marker = "RC" + crypto.randomBytes(6).toString("hex");
+	const focus = async (name) => {
+		const ok = await cdp.evaluate(surfaceEval(owner, `
+			if (!s.editor || !s.terminal || !s.chat) return false;
+			const el = s.${name};
+			el.focus();
+			return document.activeElement === el;
+		`));
+		if (!ok) throw new Error("Surface missing or focus rejected: " + name);
+	};
+	if (owner.sessionId) {
+		const list = await hostTrpcCall(owner.endpoint, owner.headers, "listSessions",
+			{ workspaceId: owner.workspaceId }, "GET", "/chat-v3/trpc/");
+		const sessions = Array.isArray(list) ? list : list?.sessions ?? [];
+		if (!sessions.some(row => (row.id || row.sessionId) === owner.sessionId)) {
+			throw new Error("Composer session not found on the expected host");
+		}
+	}
+	const elapsed = async () => Math.round((await cdp.evaluate("performance.now()")) - clickPageTs);
+	await focus("chat");
+	const draft = await cdp.evaluate(surfaceEval(owner, "return s.draft.trim();"));
+	if (draft !== (owner.draft ?? "") || (other.draft && draft.includes(other.draft))) {
+		throw new Error("Chat draft did not restore to its owning workspace");
+	}
+	// Remounting an editor can leave its caret at the beginning of the draft.
+	for (const type of ["rawKeyDown", "keyUp"]) {
+		await cdp.send("Input.dispatchKeyEvent", { type, key: "End", code: "End", windowsVirtualKeyCode: 35, modifiers: 2 });
+	}
+	if (!await cdp.evaluate(surfaceEval(owner, "return s.chat && s.chat.contains(document.activeElement);"))) {
+		throw new Error("Composer focus changed before typing");
+	}
+	await cdp.type(marker);
+	owner.draft = draft + marker;
+	await cdp.waitFor(surfaceEval(owner, `return s.chat && s.draft.trim() === ${JSON.stringify(owner.draft)};`), {
+		timeoutMs: 2500, intervalMs: 50, label: "scoped composer input echo",
+	});
+	const agentEchoMs = await elapsed();
+	await focus("terminal");
+	const token = "PTY" + crypto.randomBytes(6).toString("hex");
+	await cdp.type("echo " + token);
+	if (!await cdp.evaluate(surfaceEval(owner, "return s.terminal && document.activeElement === s.terminal;"))) {
+		throw new Error("Terminal focus changed before Enter");
+	}
+	await cdp.press("Enter");
+	const deadline = Date.now() + 12000;
+	while (Date.now() < deadline) {
+		const snap = await hostTrpcCall(owner.endpoint, owner.headers, "terminal.snapshot",
+			{ terminalId: owner.terminalId, workspaceId: owner.workspaceId, maxLines: 50 }, "GET");
+		const lines = snap.text.split(/\r?\n/).map(line => line.trim());
+		if (other.token && lines.includes(other.token)) throw new Error("Foreign terminal echo");
+		if (snap.terminalId === owner.terminalId && lines.includes(token)) {
+			owner.token = token;
+			return { cycle, hostId: owner.hostId, workspaceId: owner.workspaceId, terminalId: owner.terminalId,
+				sessionId: owner.sessionId ?? null, agentEchoMs, terminalEchoMs: await elapsed() };
+		}
+		await sleep(100);
+	}
+	throw new Error("No terminal output on the expected host and workspace");
+}
+
 // Surface readiness probes that run concurrently with the file-open
 // measurement and the leak-observation window. These are observational: a
 // surface that the automatic restoration never opens is reported as null with
 // a reason, never as zero.
-async function measureSurfaceReadiness(clickPageTs, { timeoutMs = 8000, intervalMs = 120 } = {}) {
+async function measureSurfaceReadiness(clickPageTs, owner, { timeoutMs = 8000, intervalMs = 120 } = {}) {
 	const deadline = Date.now() + timeoutMs;
 	let terminalUsableT = null;
 	let agentUsableT = null;
@@ -1775,40 +1890,17 @@ async function measureSurfaceReadiness(clickPageTs, { timeoutMs = 8000, interval
 	let sawAgentInput = false;
 	let lastProbeDiag = null;
 	while (Date.now() < deadline) {
-		const probe = await cdp.evaluate(`(() => {
-			const out = { t: performance.now(), terminalUsable: false, agentUsable: false, sawTerminal: false, sawParkedTerminal: 0, sawInertTerminal: 0, sawWebglCanvas: 0, sawDomRows: 0, sawAgentInput: false, sawDisabledAgentInput: 0 };
-			for (const el of document.querySelectorAll('.xterm')) {
-				if (el.closest('#terminal-parking')) { out.sawParkedTerminal++; continue; }
-				if (el.closest('[inert]')) { out.sawInertTerminal++; continue; }
-				const r = el.getBoundingClientRect();
-				if (r.width <= 0 || r.height <= 0) continue;
-				out.sawTerminal = true;
-				const hasHelper = Boolean(el.querySelector('.xterm-helper-textarea'));
-				const hasRows = Boolean(el.querySelector('.xterm-rows'));
-				const hasCanvas = [...el.querySelectorAll('canvas')].some((c) => {
-					const cr = c.getBoundingClientRect();
-					return cr.width > 0 && cr.height > 0;
-				});
-				if (hasRows) out.sawDomRows++;
-				if (hasCanvas) out.sawWebglCanvas++;
-				// @xterm/addon-webgl replaces DOM .xterm-rows with a live <canvas>.
-				if (hasHelper && (hasRows || hasCanvas)) {
-					out.terminalUsable = true;
-					break;
-				}
-			}
-			for (const el of document.querySelectorAll('textarea, [contenteditable="true"]')) {
-				if (el.closest('.cm-editor')) continue;
-				if (el.classList.contains('xterm-helper-textarea')) continue;
-				const r = el.getBoundingClientRect();
-				if (r.width <= 0 || r.height <= 0 || el.closest('[inert]')) continue;
-				out.sawAgentInput = true;
-				if (el.disabled || el.getAttribute('aria-disabled') === 'true') { out.sawDisabledAgentInput++; continue; }
-				out.agentUsable = true;
-				break;
-			}
-			return out;
-		})()`);
+		const probe = await cdp.evaluate(surfaceEval(owner, `
+			return {
+				t: performance.now(), terminalUsable: Boolean(s.terminal), agentUsable: Boolean(s.chat),
+				sawTerminal: Boolean(s.t), sawAgentInput: Boolean(s.a), hasScreen: s.hasScreen,
+				terminalWorkspace: s.t?.terminalWorkspace, terminalHost: s.t?.terminalHost,
+				agentWorkspace: s.a?.composerWorkspace, agentHost: s.a?.composerHost,
+				sawParkedTerminal: document.querySelectorAll("#terminal-parking .xterm").length,
+				sawInertTerminal: document.querySelectorAll("[inert] .xterm").length,
+				sawDisabledAgentInput: document.querySelectorAll("[data-composer-workspace] :is(textarea:disabled,[aria-disabled=true])").length,
+			};
+		`));
 		if (probe.terminalUsable && terminalUsableT === null) terminalUsableT = probe.t;
 		if (probe.agentUsable && agentUsableT === null) agentUsableT = probe.t;
 		if (probe.sawTerminal) sawTerminal = true;
@@ -1820,7 +1912,7 @@ async function measureSurfaceReadiness(clickPageTs, { timeoutMs = 8000, interval
 	const rel = (t) => (t === null ? null : Math.round((t - clickPageTs) * 100) / 100);
 	const termReason = terminalUsableT === null
 		? (sawTerminal
-			? "xterm visible without rendered rows within probe window"
+			? "xterm visible without matching live PTY, workspace, host or rendered screen"
 			: lastProbeDiag?.sawParkedTerminal > 0
 				? `terminal mounted but parked in inactive tab (#terminal-parking=${lastProbeDiag.sawParkedTerminal})`
 				: lastProbeDiag?.sawInertTerminal > 0
@@ -2753,7 +2845,7 @@ function remotePtyDaemonProbe(orgId) {
 	const script = `python3 - <<'PY'
 import socket,struct,json,os,hashlib
 org = ${JSON.stringify(orgId)}
-manifest_path = f"/home/boxd/.yanhuo-ide/home/.paradev/host/{org}/pty-daemon-manifest.json"
+manifest_path = f"/home/boxd/.yanhuo-ide/home/.yanhuo-desktop/host/{org}/pty-daemon-manifest.json"
 out = {"organizationId": org, "manifestPath": manifest_path, "manifestExists": os.path.exists(manifest_path)}
 try:
     meta = json.load(open(manifest_path))
@@ -4196,6 +4288,7 @@ async function main() {
 		toolPid: counterPid,
 		counterPid,
 	});
+	const beforeRestartPanels = (await getWorkspaceSnapshot()).surfaceOwners;
 	await writeRendererDiagnostics("launch1");
 	try { await cdp.close(); } catch {}
 	cdp = null;
@@ -4339,6 +4432,10 @@ async function main() {
 		correctTree: true,
 		rendererHydrationTrace: relaunchRendererHydrationTrace,
 	};
+	const restoredPanels = await cdp.evaluate(surfaceEval({ workspaceId: cloudWs.id, hostId: REMOTE_MACHINE_ID }, `
+		return { terminal: Boolean(s.terminal), chat: Boolean(s.chat), terminalId: s.t?.terminalId,
+			sessionId: s.a?.composerSession, parked: document.querySelectorAll("#terminal-parking .xterm").length };
+	`));
 	const runningChatRecovery = await openChatSessionThroughHistoryUi({
 		harnessSessionId: HIST_TOKEN,
 		visibleNeedles: [HIST_TOKEN, counterPrompt],
@@ -4654,6 +4751,12 @@ async function main() {
 		wrongNeedle: "b-only.txt",
 		label: "local file-view warmup before performance measurement",
 	});
+	const local = readLocalHostManifest();
+	if (!local || local.organizationId !== orgId) throw new Error("Local host changed organization after restart");
+	const localOwner = { workspaceId: localWsId, endpoint: local.endpoint,
+		headers: { Authorization: "Bearer " + local.secret, "x-superset-host-secret": local.secret } };
+	const cloudOwner = { workspaceId: cloudWs.id, hostId: REMOTE_MACHINE_ID, endpoint: relayHostBase, headers: relayHeaders2 };
+	await primeSurfaces(localOwner, "shared.txt", LOCAL_MARKER);
 	const primeCloudSelection = await switchEnvironment("cloud");
 	await observeEnvironmentSwitch({
 		expectedWorkspaceId: cloudWs.id,
@@ -4668,6 +4771,8 @@ async function main() {
 		wrongNeedle: "a-only.txt",
 		label: "cloud file-view warmup before performance measurement",
 	});
+	await primeSurfaces(cloudOwner, "shared.txt", CLOUD_EDIT_MARKER);
+	if (localOwner.hostId === cloudOwner.hostId || localOwner.terminalId === cloudOwner.terminalId) throw new Error("Cross-machine surface collision");
 	const perfCycles = [];
 	const l2cTree = [];
 	const c2lTree = [];
@@ -4689,16 +4794,19 @@ async function main() {
 		// background. The trailing window is therefore not part of any
 		// actionable timing, and no leak detection is skipped.
 		const observerLocal = startEnvironmentSwitchObserver({
+			expectedHostId: localOwner.hostId,
 			expectedWorkspaceId: localWsId,
 			correctNeedle: "a-only.txt",
 			wrongNeedle: "b-only.txt",
 			clickPageTs: selLocal.clickPageTs,
 			label: `cycle ${cycle} C->L automatic restore`,
 		});
+		const probeLocal = measureSurfaceReadiness(selLocal.clickPageTs, localOwner);
+		void probeLocal.catch(() => {});
 		await observerLocal.firstCorrect;
 		const [openLocal, readinessLocal, obsLocal] = await Promise.all([
 			measureFileOpenInteraction("a-only.txt", "ONLY_ON_WINDOWS_LOCAL", selLocal.clickPageTs),
-			measureSurfaceReadiness(selLocal.clickPageTs),
+			probeLocal,
 			observerLocal.done,
 		]);
 		c2lRoute.push(obsLocal.routeMs);
@@ -4716,6 +4824,10 @@ async function main() {
 			contentVisibleSinceClickMs: openLocal.contentVisibleSinceClickMs,
 			editorInteractiveSinceClickMs: openLocal.editorInteractiveSinceClickMs,
 			actionableSinceClickMs: openLocal.actionableSinceClickMs,
+			surfaceDiagnostics: readinessLocal.surfaceDiagnostics,
+			interaction: readinessLocal.terminalUsableSinceClickMs === null || readinessLocal.agentUsableSinceClickMs === null
+				? null
+				: await proveSurfaces(localOwner, cloudOwner, cycle, selLocal.clickPageTs),
 			terminalUsableSinceClickMs: readinessLocal.terminalUsableSinceClickMs,
 			terminalUnavailableReason: readinessLocal.terminalUnavailableReason,
 			agentUsableSinceClickMs: readinessLocal.agentUsableSinceClickMs,
@@ -4732,16 +4844,19 @@ async function main() {
 
 		const selCloud = await switchEnvironment("cloud");
 		const observerCloud = startEnvironmentSwitchObserver({
+			expectedHostId: cloudOwner.hostId,
 			expectedWorkspaceId: cloudWs.id,
 			correctNeedle: "b-only.txt",
 			wrongNeedle: "a-only.txt",
 			clickPageTs: selCloud.clickPageTs,
 			label: `cycle ${cycle} L->C automatic restore`,
 		});
+		const probeCloud = measureSurfaceReadiness(selCloud.clickPageTs, cloudOwner);
+		void probeCloud.catch(() => {});
 		await observerCloud.firstCorrect;
 		const [openCloud, readinessCloud, obsCloud] = await Promise.all([
 			measureFileOpenInteraction("b-only.txt", "only in cloud project B", selCloud.clickPageTs),
-			measureSurfaceReadiness(selCloud.clickPageTs),
+			probeCloud,
 			observerCloud.done,
 		]);
 		l2cRoute.push(obsCloud.routeMs);
@@ -4759,6 +4874,10 @@ async function main() {
 			contentVisibleSinceClickMs: openCloud.contentVisibleSinceClickMs,
 			editorInteractiveSinceClickMs: openCloud.editorInteractiveSinceClickMs,
 			actionableSinceClickMs: openCloud.actionableSinceClickMs,
+			surfaceDiagnostics: readinessCloud.surfaceDiagnostics,
+			interaction: readinessCloud.terminalUsableSinceClickMs === null || readinessCloud.agentUsableSinceClickMs === null
+				? null
+				: await proveSurfaces(cloudOwner, localOwner, cycle, selCloud.clickPageTs),
 			terminalUsableSinceClickMs: readinessCloud.terminalUsableSinceClickMs,
 			terminalUnavailableReason: readinessCloud.terminalUnavailableReason,
 			agentUsableSinceClickMs: readinessCloud.agentUsableSinceClickMs,
@@ -4774,7 +4893,12 @@ async function main() {
 		await sleep(250);
 	}
 	const anyInstability = perfCycles.some((c) => c.correctFinalStable === false || c.postCorrectWrong > 0);
+	const panelStats = (direction, key) => {
+		const values = perfCycles.filter(row => row.direction === direction).map(row => row[key]);
+		return values.length === 10 && values.every(Number.isFinite) ? stats(values) : null;
+	};
 	const perfPass =
+		perfCycles.length === 20 && perfCycles.every(row => row.interaction !== null) &&
 		relaunchWorkspaceRestore.transientLeakCount === 0 &&
 		perfLeaks === 0 &&
 		!anyInstability &&
@@ -4794,11 +4918,14 @@ async function main() {
 			leakObservation: "sampling continues for trailingWindowMs after the first correct frame, in parallel with the interaction measurement; windows with wrong-tree content on the target route are recorded as leaks and never counted in user latency",
 			terminalUsableSinceClickMs: "click -> visible .xterm with helper textarea and rows rendered; null when no terminal surface is restored (absence is not zero)",
 			agentUsableSinceClickMs: "click -> enabled visible chat input outside editor/xterm; null when absent (absence is not zero)",
+			interaction: "After editor and leak observation, verify an unsent draft round-trip and a unique output line on the owning host via terminal.snapshot. Echo times include the observation window.",
 			samplingGranularityMs: "60-120ms per DOM sample plus CDP roundtrip; all timestamps are page-clock performance.now() values from the renderer",
 			previousMethodologyDefect:
 				"before this revision the file-open click started only after the fixed 1200ms leak trailing window ended, so every actionable sample included up to 1200ms of observation overhead that no user ever experiences",
 		},
 		localToCloud: {
+			terminal: panelStats("local-to-cloud", "terminalUsableSinceClickMs"),
+			agent: panelStats("local-to-cloud", "agentUsableSinceClickMs"),
 			route: stats(l2cRoute),
 			fileTree: stats(l2cTree),
 			contentVisible: stats(l2cContentVisible),
@@ -4806,6 +4933,8 @@ async function main() {
 			actionable: stats(l2cActionable),
 		},
 		cloudToLocal: {
+			terminal: panelStats("cloud-to-local", "terminalUsableSinceClickMs"),
+			agent: panelStats("cloud-to-local", "agentUsableSinceClickMs"),
 			route: stats(c2lRoute),
 			fileTree: stats(c2lTree),
 			contentVisible: stats(c2lContentVisible),
@@ -4815,6 +4944,7 @@ async function main() {
 		coldStartAfterRelaunch: {
 			routeMs: relaunchWorkspaceRestore.routeMs,
 			fileTreeMs: relaunchWorkspaceRestore.fileTreeMs,
+			beforeRestartPanels, restoredPanels,
 			explicitFileAccessMs: relaunchCloudFileAccess.fileTreeMs,
 			explicitFileAccessCorrectTree: relaunchCloudFileAccess.correctTree,
 			traceDeltasMs: relaunchWorkspaceRestore.trace?.deltasMs ?? null,

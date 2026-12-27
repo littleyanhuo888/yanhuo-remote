@@ -1,6 +1,7 @@
 param(
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\YanhuoRemote'),
-    [string]$BuiltDir = (Join-Path $PSScriptRoot '..\..\paradev-build\apps\desktop\release\win-unpacked')
+    [string]$BuiltDir = (Join-Path $PSScriptRoot '..\..\paradev-build\apps\desktop\release\win-unpacked'),
+    [string]$GuardHomeDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,6 +30,7 @@ function Assert-DesktopPackage([string]$directory) {
     foreach ($path in @(
         'YanhuoRemote.exe',
         'resources\resources\bin\controld.exe',
+        'resources\resources\bin\hostd.exe',
         'resources\resources\bin\control-plane-manifest.json',
         'resources\resources\remote-host\host-service.js',
         'resources\resources\remote-host\runtime-manifest.json'
@@ -39,6 +41,9 @@ function Assert-DesktopPackage([string]$directory) {
     $manifest = Get-Content -LiteralPath (Join-Path $bin 'control-plane-manifest.json') -Raw | ConvertFrom-Json
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $bin 'controld.exe')).Hash -ne $manifest.outputs.'controld.exe'.sha256) {
         throw 'controld.exe SHA-256 mismatch'
+    }
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $bin 'hostd.exe')).Hash -ne $manifest.outputs.'hostd.exe'.sha256) {
+        throw 'hostd.exe SHA-256 mismatch'
     }
     foreach ($blocked in 'app', 'yanhuo-v2-install.json') {
         if (Test-Path -LiteralPath (Join-Path $resources $blocked)) {
@@ -163,10 +168,55 @@ $stamp = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString
 $stage = Join-Path $install "desktop-update-$stamp"
 $resourcesBackup = Join-Path $install "resources.original-backup-$stamp"
 $exeBackup = Join-Path $install "YanhuoRemote.exe.original-backup-$stamp"
+function Resolve-GuardInfo {
+    param([string]$HomeDir)
+    if ([string]::IsNullOrWhiteSpace($HomeDir)) {
+        if ($env:YANHUO_DESKTOP_HOME) { $HomeDir = $env:YANHUO_DESKTOP_HOME }
+        elseif ($env:SUPERSET_HOME_DIR) { $HomeDir = $env:SUPERSET_HOME_DIR }
+        else { $HomeDir = Join-Path $env:USERPROFILE '.yanhuo-desktop' }
+    }
+    $guardPath = Join-Path $HomeDir 'guard.json'
+    if (!(Test-Path -LiteralPath $guardPath -PathType Leaf)) { return $null }
+    try {
+        $info = Get-Content -LiteralPath $guardPath -Raw | ConvertFrom-Json
+        if (!$info.endpoint -or !$info.token) { return $null }
+        return $info
+    } catch { return $null }
+}
+
+function Pause-HostGuard {
+    param([string]$HomeDir, [string]$Reason)
+    $info = Resolve-GuardInfo -HomeDir $HomeDir
+    if (!$info) { return $null }
+    try {
+        $headers = @{ Authorization = "Bearer $($info.token)" }
+        $body = @{ reason = $Reason; ttlSeconds = 900; stopServices = $true; resumeChats = $true } | ConvertTo-Json
+        Invoke-RestMethod -Method Post -Uri "$($info.endpoint.TrimEnd('/'))/v1/pause" -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 15 | Out-Null
+        [Console]::Out.WriteLine("guard paused ($Reason)")
+        return $info
+    } catch {
+        Write-Warning "Failed to pause host guard: $_"
+        return $null
+    }
+}
+
+function Resume-HostGuard {
+    param($Info)
+    if (!$Info) { return }
+    try {
+        $headers = @{ Authorization = "Bearer $($Info.token)" }
+        Invoke-RestMethod -Method Post -Uri "$($Info.endpoint.TrimEnd('/'))/v1/resume" -Headers $headers -ContentType 'application/json' -Body '{}' -TimeoutSec 15 | Out-Null
+        [Console]::Out.WriteLine('guard resumed')
+    } catch {
+        Write-Warning "Failed to resume host guard: $_"
+    }
+}
+
 $resourcesMoved = $false
 $exeMoved = $false
 $newResourcesLive = $false
 $newExeLive = $false
+$pausedGuard = $null
 
 try {
     if (!(Test-Path -LiteralPath $liveResources -PathType Container) -or !(Test-Path -LiteralPath $liveExe -PathType Leaf)) {
@@ -177,11 +227,13 @@ try {
     if ($LASTEXITCODE -ge 8) { throw "desktop resources staging failed: $LASTEXITCODE" }
     Copy-Item -LiteralPath (Join-Path $built 'YanhuoRemote.exe') -Destination $stage
     Assert-DesktopPackage $stage
-    foreach ($path in 'YanhuoRemote.exe', 'resources\app.asar', 'resources\resources\bin\controld.exe') {
+    foreach ($path in 'YanhuoRemote.exe', 'resources\app.asar', 'resources\resources\bin\controld.exe', 'resources\resources\bin\hostd.exe') {
         if ((Get-FileHash -LiteralPath (Join-Path $built $path)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $stage $path)).Hash) {
             throw "staged desktop file differs from the build: $path"
         }
     }
+
+    $pausedGuard = Pause-HostGuard -HomeDir $GuardHomeDir -Reason 'desktop-install'
 
     $controlExe = Join-Path $liveResources 'resources\bin\controld.exe'
     $running = @(Get-Process YanhuoRemote, controld -ErrorAction SilentlyContinue |
@@ -214,6 +266,7 @@ try {
     }
     throw $installError
 } finally {
+    Resume-HostGuard -Info $pausedGuard
     $lock.Dispose()
     if ((Test-Path -LiteralPath $stage -PathType Container) -and !(Get-ChildItem -LiteralPath $stage -Force | Select-Object -First 1)) {
         Remove-Item -LiteralPath $stage -ErrorAction SilentlyContinue

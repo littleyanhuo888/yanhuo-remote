@@ -1,5 +1,52 @@
 [CmdletBinding()]
-param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\YanhuoRemote'))
+param(
+  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\YanhuoRemote'),
+  [string]$GuardHomeDir = ''
+)
+
+function Resolve-GuardInfo {
+  param([string]$HomeDir)
+  if ([string]::IsNullOrWhiteSpace($HomeDir)) {
+    if ($env:YANHUO_DESKTOP_HOME) { $HomeDir = $env:YANHUO_DESKTOP_HOME }
+    elseif ($env:SUPERSET_HOME_DIR) { $HomeDir = $env:SUPERSET_HOME_DIR }
+    else { $HomeDir = Join-Path $env:USERPROFILE '.yanhuo-desktop' }
+  }
+  $guardPath = Join-Path $HomeDir 'guard.json'
+  if (!(Test-Path -LiteralPath $guardPath -PathType Leaf)) { return $null }
+  try {
+    $info = Get-Content -LiteralPath $guardPath -Raw | ConvertFrom-Json
+    if (!$info.endpoint -or !$info.token) { return $null }
+    return $info
+  } catch { return $null }
+}
+
+function Pause-HostGuard {
+  param([string]$HomeDir, [string]$Reason)
+  $info = Resolve-GuardInfo -HomeDir $HomeDir
+  if (!$info) { return $null }
+  try {
+    $headers = @{ Authorization = "Bearer $($info.token)" }
+    $body = @{ reason = $Reason; ttlSeconds = 900; stopServices = $true; resumeChats = $true } | ConvertTo-Json
+    Invoke-RestMethod -Method Post -Uri "$($info.endpoint.TrimEnd('/'))/v1/pause" -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 15 | Out-Null
+    [Console]::Out.WriteLine("guard paused ($Reason)")
+    return $info
+  } catch {
+    Write-Warning "Failed to pause host guard: $_"
+    return $null
+  }
+}
+
+function Resume-HostGuard {
+  param($Info)
+  if (!$Info) { return }
+  try {
+    $headers = @{ Authorization = "Bearer $($Info.token)" }
+    Invoke-RestMethod -Method Post -Uri "$($Info.endpoint.TrimEnd('/'))/v1/resume" -Headers $headers -ContentType 'application/json' -Body '{}' -TimeoutSec 15 | Out-Null
+    [Console]::Out.WriteLine('guard resumed')
+  } catch {
+    Write-Warning "Failed to resume host guard: $_"
+  }
+}
 
 $ErrorActionPreference = 'Stop'
 
@@ -30,7 +77,9 @@ if ($pair) {
   $lock = [IO.File]::Open((Join-Path $installRoot '.desktop-install.lock'), 'OpenOrCreate','ReadWrite','None')
   $save = '.before-rollback-' + [guid]::NewGuid()
   $undo = [Collections.Stack]::new()
+  $pausedGuard = $null
   try {
+    $pausedGuard = Pause-HostGuard -HomeDir $GuardHomeDir -Reason 'desktop-rollback'
     foreach ($move in @(@($resources,"$resources$save"),@($exe,"$exe$save"),@($pair.FullName,$resources),@($oldExe,$exe))) {
       Move-Item -LiteralPath $move[0] -Destination $move[1]
       $undo.Push($move)
@@ -43,7 +92,10 @@ if ($pair) {
       Move-Item -LiteralPath $move[1] -Destination $move[0]
     }
     throw $failure
-  } finally { $lock.Dispose() }
+  } finally {
+    Resume-HostGuard -Info $pausedGuard
+    $lock.Dispose()
+  }
   return
 }
 if (Test-Path -LiteralPath $appAsar) {

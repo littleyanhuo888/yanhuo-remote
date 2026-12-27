@@ -7,13 +7,20 @@
 | 组件 | 当前职责 |
 | --- | --- |
 | desktop renderer | 选择环境、工作区、Bot 运行策略；展示会话、审批、探测结果 |
-| Go `controld` | 本地 control plane；认证、组织/机器权限、Bot 调度、turn 生命周期、relay 路由 |
-| Host Service | 目标机器上的项目/工作区/终端/文件/Git/chat-v3 入口 |
+| Go `controld` | 本地/云端 control plane；认证（含使用中自动续期）、组织/机器权限、Bot 调度、turn 生命周期、relay 路由、用户推送配置与测试 |
+| Go `hostd` (`hostd guard`) | 看门程序（不再持有会话）：负责开机自启（当前用户计划任务）、托管 `host-service` 生命周期、健康检查/退避重启、防睡眠、`guard.json` 本机回环控制面及安装/回滚期间暂停恢复。旧版 `hostd` 会话代码暂保留待验收后再清理 |
+| Host Service | 目标机器上唯一会话所有者；项目/工作区/终端/文件/Git/chat-v3 入口、云端隧道、本机停机接口与动态浏览器桥接 |
 | chat-v3 | Host Service 内统一的会话、排队、事件、审批、取消、持久化机制 |
 | ACP runtime | 启动和适配 Yanhuo Coder、Claude、Codex、OpenCode、Gemini |
 | `yanhuo-coder-acp` | 自研 Agent 引擎，包含模型循环、工具、权限和会话持久化 |
 | TypeScript cloud agent runtime | 上游/云 fallback；本轮显式拒绝机器作用域目标，避免错误机器执行 |
 | Temporal agent-worker | 上游云常驻 Dev 执行体系；P4 可复用，不是本轮已部署能力 |
+
+### 1.1 会话所有权与守护边界（2026-12-27）
+
+- **唯一会话所有者是 `host-service`**：桌面端关闭后，只要处于已登录、已配置云端地址且开启 `exposeHostServiceViaRelay` 的模式，`host-service` 仍继续运行，手机端可持续读取和交互。
+- **`hostd` 仅作为看门程序（`hostd guard`）**：不打开 `state.db`、不连 `relayd`，只负责计划任务开机自启、按 `.yanhuo-desktop/host/<org>/launch.json` 拉起/接管/重启 `host-service`（不带 Job Object，保证 `pty-daemon` 与 `host-service` 活过看门重启）、防睡眠和安装/回滚暂停恢复。
+- **未开启远程访问或未配置云端时**保持原行为，桌面端退出即停止 `host-service`。
 
 ## 2. IDE Agent 调用链
 
