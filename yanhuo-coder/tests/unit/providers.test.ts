@@ -318,7 +318,7 @@ describe("provider streaming", () => {
 			expect(request.url).toBe("/v1/messages");
 			expect(request.headers["x-api-key"]).toBe("sk-live-secret");
 			expect(request.headers["anthropic-version"]).toBe("2023-06-01");
-			expect(body.system).toBe("system");
+			expect(body.system).toEqual([{ type: "text", text: "system", cache_control: { type: "ephemeral" } }]);
 			expect((body.thinking as { budget_tokens?: number }).budget_tokens).toBeGreaterThan(0);
 			expect(Array.isArray(body.tools)).toBe(true);
 			expect((body.tools as Array<Record<string, unknown>>)[0]?.input_schema).toBeTruthy();

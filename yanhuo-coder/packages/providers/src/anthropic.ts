@@ -26,6 +26,55 @@ import {
 export interface AnthropicStreamOptions extends StreamModelStepOptions {
 	http: ProviderHttpClient;
 	capabilities: ModelCapabilities;
+	/** Set to false to disable ephemeral prompt caching on this call. */
+	promptCache?: boolean;
+}
+
+const EPHEMERAL_CACHE_CONTROL = { type: "ephemeral" } as const;
+const promptCacheUnsupportedProviders = new Set<string>();
+
+function promptCacheKey(provider: ProviderConfig): string {
+	return `${provider.id}\0${provider.baseUrl.replace(/\/+$/, "")}`;
+}
+
+function isPromptCacheEnvDisabled(): boolean {
+	const value = (process.env.YANHUO_DISABLE_PROMPT_CACHE ?? "").trim().toLowerCase();
+	return value === "1" || value === "true" || value === "yes" || value === "on";
+}
+
+function shouldUsePromptCache(options: AnthropicStreamOptions): boolean {
+	if (options.promptCache === false) return false;
+	if (options.provider.promptCache === false) return false;
+	if (isPromptCacheEnvDisabled()) return false;
+	if (promptCacheUnsupportedProviders.has(promptCacheKey(options.provider))) return false;
+	return true;
+}
+
+export function resetAnthropicPromptCacheState(): void {
+	promptCacheUnsupportedProviders.clear();
+}
+
+function applyPromptCacheToMessages(
+	messages: AnthropicWireMessage[],
+): { messages: AnthropicWireMessage[]; applied: boolean } {
+	let lastUserIdx = -1;
+	for (let i = messages.length - 1; i >= 0; i -= 1) {
+		if (messages[i]?.role === "user" && (messages[i]?.content.length ?? 0) > 0) {
+			lastUserIdx = i;
+			break;
+		}
+	}
+	if (lastUserIdx < 0) return { messages, applied: false };
+	const cloned = messages.map((message, idx) => {
+		if (idx !== lastUserIdx) return message;
+		const content = message.content.map((block, blockIdx) =>
+			blockIdx === message.content.length - 1
+				? { ...block, cache_control: { ...EPHEMERAL_CACHE_CONTROL } }
+				: block,
+		);
+		return { ...message, content };
+	});
+	return { messages: cloned, applied: true };
 }
 
 export function anthropicAuthHeaders(provider: ProviderConfig): Record<string, string> {
@@ -179,40 +228,96 @@ export async function streamAnthropicStep(
 	const includeTools =
 		capabilities.sendTools && options.tools !== undefined && options.tools.length > 0;
 
-	const payload: Record<string, unknown> = {
-		model,
-		max_tokens: Math.max(1, Math.floor(maxTokens)),
-		messages: converted.messages,
-		stream: true,
+	const buildPayload = (useCache: boolean): { payload: Record<string, unknown>; applied: boolean } => {
+		let applied = false;
+		let wireMessages = converted.messages;
+		if (useCache) {
+			const cached = applyPromptCacheToMessages(converted.messages);
+			wireMessages = cached.messages;
+			if (cached.applied) applied = true;
+		}
+		const payload: Record<string, unknown> = {
+			model,
+			max_tokens: Math.max(1, Math.floor(maxTokens)),
+			messages: wireMessages,
+			stream: true,
+		};
+		if (converted.system) {
+			if (useCache) {
+				payload.system = [
+					{
+						type: "text",
+						text: converted.system,
+						cache_control: { ...EPHEMERAL_CACHE_CONTROL },
+					},
+				];
+				applied = true;
+			} else {
+				payload.system = converted.system;
+			}
+		}
+		if (thinkingBudget > 0) {
+			payload.thinking = { type: "enabled", budget_tokens: thinkingBudget };
+		}
+		if (includeTools) {
+			const toolList = (options.tools ?? []).map((tool) => ({
+				name: tool.name,
+				description: tool.description,
+				input_schema: tool.inputSchema,
+			})) as Array<Record<string, unknown>>;
+			if (useCache && toolList.length > 0) {
+				const lastIdx = toolList.length - 1;
+				toolList[lastIdx] = {
+					...toolList[lastIdx],
+					cache_control: { ...EPHEMERAL_CACHE_CONTROL },
+				};
+				applied = true;
+			}
+			payload.tools = toolList;
+		}
+		return { payload, applied };
 	};
-	if (converted.system) payload.system = converted.system;
-	if (thinkingBudget > 0) {
-		payload.thinking = { type: "enabled", budget_tokens: thinkingBudget };
-	}
-	if (includeTools) {
-		payload.tools = (options.tools ?? []).map((tool) => ({
-			name: tool.name,
-			description: tool.description,
-			input_schema: tool.inputSchema,
-		}));
-	}
 
 	const authHeaders = anthropicAuthHeaders(provider);
-	const response = await options.http.request({
+	const requestHeaders = mergeProviderHeaders(
 		provider,
-		url: resolveAnthropicEndpoint(provider.baseUrl, "messages"),
-		method: "POST",
-		headers: mergeProviderHeaders(
+		{
+			"content-type": "application/json",
+			"anthropic-version": "2023-06-01",
+		},
+		authHeaders,
+	);
+	const endpoint = resolveAnthropicEndpoint(provider.baseUrl, "messages");
+	const sendRequest = (bodyPayload: Record<string, unknown>) =>
+		options.http.request({
 			provider,
-			{
-				"content-type": "application/json",
-				"anthropic-version": "2023-06-01",
-			},
-			authHeaders,
-		),
-		body: JSON.stringify(payload),
-		...(options.signal !== undefined ? { signal: options.signal } : {}),
-	});
+			url: endpoint,
+			method: "POST",
+			headers: requestHeaders,
+			body: JSON.stringify(bodyPayload),
+			...(options.signal !== undefined ? { signal: options.signal } : {}),
+		});
+
+	const wantCache = shouldUsePromptCache(options);
+	const first = buildPayload(wantCache);
+	let response: Response;
+	try {
+		response = await sendRequest(first.payload);
+	} catch (error) {
+		if (
+			first.applied &&
+			error instanceof ProviderRequestError &&
+			error.status === 400
+		) {
+			const fallback = buildPayload(false);
+			response = await sendRequest(fallback.payload);
+			// Remember only after the cache-free retry succeeds, so unrelated
+			// HTTP 400 errors never permanently disable prompt caching.
+			promptCacheUnsupportedProviders.add(promptCacheKey(provider));
+		} else {
+			throw error;
+		}
+	}
 
 	const contentType = response.headers.get("content-type") ?? "";
 	if (!contentType.includes("text/event-stream") && contentType.includes("application/json")) {

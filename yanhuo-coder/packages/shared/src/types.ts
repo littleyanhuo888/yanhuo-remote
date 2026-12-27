@@ -30,6 +30,8 @@ export interface ProviderConfig {
   source?: "manual" | "llm-json" | "zcode" | "local-probe" | "model-proxy" | "config" | "env";
   timeoutMs?: number;
   maxRetries?: number;
+  /** Set to false to disable Anthropic ephemeral prompt caching for this provider. */
+  promptCache?: boolean;
 }
 
 export interface ProvidersState {
