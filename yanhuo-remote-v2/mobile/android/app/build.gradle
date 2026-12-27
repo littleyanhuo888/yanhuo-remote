@@ -10,6 +10,16 @@ def releaseSigningConfigured = [releaseStoreFile, releaseStorePassword, releaseK
     it != null && it.trim().length() > 0
 }
 
+def rawVersionCode = (project.findProperty('yhVersionCode') ?: System.getenv('YH_ANDROID_VERSION_CODE') ?: '1').toString().trim()
+def parsedVersionCode = rawVersionCode.isInteger() ? rawVersionCode.toInteger() : 0
+if (parsedVersionCode <= 0) {
+    throw new GradleException("Invalid Android versionCode: '${rawVersionCode}' (expected positive integer via -PyhVersionCode or YH_ANDROID_VERSION_CODE)")
+}
+def appVersionName = (project.findProperty('yhVersionName') ?: System.getenv('YH_ANDROID_VERSION_NAME') ?: '1.0').toString().trim()
+if (!appVersionName) {
+    throw new GradleException('Invalid Android versionName: must be non-empty (-PyhVersionName or YH_ANDROID_VERSION_NAME)')
+}
+
 android {
     namespace "top.yanhuo.remote.v2"
     compileSdk rootProject.ext.compileSdkVersion
@@ -27,8 +37,8 @@ android {
         applicationId "top.yanhuo.remote.v2"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode parsedVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

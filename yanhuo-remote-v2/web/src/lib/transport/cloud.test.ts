@@ -283,4 +283,26 @@ describe('ControlCloudTransport tRPC wire format', () => {
       vi.useRealTimers();
     }
   });
+
+  it('restores saved session returnTo URL after OAuth callback exchange', async () => {
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('yanhuo-remote-v2.cloudReturnTo.v1', '/?hostId=org1%3Ah1&sessionId=s-42');
+    window.history.replaceState({}, '', '/?oauth_ticket=ticket-return');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          token: 'session-token',
+          jwt: 'jwt-token',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          user: { id: 'user-1', name: 'alice' },
+        }),
+      ),
+    );
+
+    const outcome = await consumeCloudOAuthCallback();
+    expect(outcome.handled).toBe(true);
+    expect(window.location.search).toBe('?hostId=org1%3Ah1&sessionId=s-42');
+    expect(window.sessionStorage.getItem('yanhuo-remote-v2.cloudReturnTo.v1')).toBeNull();
+  });
 });

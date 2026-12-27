@@ -38,8 +38,9 @@ import {
   clearCloudSession,
   cloudTransport,
   loadCloudSession,
+  onCloudAuthExpired,
   requestCloudLogin,
-  startCloudLogin,
+  saveCloudReturnTo,
 } from '../lib/transport/cloud';
 
 type View =
@@ -101,7 +102,7 @@ function errorText(error: unknown): string {
 
 export function CloudApp({ initialError }: { initialError?: string }) {
   const [session, setSession] = useState(() => loadCloudSession());
-  const [loginError] = useState<string | null>(initialError ?? null);
+  const [loginError, setLoginError] = useState<string | null>(initialError ?? null);
   const [view, setView] = useState<View>(initialView);
   const [hosts, setHosts] = useState<CloudHost[]>([]);
   const [hostsLoading, setHostsLoading] = useState(false);
@@ -158,6 +159,23 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     );
   }, []);
 
+  const handleAuthExpired = useCallback((reason: string) => {
+    saveCloudReturnTo();
+    clearCloudSession();
+    streamCloseRef.current?.();
+    streamCloseRef.current = null;
+    setNotifyOpen(false);
+    setNotifyConfig(null);
+    setNotifyError(null);
+    setSettingsOpen(false);
+    setNewSessionOpen(false);
+    setChanges(false);
+    setLoginError(reason || '登录已过期，请重新登录。');
+    setSession(null);
+  }, []);
+
+  useEffect(() => onCloudAuthExpired(handleAuthExpired), [handleAuthExpired]);
+
   const loadHosts = useCallback(async () => {
     if (!session) {
       return;
@@ -168,11 +186,15 @@ export function CloudApp({ initialError }: { initialError?: string }) {
       setHosts(rows);
       setHostsError(null);
     } catch (error) {
+      if (error instanceof CloudAuthError) {
+        handleAuthExpired(errorText(error));
+        return;
+      }
       setHostsError(errorText(error));
     } finally {
       setHostsLoading(false);
     }
-  }, [session]);
+  }, [session, handleAuthExpired]);
 
   const loadSessions = useCallback(async (hostId: string, quiet = false) => {
     const seq = ++requestSeq.current;
@@ -186,11 +208,15 @@ export function CloudApp({ initialError }: { initialError?: string }) {
       setSessions(rows);
       setSessionsError(null);
     } catch (error) {
+      if (error instanceof CloudAuthError) {
+        handleAuthExpired(errorText(error));
+        return;
+      }
       if (seq === requestSeq.current) setSessionsError(errorText(error));
     } finally {
       if (seq === requestSeq.current) setSessionsLoading(false);
     }
-  }, []);
+  }, [handleAuthExpired]);
 
   useEffect(() => {
     if (!session) {
@@ -383,8 +409,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
         setStatus('backoff');
         if (error instanceof CloudAuthError) {
           finished = true;
-          setHistoryHint(errorText(error));
-          notify(errorText(error));
+          handleAuthExpired(errorText(error));
           return;
         }
         setHistoryHint(`加载失败（${errorText(error)}），正在等待重试…`);
@@ -414,7 +439,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
       streamCloseRef.current?.();
       streamCloseRef.current = null;
     };
-  }, [session, view, applyEnvelope, notify]);
+  }, [session, view, applyEnvelope, notify, handleAuthExpired]);
 
   useEffect(() => {
     if (!session) {
@@ -570,6 +595,10 @@ export function CloudApp({ initialError }: { initialError?: string }) {
       setBefore(page.nextBefore ?? null);
       setVm(projection.viewModel());
     } catch (error) {
+      if (error instanceof CloudAuthError) {
+        handleAuthExpired(errorText(error));
+        return;
+      }
       if (projection === projectionRef.current) notify(errorText(error));
     } finally {
       if (projection === projectionRef.current) setLoadingEarlier(false);
@@ -597,6 +626,10 @@ export function CloudApp({ initialError }: { initialError?: string }) {
         id,
       );
     } catch (error) {
+      if (error instanceof CloudAuthError) {
+        handleAuthExpired(errorText(error));
+        return;
+      }
       if (projection === projectionRef.current) {
         setOutgoing((prev) =>
           prev.map((row) => (row.id === id ? { ...row, failed: true } : row)),
@@ -823,6 +856,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     setNotifyOpen(false);
     setNotifyConfig(null);
     setNotifyError(null);
+    setLoginError(null);
     clearCloudSession();
     setSession(null);
   }, []);
@@ -846,7 +880,6 @@ export function CloudApp({ initialError }: { initialError?: string }) {
               className="app-btn"
               onClick={() => {
                 requestCloudLogin();
-                startCloudLogin();
               }}
             >
               使用烟火账号登录

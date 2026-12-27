@@ -6,6 +6,9 @@ param(
     # 传 https URL 进入远程模式；显式传空字符串 (-ServerUrl '') 可强制离线模式。
     [string]$ServerUrl,
 
+    [int]$VersionCode = 0,
+    [string]$VersionName = '',
+
     [switch]$SkipNpmInstall
 )
 
@@ -482,7 +485,26 @@ try {
         Write-Step '离线壳模式：打包 web/dist'
     }
 
-    # ── Release 签名：只认环境变量，缺任一项立即失败，绝不静默产出错误签名。 ──
+    # ── Release 版本与签名校验：release 必填版本号；签名只认环境变量。 ──
+    $effectiveVersionCode = $VersionCode
+    $effectiveVersionName = $VersionName.Trim()
+    if ($Mode -eq 'release') {
+        if ($effectiveVersionCode -le 0) {
+            throw 'Release 构建必须传入正整数 -VersionCode（例如 -VersionCode 2）。'
+        }
+        if ([string]::IsNullOrWhiteSpace($effectiveVersionName)) {
+            throw 'Release 构建必须传入非空 -VersionName（例如 -VersionName 1.1.0）。'
+        }
+    } else {
+        if ($effectiveVersionCode -le 0) {
+            $effectiveVersionCode = 1
+        }
+        if ([string]::IsNullOrWhiteSpace($effectiveVersionName)) {
+            $effectiveVersionName = '1.0.0-debug'
+        }
+    }
+    Write-Step "Android 版本：versionCode=$effectiveVersionCode, versionName=$effectiveVersionName"
+
     if ($Mode -eq 'release') {
         $releaseStoreFile = [Environment]::GetEnvironmentVariable('YH_RELEASE_STORE_FILE', 'Process')
         $releaseStorePassword = [Environment]::GetEnvironmentVariable('YH_RELEASE_STORE_PASSWORD', 'Process')
@@ -628,7 +650,7 @@ try {
         $gradleTask = 'assembleRelease'
     }
     $gradleWrapper = Join-Path $buildAndroidRoot 'gradlew.bat'
-    Invoke-NativeCommand -FilePath $gradleWrapper -Arguments @($gradleTask, '--no-daemon', '--console=plain', '--stacktrace') -WorkingDirectory $buildAndroidRoot -Label "Gradle $gradleTask"
+    Invoke-NativeCommand -FilePath $gradleWrapper -Arguments @($gradleTask, "-PyhVersionCode=$effectiveVersionCode", "-PyhVersionName=$effectiveVersionName", '--no-daemon', '--console=plain', '--stacktrace') -WorkingDirectory $buildAndroidRoot -Label "Gradle $gradleTask"
 
     $apkSource = Join-Path $buildAndroidRoot "app\build\outputs\apk\$Mode\app-$Mode.apk"
     if (-not (Test-Path -LiteralPath $apkSource -PathType Leaf)) {
@@ -653,8 +675,33 @@ try {
         $apkTarget = Join-Path $distRoot $apkName
     }
     Copy-Item -LiteralPath $apkSource -Destination $apkTarget -Force
+    $apkSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $apkTarget).Hash.ToLowerInvariant()
+    $publishedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $metaPath = [System.IO.Path]::ChangeExtension($apkTarget, '.json')
+    $metaPayload = [ordered]@{
+        apkFile     = $apkName
+        mode        = $Mode
+        versionCode = $effectiveVersionCode
+        versionName = $effectiveVersionName
+        sha256      = $apkSha256
+        size        = $apkInfo.Length
+        builtAt     = $publishedAt
+        apk         = [ordered]@{
+            versionCode             = $effectiveVersionCode
+            versionName             = $effectiveVersionName
+            minSupportedVersionCode = 1
+            mandatory               = $false
+            downloadUrl             = '/download/YanhuoRemote-latest.apk'
+            sha256                  = $apkSha256
+            changelog               = '云端更新'
+            publishedAt             = $publishedAt
+        }
+    }
+    $metaJson = $metaPayload | ConvertTo-Json -Depth 4
+    [System.IO.File]::WriteAllText($metaPath, $metaJson + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
 
     Write-Host "[YH-Mobile] APK 已输出：$apkTarget" -ForegroundColor Green
+    Write-Host "[YH-Mobile] 元数据 JSON 已输出：$metaPath (versionCode=$effectiveVersionCode, versionName=$effectiveVersionName, sha256=$apkSha256)" -ForegroundColor Green
     Write-Output $apkTarget
     $exitCode = 0
 } catch {

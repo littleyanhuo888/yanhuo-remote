@@ -49,16 +49,23 @@ vi.mock('./ChatView', () => ({
     vm,
     approvalsDisabled,
     onOpenNotifySettings,
+    onSend,
   }: {
     vm: unknown;
     approvalsDisabled?: boolean;
     onOpenNotifySettings?: () => void;
+    onSend?: (text: string) => void;
   }) => (
     <div data-testid="chat-mock" data-approvals-disabled={String(Boolean(approvalsDisabled))}>
       {JSON.stringify(vm)}
       {onOpenNotifySettings ? (
         <button type="button" onClick={onOpenNotifySettings}>
           打开通知设置
+        </button>
+      ) : null}
+      {onSend ? (
+        <button type="button" onClick={() => onSend('hello')}>
+          发送测试消息
         </button>
       ) : null}
     </div>
@@ -177,6 +184,48 @@ test('renders cached snapshot immediately with approvals disabled until live dat
 
   expect(chat.textContent).toContain('live-data');
   expect(chat.getAttribute('data-approvals-disabled')).toBe('false');
+});
+
+test('401 on session list returns to login with reason and preserves session url', async () => {
+  window.sessionStorage.clear();
+  history.replaceState({}, '', '/?hostId=org1%3Ah1');
+  vi.mocked(cloudTransport.listSessions).mockRejectedValueOnce(new CloudAuthError('登录已过期，请重新登录。'));
+  vi.mocked(cloudTransport.getItems).mockResolvedValue({ ok: true, envelopes: [] });
+  render(<CloudApp />);
+  await act(async () => {});
+  expect(screen.getByText('使用烟火账号登录')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain('登录已过期');
+  expect(window.sessionStorage.getItem('yanhuo-remote-v2.cloudReturnTo.v1')).toBe('/?hostId=org1%3Ah1');
+});
+
+test('401 on chat load returns to login with reason and preserves session url', async () => {
+  window.sessionStorage.clear();
+  history.replaceState({}, '', '/?hostId=org1%3Ah1&sessionId=s-42');
+  vi.mocked(cloudTransport.getItems).mockRejectedValueOnce(new CloudAuthError('登录已过期，请重新登录。'));
+  render(<CloudApp />);
+  await act(async () => {});
+  expect(screen.getByText('使用烟火账号登录')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain('登录已过期');
+  expect(window.sessionStorage.getItem('yanhuo-remote-v2.cloudReturnTo.v1')).toBe('/?hostId=org1%3Ah1&sessionId=s-42');
+});
+
+test('401 on sending message returns to login with reason and preserves session url', async () => {
+  window.sessionStorage.clear();
+  history.replaceState({}, '', '/?hostId=org1%3Ah1&sessionId=s-99');
+  vi.mocked(cloudTransport.getItems).mockResolvedValue({ ok: true, envelopes: [] });
+  const promptMock = vi.fn(async () => {
+    throw new CloudAuthError('登录已过期，请重新登录。');
+  });
+  (cloudTransport as unknown as { prompt: typeof promptMock }).prompt = promptMock;
+  render(<CloudApp />);
+  await act(async () => {});
+  await act(async () => {
+    fireEvent.click(screen.getByText('发送测试消息'));
+  });
+  expect(promptMock).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('使用烟火账号登录')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain('登录已过期');
+  expect(window.sessionStorage.getItem('yanhuo-remote-v2.cloudReturnTo.v1')).toBe('/?hostId=org1%3Ah1&sessionId=s-99');
 });
 
 test('logout clears cached cloud sessions', async () => {

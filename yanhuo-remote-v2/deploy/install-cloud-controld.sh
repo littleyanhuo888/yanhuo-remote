@@ -33,6 +33,7 @@ umask 022
 DOMAIN=""
 WEB_DIST=""
 APK=""
+APK_META=""
 VERSION_CODE=""
 VERSION_NAME=""
 INSTALL_ROOT="/opt/yanhuo-cloud"
@@ -55,6 +56,7 @@ while [[ $# -gt 0 ]]; do
     --domain) DOMAIN="$2"; shift 2 ;;
     --web-dist) WEB_DIST="$2"; shift 2 ;;
     --apk) APK="$2"; shift 2 ;;
+    --apk-meta) APK_META="$2"; shift 2 ;;
     --version-code) VERSION_CODE="$2"; shift 2 ;;
     --version-name) VERSION_NAME="$2"; shift 2 ;;
     --install-root) INSTALL_ROOT="$2"; shift 2 ;;
@@ -154,12 +156,59 @@ fi
 if [[ -n "$APK" ]]; then
   install -m 0644 -o root -g root "$APK" "$INSTALL_ROOT/download/YanhuoRemote-latest.apk"
   SHA256="$(sha256sum "$INSTALL_ROOT/download/YanhuoRemote-latest.apk" | awk '{print $1}')"
+  META_FILE="$APK_META"
+  if [[ -z "$META_FILE" ]]; then
+    CANDIDATE_META="${APK%.*}.json"
+    if [[ -f "$CANDIDATE_META" ]]; then
+      META_FILE="$CANDIDATE_META"
+    fi
+  fi
+  META_VERSION_CODE=""
+  META_VERSION_NAME=""
+  META_SHA256=""
+  if [[ -n "$META_FILE" ]]; then
+    [[ -f "$META_FILE" ]] || die "--apk-meta does not exist: $META_FILE"
+    if command -v node >/dev/null 2>&1; then
+      read -r META_VERSION_CODE META_VERSION_NAME META_SHA256 < <(node -e '
+        const fs = require("fs");
+        const j = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+        const vc = j.versionCode ?? j.apk?.versionCode ?? "";
+        const vn = j.versionName ?? j.apk?.versionName ?? "";
+        const sh = j.sha256 ?? j.apk?.sha256 ?? "";
+        console.log([vc, vn, sh].join(" "));
+      ' "$META_FILE")
+    elif command -v python3 >/dev/null 2>&1; then
+      read -r META_VERSION_CODE META_VERSION_NAME META_SHA256 < <(python3 -c '
+import json, sys
+j = json.load(open(sys.argv[1], encoding="utf-8"))
+apk = j.get("apk") if isinstance(j.get("apk"), dict) else {}
+print(j.get("versionCode", apk.get("versionCode", "")), j.get("versionName", apk.get("versionName", "")), j.get("sha256", apk.get("sha256", "")))
+' "$META_FILE")
+    elif command -v jq >/dev/null 2>&1; then
+      read -r META_VERSION_CODE META_VERSION_NAME META_SHA256 < <(jq -r '[(.versionCode // .apk.versionCode // ""), (.versionName // .apk.versionName // ""), (.sha256 // .apk.sha256 // "")] | join(" ")' "$META_FILE")
+    else
+      die "node, python3, or jq is required to read APK metadata JSON: $META_FILE"
+    fi
+    if [[ -n "$META_SHA256" && "${META_SHA256,,}" != "${SHA256,,}" ]]; then
+      die "APK sha256 mismatch: file=$SHA256 meta=$META_SHA256 ($META_FILE)"
+    fi
+    if [[ -n "$VERSION_CODE" && "$VERSION_CODE" != "$META_VERSION_CODE" ]]; then
+      die "--version-code ($VERSION_CODE) does not match APK metadata versionCode ($META_VERSION_CODE)"
+    fi
+    if [[ -n "$VERSION_NAME" && "$VERSION_NAME" != "$META_VERSION_NAME" ]]; then
+      die "--version-name ($VERSION_NAME) does not match APK metadata versionName ($META_VERSION_NAME)"
+    fi
+    VERSION_CODE="${VERSION_CODE:-$META_VERSION_CODE}"
+    VERSION_NAME="${VERSION_NAME:-$META_VERSION_NAME}"
+  fi
+  [[ -n "$VERSION_CODE" && "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || die "valid positive --version-code (or APK metadata JSON) is required when installing --apk"
+  [[ -n "$VERSION_NAME" ]] || die "non-empty --version-name (or APK metadata JSON) is required when installing --apk"
   PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   cat > "$INSTALL_ROOT/mobile-release.json" <<JSON
 {
   "apk": {
-    "versionCode": ${VERSION_CODE:-1},
-    "versionName": "${VERSION_NAME:-1.0.0}",
+    "versionCode": $VERSION_CODE,
+    "versionName": "$VERSION_NAME",
     "minSupportedVersionCode": 1,
     "mandatory": false,
     "downloadUrl": "/download/YanhuoRemote-latest.apk",

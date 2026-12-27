@@ -17,8 +17,70 @@ import type {
 
 const CLOUD_SESSION_KEY = 'yanhuo-remote-v2.cloudSession.v1';
 const CLOUD_ENABLED_KEY = 'yanhuo-remote-v2.cloudEnabled.v1';
+const CLOUD_RETURN_TO_KEY = 'yanhuo-remote-v2.cloudReturnTo.v1';
 const OAUTH_TICKET_PARAM = 'oauth_ticket';
 const OAUTH_ERROR_PARAM = 'oauth_error';
+
+type CloudAuthExpiredListener = (reason: string) => void;
+const authExpiredListeners = new Set<CloudAuthExpiredListener>();
+
+function safeSessionStorageGet(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSessionStorageSet(key: string, value: string): void {
+  try {
+    window.sessionStorage.setItem(key, value);
+  } catch {
+    // ignore
+  }
+}
+
+function safeSessionStorageRemove(key: string): void {
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+function isSafeRelativeReturnTo(value: string): boolean {
+  return value.startsWith('/') && !value.startsWith('//') && !value.includes('\\');
+}
+
+export function saveCloudReturnTo(raw?: string): void {
+  try {
+    const candidate = raw
+      ? new URL(raw, window.location.origin)
+      : new URL(window.location.href);
+    const cleaned = stripOAuthParams(candidate);
+    const withoutHash = cleaned.split('#')[0] || '/';
+    if (isSafeRelativeReturnTo(withoutHash)) {
+      safeSessionStorageSet(CLOUD_RETURN_TO_KEY, withoutHash);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function onCloudAuthExpired(listener: CloudAuthExpiredListener): () => void {
+  authExpiredListeners.add(listener);
+  return () => {
+    authExpiredListeners.delete(listener);
+  };
+}
+
+export function notifyCloudAuthExpired(reason = '登录已过期，请重新登录。'): void {
+  saveCloudReturnTo();
+  clearCloudSession();
+  for (const listener of authExpiredListeners) {
+    listener(reason);
+  }
+}
 
 export class CloudAuthError extends Error {
   constructor(message: string) {
@@ -96,8 +158,21 @@ export function requestCloudLogin(): void {
 }
 
 export function startCloudLogin(): void {
-  const target = `${window.location.pathname}${window.location.search}`.replace(/[?#].*$/, '');
-  window.location.assign(`/auth/yanhuo/start?redirect=${encodeURIComponent(target || '/')}`);
+  let target = '/';
+  const saved = safeSessionStorageGet(CLOUD_RETURN_TO_KEY);
+  if (saved && isSafeRelativeReturnTo(saved)) {
+    target = saved;
+  } else {
+    try {
+      const cleaned = stripOAuthParams(new URL(window.location.href)).split('#')[0] || '/';
+      if (isSafeRelativeReturnTo(cleaned)) {
+        target = cleaned;
+      }
+    } catch {
+      target = '/';
+    }
+  }
+  window.location.assign(`/auth/yanhuo/start?redirect=${encodeURIComponent(target)}`);
 }
 
 function stripOAuthParams(url: URL): string {
@@ -175,6 +250,13 @@ export async function consumeCloudOAuthCallback(): Promise<OAuthCallbackOutcome>
       user: payload.user,
     };
     saveCloudSession(session);
+    const savedReturnTo = safeSessionStorageGet(CLOUD_RETURN_TO_KEY);
+    if (savedReturnTo && isSafeRelativeReturnTo(savedReturnTo)) {
+      safeSessionStorageRemove(CLOUD_RETURN_TO_KEY);
+      if (`${window.location.pathname}${window.location.search}` !== savedReturnTo) {
+        window.history.replaceState(window.history.state, '', savedReturnTo);
+      }
+    }
     return { handled: true, session };
   } catch {
     return { handled: true, error: '无法连接云端控制面，请检查网络后重试。' };
@@ -216,7 +298,7 @@ export async function ensureFreshCloudJWT(): Promise<CloudSession | null> {
       });
       if (!response.ok) {
         if (response.status === 401) {
-          clearCloudSession();
+          notifyCloudAuthExpired('登录已过期，请重新登录。');
         }
         return null;
       }
@@ -258,8 +340,9 @@ async function cloudFetch(path: string, init: RequestInit = {}): Promise<Respons
     credentials: 'same-origin',
   });
   if (response.status === 401) {
-    clearCloudSession();
-    throw new CloudAuthError('登录已过期，请重新登录。');
+    const reason = '登录已过期，请重新登录。';
+    notifyCloudAuthExpired(reason);
+    throw new CloudAuthError(reason);
   }
   return response;
 }
