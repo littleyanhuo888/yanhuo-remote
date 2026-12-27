@@ -48,7 +48,7 @@ bun install
 bun run build:isolated
 
 # 2. 通过唯一合法安装脚本安装（严禁将 yanhuo-remote-v2/web 复制到 Electron 安装目录）
-..\yanhuo-remote-v2\scripts\install-original-ui-localmode.ps1 -BuiltDir .\apps\desktop\release\win-unpacked
+..\yanhuo-remote-v2\scripts\install-original-ui-localmode.ps1 -BuiltDir .\apps\desktop\.cache\yanhuo-electron-test-<时间>\release\win-unpacked
 ```
 
 ### 2. 云端控制面（Linux / systemd）
