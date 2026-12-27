@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export const nowIso = () => new Date().toISOString();
@@ -11,8 +12,36 @@ export function truncate(text: string, max = 64 * 1024): string {
   return text.length <= max ? text : `${text.slice(0, max)}… [truncated ${text.length - max} chars]`;
 }
 
+function isCjkOrWideTokenCodePoint(code: number): boolean {
+  return (
+    (code >= 0x2e80 && code <= 0x2eff) || // CJK radicals
+    (code >= 0x2f00 && code <= 0x2fdf) || // Kangxi radicals
+    (code >= 0x3000 && code <= 0x303f) || // CJK punctuation
+    (code >= 0x3040 && code <= 0x30ff) || // Hiragana & Katakana
+    (code >= 0x3100 && code <= 0x31ff) || // Bopomofo & Katakana ext
+    (code >= 0x3200 && code <= 0x4dbf) || // CJK compat & Ext A
+    (code >= 0x4e00 && code <= 0x9fff) || // CJK Unified Ideographs
+    (code >= 0xac00 && code <= 0xd7af) || // Hangul Syllables
+    (code >= 0xf900 && code <= 0xfaff) || // CJK Compatibility Ideographs
+    (code >= 0xfe10 && code <= 0xfe6f) || // Vertical & small forms
+    (code >= 0xff00 && code <= 0xffef) || // Fullwidth & Halfwidth forms
+    (code >= 0x1f000 && code <= 0x1faff) || // Emoji & pictographs
+    (code >= 0x20000 && code <= 0x3ffff) // CJK Ext B+
+  );
+}
+
 export function estimateTokens(value: unknown): number {
-  return Math.ceil(JSON.stringify(value).length / 4);
+  if (value === undefined) return 0;
+  const serialized = typeof value === "string" ? value : JSON.stringify(value);
+  if (!serialized) return 0;
+  let tokens = 0;
+  for (const char of serialized) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code <= 0x7f) tokens += 0.25;
+    else if (isCjkOrWideTokenCodePoint(code)) tokens += 1.5;
+    else tokens += 0.6;
+  }
+  return Math.ceil(tokens);
 }
 
 export function safeJsonParse<T>(text: string, fallback: T): T {
@@ -54,28 +83,36 @@ export function readJsonFileStrict<T>(file: string): T | null {
 }
 
 let cachedWindowsUserSid: string | null = null;
+let aclFallbackWarned = false;
 
 function lockConfigFile(file: string): void {
-  const system = path.join(process.env.SystemRoot || "C:/Windows", "System32");
-  if (!cachedWindowsUserSid) {
-    const user = execFileSync(
-      path.join(system, "whoami.exe"),
-      ["/user", "/fo", "csv", "/nh"],
-      { windowsHide: true, encoding: "utf8" },
-    );
-    const sid = user.match(/S-1-(?:\d+-)+\d+/)?.[0];
-    if (!sid) {
-      throw new Error(
-        "Cannot determine the current user for private configuration",
+  try {
+    const system = path.join(process.env.SystemRoot || "C:/Windows", "System32");
+    if (!cachedWindowsUserSid) {
+      const user = execFileSync(
+        path.join(system, "whoami.exe"),
+        ["/user", "/fo", "csv", "/nh"],
+        { windowsHide: true, encoding: "utf8" },
       );
+      const sid = user.match(/S-1-(?:\d+-)+\d+/)?.[0];
+      if (!sid) {
+        throw new Error(
+          "Cannot determine the current user for private configuration",
+        );
+      }
+      cachedWindowsUserSid = sid;
     }
-    cachedWindowsUserSid = sid;
+    execFileSync(
+      path.join(system, "icacls.exe"),
+      [file, "/inheritance:r", "/grant:r", `*${cachedWindowsUserSid}:F`],
+      { windowsHide: true, stdio: "pipe" },
+    );
+  } catch (error) {
+    if (!aclFallbackWarned) {
+      aclFallbackWarned = true;
+      process.stderr.write(`[yanhuo] warning: could not tighten Windows ACL for private config (${errorMessage(error)}); continuing with inherited permissions\n`);
+    }
   }
-  execFileSync(
-    path.join(system, "icacls.exe"),
-    [file, "/inheritance:r", "/grant:r", `*${cachedWindowsUserSid}:F`],
-    { windowsHide: true, stdio: "pipe" },
-  );
 }
 
 export interface AtomicWriteOptions {
@@ -376,12 +413,22 @@ export function parseRetryAfterMs(value: string | null): number | null {
   return null;
 }
 
+export function resolveOsHomeDir(): string {
+  const envHome = process.env.USERPROFILE?.trim() || process.env.HOME?.trim();
+  if (envHome) return envHome;
+  try {
+    const systemHome = os.homedir()?.trim();
+    if (systemHome) return systemHome;
+  } catch {}
+  return ".";
+}
+
 export function resolveHomeDir(): string {
-  return process.env.YANHUO_CODER_HOME?.trim() || path.join(process.env.USERPROFILE || process.env.HOME || ".", ".yanhuo-coder");
+  return process.env.YANHUO_CODER_HOME?.trim() || path.join(resolveOsHomeDir(), ".yanhuo-coder");
 }
 
 export function resolveLegacyHomeDir(): string {
-  return path.join(process.env.USERPROFILE || process.env.HOME || ".", ".yanhuo");
+  return path.join(resolveOsHomeDir(), ".yanhuo");
 }
 
 export function normalizeSlashes(value: string): string {

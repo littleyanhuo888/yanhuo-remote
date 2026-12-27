@@ -7,7 +7,11 @@ import { computeSourceFingerprint, fileSha256, readTargetBuildManifest } from ".
 
 const root = path.resolve(import.meta.dirname, "..");
 const bun = process.execPath;
-const platformTarget = process.platform === "win32" ? "windows-x64" : process.arch === "arm64" ? "linux-arm64" : "linux-x64";
+const platformTarget = process.platform === "win32"
+  ? "windows-x64"
+  : process.platform === "darwin"
+    ? process.arch === "arm64" ? "darwin-arm64" : "darwin-x64"
+    : process.arch === "arm64" ? "linux-arm64" : "linux-x64";
 const realAcpClientPath = path.resolve(root, "..", "paradev-build", "packages", "chat-runtime", "src", "harness", "acp", "acpAdapter.ts");
 const hasRealAcpClient = fs.existsSync(realAcpClientPath);
 
@@ -196,7 +200,9 @@ function artifactSmoke(): { artifactPath: string; artifactHash: string | null } 
     if (fs.existsSync(bundle)) {
       const copiedBundle = path.join(isolated, "yanhuo.mjs");
       fs.copyFileSync(bundle, copiedBundle);
-      run("isolated JS bundle --version", bun, [copiedBundle, "--version"], { env, cwd, timeoutMs: 20000 });
+      run("isolated JS bundle --version (bun)", bun, [copiedBundle, "--version"], { env, cwd, timeoutMs: 20000 });
+      run("isolated JS bundle --version (node)", "node", [copiedBundle, "--version"], { env, cwd, timeoutMs: 20000 });
+      run("isolated JS bundle doctor --json (node)", "node", [copiedBundle, "doctor", "--json", "--home", home, "--cwd", cwd], { env, cwd, timeoutMs: 20000 });
     } else {
       results.push({ name: "isolated JS bundle --version", command: `stat ${bundle}`, status: null, durationMs: 0, ok: false, outputTail: "JS bundle is missing" });
     }
@@ -212,7 +218,16 @@ if (!fs.existsSync(path.join(root, "node_modules", "typescript"))) {
 }
 
 run("typecheck", bun, ["run", "typecheck"], { timeoutMs: 120000 });
-run(`build ${platformTarget}`, bun, ["run", platformTarget.startsWith("windows") ? "build:windows" : platformTarget === "linux-arm64" ? "build:linux-arm64" : "build:linux"], { timeoutMs: 180000 });
+const buildScript = platformTarget.startsWith("windows")
+  ? "build:windows"
+  : platformTarget === "darwin-arm64"
+    ? "build:macos-arm64"
+    : platformTarget === "darwin-x64"
+      ? "build:macos-x64"
+      : platformTarget === "linux-arm64"
+        ? "build:linux-arm64"
+        : "build:linux";
+run(`build ${platformTarget}`, bun, ["run", buildScript], { timeoutMs: 180000 });
 run("unit and integration tests (TERM=xterm-256color)", bun, ["test"], {
   env: { ...process.env, TERM: "xterm-256color", ...(hasRealAcpClient ? { YANHUO_REQUIRE_REAL_ACP_CLIENT: "1" } : {}) },
   timeoutMs: 240000,

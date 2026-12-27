@@ -120,6 +120,17 @@ export class ConsolePrompter {
     return this.pendingQuestion !== null;
   }
 
+  getHistory(): string[] {
+    return [...this.savedHistory];
+  }
+
+  pushHistory(entry: string): void {
+    const cleaned = entry.trim();
+    if (!cleaned) return;
+    if (this.savedHistory[0] === cleaned) return;
+    this.savedHistory = [cleaned, ...this.savedHistory.filter((item) => item !== cleaned)].slice(0, 100);
+  }
+
   onSigint(handler: SigintHandler): () => void {
     this.sigintHandlers.add(handler);
     return () => this.sigintHandlers.delete(handler);

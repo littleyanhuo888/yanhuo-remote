@@ -63,6 +63,12 @@ export function validateMcpServerConfig(config: McpServerConfig): void {
     if (typeof config.command !== "string" || !config.command.trim()) {
       throw new McpError("config_error", `MCP server ${config.name} has an empty command`);
     }
+    if (/[\r\n\0]/.test(config.command)) {
+      throw new McpError("config_error", `MCP server ${config.name} command must not contain control characters (CR/LF/NUL)`);
+    }
+    if (config.args?.some((arg) => /[\r\n\0]/.test(arg))) {
+      throw new McpError("config_error", `MCP server ${config.name} args must not contain control characters (CR/LF/NUL)`);
+    }
     return;
   }
 

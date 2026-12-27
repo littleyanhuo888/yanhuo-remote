@@ -8,7 +8,7 @@
  */
 
 import type { GlyphSet, Style } from "./terminal";
-import { sanitizeTerminalOutput, truncateToWidth } from "./terminal";
+import { padEndToWidth, sanitizeTerminalOutput, truncateToWidth } from "./terminal";
 
 export interface DiffFileStat {
   /** Display path (new path for additions, old path for deletions). */
@@ -31,6 +31,22 @@ export interface DiffDisplayLine {
   kind: DiffLineKind;
   /** Line text without the leading diff marker for add/del/context lines. */
   text: string;
+  /** 1-based line number in the old file (del/context lines). */
+  oldLine?: number;
+  /** 1-based line number in the new file (add/context lines). */
+  newLine?: number;
+}
+
+const HUNK_HEADER_RE = /^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/;
+
+/** Parse `@@ -oldStart,oldCount +newStart,newCount @@` into starting line numbers. */
+export function parseHunkHeader(line: string): { oldStart: number; newStart: number } | null {
+  const match = HUNK_HEADER_RE.exec(line);
+  if (!match) return null;
+  const oldStart = Number(match[1]);
+  const newStart = Number(match[2]);
+  if (!Number.isFinite(oldStart) || !Number.isFinite(newStart)) return null;
+  return { oldStart, newStart };
 }
 
 function stripDiffPath(raw: string): string {
@@ -141,12 +157,16 @@ export function formatDiffFileStat(file: DiffFileStat): string {
 export function condenseDiffLines(diffText: string): DiffDisplayLine[] {
   const out: DiffDisplayLine[] = [];
   let pendingOldPath: string | null = null;
+  let oldCursor: number | null = null;
+  let newCursor: number | null = null;
   for (const line of diffText.replace(/\r\n/g, "\n").split("\n")) {
     if (line === "" && out.length === 0) continue;
     if (isNoiseMetaLine(line)) continue;
     if (line.startsWith("--- ")) {
       const oldPath = stripDiffPath(line.slice(4));
       pendingOldPath = oldPath === "/dev/null" ? null : oldPath;
+      oldCursor = null;
+      newCursor = null;
       continue;
     }
     if (line.startsWith("+++ ")) {
@@ -159,18 +179,32 @@ export function condenseDiffLines(diffText: string): DiffDisplayLine[] {
         out.push({ kind: "file", text: newPath });
       }
       pendingOldPath = null;
+      oldCursor = null;
+      newCursor = null;
       continue;
     }
     if (line.startsWith("@@")) {
+      const parsed = parseHunkHeader(line);
+      if (parsed) {
+        oldCursor = parsed.oldStart;
+        newCursor = parsed.newStart;
+      } else {
+        oldCursor = null;
+        newCursor = null;
+      }
       out.push({ kind: "hunk", text: line });
       continue;
     }
     if (line.startsWith("+")) {
-      out.push({ kind: "add", text: line.slice(1) });
+      const entry: DiffDisplayLine = { kind: "add", text: line.slice(1) };
+      if (newCursor !== null) entry.newLine = newCursor++;
+      out.push(entry);
       continue;
     }
     if (line.startsWith("-")) {
-      out.push({ kind: "del", text: line.slice(1) });
+      const entry: DiffDisplayLine = { kind: "del", text: line.slice(1) };
+      if (oldCursor !== null) entry.oldLine = oldCursor++;
+      out.push(entry);
       continue;
     }
     if (line.startsWith("\\")) {
@@ -178,7 +212,10 @@ export function condenseDiffLines(diffText: string): DiffDisplayLine[] {
       continue;
     }
     if (line.startsWith(" ")) {
-      out.push({ kind: "context", text: line.slice(1) });
+      const entry: DiffDisplayLine = { kind: "context", text: line.slice(1) };
+      if (oldCursor !== null) entry.oldLine = oldCursor++;
+      if (newCursor !== null) entry.newLine = newCursor++;
+      out.push(entry);
       continue;
     }
     if (line === "") {
@@ -199,6 +236,8 @@ export interface RenderUnifiedDiffOptions {
   glyphs: GlyphSet;
   maxLines?: number;
   indent?: string;
+  /** Display aligned old/new line number columns when hunk headers are present (default true). */
+  showLineNumbers?: boolean;
 }
 
 export interface RenderedUnifiedDiff {
@@ -211,7 +250,7 @@ export interface RenderedUnifiedDiff {
 
 /**
  * Render a unified diff into width-fitted, optionally ANSI-styled lines with
- * a bounded line cap suitable for both tool output and `/diff`.
+ * aligned old/new line numbers and soft background tints in 256/truecolor mode.
  */
 export function renderUnifiedDiff(diffText: string, options: RenderUnifiedDiffOptions): RenderedUnifiedDiff {
   const indent = options.indent ?? "";
@@ -221,8 +260,26 @@ export function renderUnifiedDiff(diffText: string, options: RenderUnifiedDiffOp
   const condensed = condenseDiffLines(diffText);
   const shown = condensed.slice(0, maxLines);
   const lines: string[] = [];
+
+  let maxLineNum = 0;
+  for (const entry of shown) {
+    if (entry.oldLine !== undefined && entry.oldLine > maxLineNum) maxLineNum = entry.oldLine;
+    if (entry.newLine !== undefined && entry.newLine > maxLineNum) maxLineNum = entry.newLine;
+  }
+  const numWidth = maxLineNum > 0 ? Math.min(6, Math.max(2, String(maxLineNum).length)) : 0;
+  const showNums = options.showLineNumbers !== false && numWidth > 0 && usable >= numWidth * 2 + 10;
+  const useBgTint = options.style.level === "256" || options.style.level === "truecolor";
+
+  const formatGutter = (oldLine?: number, newLine?: number): string => {
+    if (!showNums) return "";
+    const oldStr = oldLine !== undefined ? String(oldLine).padStart(numWidth) : " ".repeat(numWidth);
+    const newStr = newLine !== undefined ? String(newLine).padStart(numWidth) : " ".repeat(numWidth);
+    return options.style.dim(`${oldStr} ${newStr} `);
+  };
+
   for (const entry of shown) {
     const text = sanitizeTerminalOutput(entry.text);
+    const gutter = formatGutter(entry.oldLine, entry.newLine);
     let rendered: string;
     switch (entry.kind) {
       case "file":
@@ -231,20 +288,28 @@ export function renderUnifiedDiff(diffText: string, options: RenderUnifiedDiffOp
       case "hunk":
         rendered = options.style.dim(text);
         break;
-      case "add":
-        rendered = options.style.diffAdd(`+${text}`);
+      case "add": {
+        const inner = truncateToWidth(`${gutter}${options.style.diffAdd(`+${text}`)}`, usable, options.glyphs.ellipsis);
+        rendered = useBgTint ? options.style.bgDiffAdd(padEndToWidth(inner, usable)) : inner;
         break;
-      case "del":
-        rendered = options.style.diffDel(`-${text}`);
+      }
+      case "del": {
+        const inner = truncateToWidth(`${gutter}${options.style.diffDel(`-${text}`)}`, usable, options.glyphs.ellipsis);
+        rendered = useBgTint ? options.style.bgDiffDel(padEndToWidth(inner, usable)) : inner;
         break;
+      }
       case "context":
-        rendered = ` ${text}`;
+        rendered = `${gutter} ${text}`;
         break;
       default:
         rendered = options.style.dim(text);
         break;
     }
-    lines.push(`${indent}${truncateToWidth(rendered, usable, options.glyphs.ellipsis)}`);
+    if (entry.kind === "add" || entry.kind === "del") {
+      lines.push(`${indent}${rendered}`);
+    } else {
+      lines.push(`${indent}${truncateToWidth(rendered, usable, options.glyphs.ellipsis)}`);
+    }
   }
   const hiddenLines = Math.max(0, condensed.length - shown.length);
   return {

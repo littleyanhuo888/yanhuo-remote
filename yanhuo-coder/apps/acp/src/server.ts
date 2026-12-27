@@ -299,7 +299,8 @@ export class AcpServer {
       if (id !== undefined) this.rpcError(id, new Error("initialize must be the first request"), -32600);
       return;
     }
-    const execute = async () => this.handleRequest(method, params);
+    const pendingAfterSend: Array<() => void> = [];
+    const execute = async () => this.handleRequest(method, params, pendingAfterSend);
     if (id === undefined) {
       if (method === "$/cancel_request") {
         const requestId = params.requestId ?? params.id;
@@ -315,11 +316,18 @@ export class AcpServer {
       return;
     }
     void execute()
-      .then((value) => this.result(id, value))
+      .then((value) => {
+        this.result(id, value);
+        for (const callback of pendingAfterSend) callback();
+      })
       .catch((error) => this.rpcError(id, error, typeof (error as { code?: unknown } | null)?.code === "number" ? (error as { code: number }).code : -32603));
   }
 
-  private async handleRequest(method: string, params: Record<string, unknown>): Promise<unknown> {
+  private async handleRequest(
+    method: string,
+    params: Record<string, unknown>,
+    afterSend: Array<() => void> = [],
+  ): Promise<unknown> {
     switch (method) {
       case "initialize":
         return this.initialize(params);
@@ -334,7 +342,7 @@ export class AcpServer {
       case "session/options":
         return this.sessionOptions(params);
       case "session/fork":
-        return this.sessionFork(params);
+        return this.sessionFork(params, afterSend);
       case "session/prompt":
         return this.sessionPrompt(params);
       case "session/cancel": {
@@ -462,7 +470,10 @@ export class AcpServer {
     return this.sessionResult(session);
   }
 
-  private async sessionLoad(params: Record<string, unknown>, legacyLoad: boolean) {
+  private async sessionLoad(
+    params: Record<string, unknown>,
+    legacyLoad: boolean,
+  ) {
     const sessionId = String(params.sessionId ?? "");
     const cwd = normalizeCwd(typeof params.cwd === "string" ? params.cwd : this.runtime.defaultCwd);
     const mcpConfigs = acpMcpServerConfigs(params.mcpServers);
@@ -470,6 +481,10 @@ export class AcpServer {
     if (!session) throw Object.assign(new Error("session not found"), { code: -32002 });
     this.sessions.add(session.id);
     await this.installSessionMcp(session.id, mcpConfigs);
+    // Keep replay BEFORE the response for session/load and session/resume:
+    // clients (including Paradev AcpAdapter: acpAdapter.ts:1319-1384) hold
+    // `replaying = true` only while the request is in flight and finalize/flush
+    // replay state in `finally` as soon as the response arrives.
     this.replay(session);
     return legacyLoad && this.negotiatedVersion < 2 ? null : this.sessionResult(session);
   }
@@ -492,7 +507,10 @@ export class AcpServer {
     return { configOptions: this.configOptions(session) };
   }
 
-  private async sessionFork(params: Record<string, unknown>) {
+  private async sessionFork(
+    params: Record<string, unknown>,
+    afterSend: Array<() => void> = [],
+  ) {
     const sessionId = String(params.sessionId ?? "");
     const cwd = normalizeCwd(typeof params.cwd === "string" ? params.cwd : this.runtime.defaultCwd);
     const meta = params._meta && typeof params._meta === "object" ? params._meta as Record<string, unknown> : {};
@@ -509,7 +527,7 @@ export class AcpServer {
     });
     this.sessions.add(fork.id);
     await this.installSessionMcp(fork.id, mcpConfigs);
-    this.replay(fork);
+    afterSend.push(() => this.replay(fork));
     return this.sessionResult(fork);
   }
 

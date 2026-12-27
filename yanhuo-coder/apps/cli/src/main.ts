@@ -1,11 +1,14 @@
 #!/usr/bin/env bun
 
-import { errorMessage } from "../../../packages/shared/src/index";
-import { CLI_VERSION, CliUsageError, commandHelp, generalHelp, parseArgv, parseCommandArgs } from "./args";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { errorMessage, pathsEqual, realpathSafe } from "../../../packages/shared/src/index";
+import { CLI_VERSION, CliUsageError, commandHelp, parseArgv, parseCommandArgs } from "./args";
 import {
   acpCommand,
   configCommand,
   doctorCommand,
+  installCommand,
   mcpCommand,
   memoryCommand,
   providerCommand,
@@ -13,6 +16,7 @@ import {
   providersCommand,
   sessionsCommand,
   skillsCommand,
+  uninstallCommand,
 } from "./commands";
 import { interactiveCommand } from "./interactive";
 import { cliOutputClosed, installCliOutputHandlers } from "./io";
@@ -71,6 +75,10 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         return await configCommand(parsed);
       case "doctor":
         return await doctorCommand(parsed);
+      case "install":
+        return await installCommand(parsed);
+      case "uninstall":
+        return await uninstallCommand(parsed);
       case "acp":
         return await acpCommand(parsed);
       case "skills":
@@ -90,8 +98,12 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   }
 }
 
-if (import.meta.main) {
-  main().then(
+let cliStarted = false;
+
+export function runCli(argv: string[] = process.argv.slice(2)): void {
+  if (cliStarted) return;
+  cliStarted = true;
+  main(argv).then(
     (code) => {
       process.exitCode = cliOutputClosed() ? 0 : code;
     },
@@ -100,4 +112,24 @@ if (import.meta.main) {
       process.exitCode = 1;
     },
   );
+}
+
+function isDirectEntry(): boolean {
+  const invoked = process.argv[1];
+  if (!invoked) return false;
+  try {
+    const currentFile = fileURLToPath(import.meta.url);
+    if (/[\\/](?:~BUN|\$bunfs)[\\/]/i.test(currentFile)) return false;
+    const resolvedInvoked = path.resolve(invoked);
+    if (pathsEqual(resolvedInvoked, currentFile)) return true;
+    const realInvoked = realpathSafe(resolvedInvoked);
+    const realCurrent = realpathSafe(currentFile);
+    return Boolean(realInvoked && realCurrent && pathsEqual(realInvoked, realCurrent));
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectEntry()) {
+  runCli();
 }

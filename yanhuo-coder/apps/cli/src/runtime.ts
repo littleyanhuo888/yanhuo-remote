@@ -12,6 +12,19 @@ import {
 } from "../../../packages/shared/src/index";
 import { CliUsageError, type GlobalOptions } from "./args";
 import { ConsolePrompter } from "./io";
+import {
+  createStyle,
+  detectTerminalCapabilities,
+  glyphsFor,
+  highlightCodeLine,
+  renderUnifiedDiff,
+  resolveTheme,
+  sanitizeTerminalOutput,
+  type BadgeTone,
+  type Style,
+  type TerminalCapabilities,
+  type ThemePreference,
+} from "./render";
 
 export function resolveWorkspace(cwd?: string): string {
   const resolved = path.resolve(cwd?.trim() || process.cwd());
@@ -30,10 +43,147 @@ function indent(text: string, prefix = "  "): string {
   return text.replace(/\r\n/g, "\n").split("\n").map((line) => `${prefix}${line}`).join("\n");
 }
 
+function riskTagsForRequest(request: PermissionRequestInput): Array<{ label: string; tone: BadgeTone }> {
+  const tags: Array<{ label: string; tone: BadgeTone }> = [];
+  const seen = new Set<string>();
+  const add = (label: string, tone: BadgeTone) => {
+    if (seen.has(label)) return;
+    seen.add(label);
+    tags.push({ label, tone });
+  };
+  const classify = (kind: string) => {
+    switch (kind) {
+      case "sensitive":
+      case "outside_workspace":
+        add("[敏感路径]", "danger");
+        break;
+      case "delete":
+        add("[删除]", "danger");
+        break;
+      case "write":
+      case "edit":
+        add("[写入]", "warn");
+        break;
+      case "command":
+        add("[命令]", "warn");
+        break;
+      case "network":
+        add("[网络]", "info");
+        break;
+      case "read":
+        add("[读取]", "info");
+        break;
+      case "subagent":
+        add("[子代理]", "brand");
+        break;
+      default:
+        break;
+    }
+  };
+  classify(request.kind);
+  classify(request.action);
+  if (request.toolName === "write_file" || request.toolName === "edit_file" || request.toolName === "apply_patch") {
+    add("[写入]", "warn");
+  } else if (request.toolName === "run_command") {
+    add("[命令]", "warn");
+  }
+  if (!tags.length) add("[操作]", "muted");
+  return tags;
+}
+
+function buildEditDiffPreview(request: PermissionRequestInput): string | null {
+  const input = request.input;
+  if (!input || typeof input !== "object") return null;
+
+  if (request.toolName === "apply_patch" && typeof input.patch === "string" && input.patch.trim()) {
+    return input.patch;
+  }
+
+  if (request.toolName === "edit_file") {
+    const oldText =
+      typeof input.old_text === "string"
+        ? input.old_text
+        : typeof input.old_string === "string"
+          ? input.old_string
+          : null;
+    const newText =
+      typeof input.new_text === "string"
+        ? input.new_text
+        : typeof input.new_string === "string"
+          ? input.new_string
+          : null;
+    if (oldText !== null && newText !== null) {
+      const target = request.path || (typeof input.path === "string" ? input.path : "file");
+      const oldLines = oldText.replace(/\r\n/g, "\n").split("\n");
+      const newLines = newText.replace(/\r\n/g, "\n").split("\n");
+      const header = [
+        `--- a/${target}`,
+        `+++ b/${target}`,
+        `@@ -1,${oldLines.length} +1,${newLines.length} @@`,
+      ];
+      return [
+        ...header,
+        ...oldLines.map((line) => `-${line}`),
+        ...newLines.map((line) => `+${line}`),
+      ].join("\n");
+    }
+  }
+
+  if (request.description && (request.description.includes("\n@@") || request.description.startsWith("--- "))) {
+    return request.description;
+  }
+  return null;
+}
+
+export function formatPermissionCard(
+  request: PermissionRequestInput,
+  capabilities: TerminalCapabilities,
+  style?: Style,
+): string {
+  const activeStyle = style ?? createStyle(capabilities.color, capabilities.theme ?? "dark");
+  const glyphs = glyphsFor(capabilities.unicode);
+  const tags = riskTagsForRequest(request)
+    .map((tag) => activeStyle.badge(tag.label, tag.tone))
+    .join(" ");
+  const lines: string[] = [
+    `${tags} ${activeStyle.bold(sanitizeTerminalOutput(request.title || `确认操作: ${request.toolName}`))}`,
+    `  ${activeStyle.dim("工具:")} ${activeStyle.brand(sanitizeTerminalOutput(request.toolName))} ${activeStyle.dim(`(${request.action})`)}`,
+  ];
+  if (request.path) {
+    lines.push(`  ${activeStyle.dim("路径:")} ${sanitizeTerminalOutput(request.path)}`);
+  }
+  if (request.command) {
+    const shellLang = process.platform === "win32" ? "powershell" : "bash";
+    const highlighted = highlightCodeLine(sanitizeTerminalOutput(request.command), shellLang, activeStyle);
+    lines.push(`  ${activeStyle.dim("命令:")} ${highlighted}`);
+  }
+  const diffPreview = buildEditDiffPreview(request);
+  if (diffPreview) {
+    const rendered = renderUnifiedDiff(diffPreview, {
+      width: Math.max(24, capabilities.width),
+      style: activeStyle,
+      glyphs,
+      maxLines: 10,
+      indent: "  ",
+    });
+    if (rendered.lines.length) {
+      lines.push(`  ${activeStyle.dim("变更预览:")}`);
+      lines.push(...rendered.lines);
+      if (rendered.hiddenLines > 0) {
+        lines.push(`  ${activeStyle.dim(`${glyphs.ellipsis} 剩余 ${rendered.hiddenLines} 行变更已省略`)}`);
+      }
+    }
+  } else if (request.description && request.description.trim() && !request.command) {
+    lines.push(`  ${activeStyle.dim("说明:")} ${truncate(sanitizeTerminalOutput(request.description).replace(/\r?\n/g, " "), 240)}`);
+  }
+  return lines.join("\n");
+}
+
 function permissionPromptText(request: PermissionRequestInput): string {
+  const tags = riskTagsForRequest(request).map((tag) => tag.label).join(" ");
   const lines = [
     "",
-    "[permission required]",
+    `[permission required] ${tags}`,
     `tool: ${request.toolName}`,
     `action: ${request.action}`,
   ];
@@ -55,36 +205,45 @@ function parsePermissionChoice(answer: string): PermissionRequestResult {
   return { allowed: false, scope: "rejected" };
 }
 
+function isDumbTerm(): boolean {
+  return (process.env.TERM ?? "").trim().toLowerCase() === "dumb";
+}
+
 export async function promptPermission(
   prompter: ConsolePrompter,
   request: PermissionRequestInput,
+  hooks: {
+    onCancelTurn?: () => void;
+    onBeforePrompt?: () => void;
+    getTheme?: () => ThemePreference;
+    capabilities?: TerminalCapabilities;
+  } = {},
 ): Promise<PermissionRequestResult> {
-  if (prompter.canUseRawMode && process.env.TERM !== "dumb") {
-    const context = [
-      request.title,
-      request.toolName,
-      request.action,
-      request.path,
-      request.command,
-      request.description,
-    ]
-      .filter(Boolean)
-      .join("\n");
+  hooks.onBeforePrompt?.();
+  if (prompter.canUseRawMode && !isDumbTerm()) {
+    const baseCaps = hooks.capabilities ?? detectTerminalCapabilities(process.stderr, process.env);
+    const theme = resolveTheme(hooks.getTheme?.() ?? baseCaps.theme ?? "system", process.env);
+    const caps: TerminalCapabilities = { ...baseCaps, theme };
+    const context = formatPermissionCard(request, caps);
     const result = await runInteractivePicker(prompter, {
-      title: "Confirm permission",
+      title: "权限确认",
       context,
+      capabilities: caps,
       items: [
-        { id: "deny", value: "deny", label: "Deny" },
-        { id: "once", value: "once", label: "Allow once" },
-        { id: "session", value: "session", label: "Allow for session" },
+        { id: "deny", value: "deny", label: "拒绝 (Deny)" },
+        { id: "once", value: "once", label: "本次允许 (Allow once)" },
+        { id: "session", value: "session", label: "本会话允许 (Allow for session)" },
       ],
     });
-    return result.selected
-      ? parsePermissionChoice(result.selected.value)
-      : { allowed: false, scope: "cancelled" };
+    if (result.selected) return parsePermissionChoice(result.selected.value);
+    if (result.reason === "ctrl_c") hooks.onCancelTurn?.();
+    return { allowed: false, scope: "cancelled" };
   }
   const answer = await prompter.readAnswer(permissionPromptText(request));
-  if (answer.cancelled || answer.closed) return { allowed: false, scope: "cancelled" };
+  if (answer.cancelled || answer.closed) {
+    if (answer.interrupted) hooks.onCancelTurn?.();
+    return { allowed: false, scope: "cancelled" };
+  }
   return parsePermissionChoice(answer.answer);
 }
 
@@ -104,7 +263,7 @@ export async function promptAskUser(
   const choices = schema?.enum ?? schema?.options;
   if (
     prompter.canUseRawMode &&
-    process.env.TERM !== "dumb" &&
+    !isDumbTerm() &&
     Array.isArray(choices) &&
     choices.length > 0 &&
     choices.every((choice) => typeof choice === "string")
@@ -129,7 +288,14 @@ export async function promptAskUser(
   return answer.answer;
 }
 
-export function createCliRuntime(prompter: ConsolePrompter, options: Pick<GlobalOptions, "home" | "maxSteps" | "maxTotalTokens"> = {}): AgentRuntime {
+export function createCliRuntime(
+  prompter: ConsolePrompter,
+  options: Pick<GlobalOptions, "home" | "maxSteps" | "maxTotalTokens"> & {
+    onCancelTurn?: () => void;
+    onBeforePrompt?: () => void;
+    getTheme?: () => ThemePreference;
+  } = {},
+): AgentRuntime {
   return createAgentRuntime({
     ...(options.home ? { homeDir: path.resolve(options.home) } : {}),
     ...(options.maxSteps !== undefined ? { maxSteps: options.maxSteps } : {}),
@@ -137,7 +303,11 @@ export function createCliRuntime(prompter: ConsolePrompter, options: Pick<Global
     permissionRequest: async (_session, request) => {
       if (!prompter.isTTY) return { allowed: false, scope: "rejected" };
       try {
-        return await promptPermission(prompter, request);
+        return await promptPermission(prompter, request, {
+          ...(options.onCancelTurn ? { onCancelTurn: options.onCancelTurn } : {}),
+          ...(options.onBeforePrompt ? { onBeforePrompt: options.onBeforePrompt } : {}),
+          ...(options.getTheme ? { getTheme: options.getTheme } : {}),
+        });
       } catch (error) {
         process.stderr.write(`[permission] request failed; denying: ${errorMessage(error)}\n`);
         return { allowed: false, scope: "rejected" };
@@ -145,6 +315,7 @@ export function createCliRuntime(prompter: ConsolePrompter, options: Pick<Global
     },
     askUser: async ({ question, schema }) => {
       if (!prompter.isTTY) throw new Error("ask_user requires an interactive TTY");
+      options.onBeforePrompt?.();
       return promptAskUser(prompter, question, schema);
     },
   });

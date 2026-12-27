@@ -30,13 +30,21 @@ for (let i = 2; i < process.argv.length; i += 1) {
   }
 }
 
-const target = targetArg ?? (process.platform === "win32" ? "windows-x64" : process.arch === "arm64" ? "linux-arm64" : "linux-x64");
+const target = targetArg ?? (
+  process.platform === "win32"
+    ? "windows-x64"
+    : process.platform === "darwin"
+      ? process.arch === "arm64" ? "darwin-arm64" : "darwin-x64"
+      : process.arch === "arm64" ? "linux-arm64" : "linux-x64"
+);
 const distRoot = outRootArg ? path.resolve(root, outRootArg) : path.join(root, "dist");
 
-const targets: Record<string, { bunTarget: string; outfile: string; platform: "win32" | "linux"; arch: "x64" | "arm64" }> = {
+const targets: Record<string, { bunTarget: string; outfile: string; platform: "win32" | "linux" | "darwin"; arch: "x64" | "arm64" }> = {
   "windows-x64": { bunTarget: "bun-windows-x64", outfile: "yanhuo.exe", platform: "win32", arch: "x64" },
   "linux-x64": { bunTarget: "bun-linux-x64", outfile: "yanhuo", platform: "linux", arch: "x64" },
   "linux-arm64": { bunTarget: "bun-linux-arm64", outfile: "yanhuo", platform: "linux", arch: "arm64" },
+  "darwin-arm64": { bunTarget: "bun-darwin-arm64", outfile: "yanhuo", platform: "darwin", arch: "arm64" },
+  "darwin-x64": { bunTarget: "bun-darwin-x64", outfile: "yanhuo", platform: "darwin", arch: "x64" },
 };
 
 const selected = targets[target];
@@ -52,8 +60,9 @@ fs.rmSync(outfile, { force: true });
 
 const bunTarget = selected.bunTarget;
 const entry = path.join(root, "apps", "cli", "src", "main.ts");
-if (!fs.existsSync(entry)) {
-  console.error(`CLI entry is missing: ${entry}`);
+const compileEntry = path.join(root, "apps", "cli", "src", "bin.ts");
+if (!fs.existsSync(entry) || !fs.existsSync(compileEntry)) {
+  console.error(`CLI entry is missing: ${entry} or ${compileEntry}`);
   process.exit(1);
 }
 
@@ -92,7 +101,7 @@ const crossCompileHome = windowsCrossCompileHome();
 try {
   const compile = spawnSync(process.execPath, [
     "build",
-    entry,
+    compileEntry,
     "--compile",
     `--target=${bunTarget}`,
     "--minify",
@@ -124,6 +133,28 @@ const bundle = spawnSync(process.execPath, [
   bundleFile,
 ], { cwd: root, stdio: "inherit", env: process.env });
 if (bundle.status !== 0) process.exit(bundle.status ?? 1);
+
+const rawBundle = fs.readFileSync(bundleFile, "utf8");
+const normalizedShebang = rawBundle.startsWith("#!")
+  ? rawBundle.replace(/^#![^\r\n]*/, "#!/usr/bin/env node")
+  : `#!/usr/bin/env node\n${rawBundle}`;
+fs.writeFileSync(bundleFile, normalizedShebang, "utf8");
+try {
+  fs.chmodSync(bundleFile, 0o755);
+} catch {}
+
+if (normalizedShebang.includes("__require.main")) {
+  console.error("generated JS bundle contains broken __require.main check");
+  process.exit(1);
+}
+
+const nodeCheck = spawnSync("node", [bundleFile, "--version"], { encoding: "utf8", timeout: 20000 });
+if (nodeCheck.error && (nodeCheck.error as NodeJS.ErrnoException).code === "ENOENT") {
+  console.warn("[build] warning: node not found on PATH; skipped Node.js bundle smoke check");
+} else if (nodeCheck.status !== 0 || nodeCheck.stdout.trim() !== `yanhuo ${YANHUO_VERSION}`) {
+  console.error(`Node.js bundle smoke check failed: status=${String(nodeCheck.status)} stdout=${JSON.stringify(nodeCheck.stdout)} stderr=${JSON.stringify(nodeCheck.stderr)}`);
+  process.exit(1);
+}
 
 const stat = fs.statSync(outfile);
 if (!stat.size || stat.size < 1024 * 1024) {

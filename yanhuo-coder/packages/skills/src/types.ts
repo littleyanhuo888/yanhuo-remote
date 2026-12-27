@@ -1,5 +1,5 @@
 export type SkillSource = "user" | "project" | "extra";
-export type SkillRootKind = "user" | "yanhuo" | "agents" | "extra";
+export type SkillRootKind = "user" | "yanhuo-coder" | "yanhuo" | "agents" | "extra";
 
 export interface SkillRootSpec {
   path: string;

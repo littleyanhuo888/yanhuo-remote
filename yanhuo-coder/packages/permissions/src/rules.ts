@@ -92,8 +92,233 @@ function globRegExp(pattern: string, target: "command" | "path" | "tool"): RegEx
     source += /[\\^$.|+(){}]/.test(char) ? `\\${char}` : char;
   }
   source += "$";
-  const insensitive = target === "tool" || (target === "path" && process.platform === "win32");
+  const insensitive = target === "tool" || ((target === "path" || target === "command") && process.platform === "win32");
   return new RegExp(source, insensitive ? "i" : "");
+}
+
+export interface CommandSplitResult {
+  segments: string[];
+  hasUnclosedSyntax: boolean;
+  hasSubstitution: boolean;
+  hasAmbiguousQuoteEscape: boolean;
+}
+
+export interface CommandSplitOptions {
+  platform?: NodeJS.Platform;
+}
+
+function scanShellSegments(
+  command: string,
+  options: { backslashEscapes: boolean; isWindows: boolean },
+): CommandSplitResult {
+  const segments: string[] = [];
+  let hasUnclosedSyntax = false;
+  let hasSubstitution = false;
+  let hasAmbiguousQuoteEscape = false;
+
+  const pushSegment = (raw: string) => {
+    const trimmed = raw.trim();
+    if (trimmed) segments.push(trimmed);
+  };
+
+  const scanCommand = (input: string, start: number, stopChar?: string): number => {
+    let current = "";
+    let inSingle = false;
+    let inDouble = false;
+    let index = start;
+
+    while (index < input.length) {
+      const char = input[index]!;
+      const next = input[index + 1] ?? "";
+
+      if (stopChar && !inSingle && !inDouble && char === stopChar) {
+        pushSegment(current);
+        return index + 1;
+      }
+
+      if (inSingle) {
+        current += char;
+        if (char === "'") inSingle = false;
+        index += 1;
+        continue;
+      }
+
+      if (options.isWindows && inDouble && (char === "`" || char === "^") && next === '"') {
+        // Cross-shell differential: PowerShell treats `" as an escaped quote
+        // while cmd treats ` as literal and closes the string at ". Flag as
+        // ambiguous so allow refuses auto-approval, and do not swallow " so
+        // trailing segments (e.g. `; whoami`) are still extracted for deny.
+        hasAmbiguousQuoteEscape = true;
+        current += char;
+        index += 1;
+        continue;
+      }
+
+      if (options.backslashEscapes && char === "\\" && index + 1 < input.length) {
+        if (inDouble && next === '"') hasAmbiguousQuoteEscape = true;
+        current += char + next;
+        index += 2;
+        continue;
+      }
+
+      if (char === '"' && !inSingle) {
+        inDouble = !inDouble;
+        current += char;
+        index += 1;
+        continue;
+      }
+
+      if (char === "'" && !inDouble) {
+        inSingle = true;
+        current += char;
+        index += 1;
+        continue;
+      }
+
+      if ((char === "$" && next === "(") || ((char === "<" || char === ">") && next === "(")) {
+        hasSubstitution = true;
+        current += `${char}(`;
+        const subStart = index + 2;
+        let depth = 1;
+        let scan = subStart;
+        let subSingle = false;
+        let subDouble = false;
+        while (scan < input.length && depth > 0) {
+          const ch = input[scan]!;
+          if (options.backslashEscapes && ch === "\\" && !subSingle && scan + 1 < input.length) {
+            if (subDouble && input[scan + 1] === '"') hasAmbiguousQuoteEscape = true;
+            scan += 2;
+            continue;
+          }
+          if (options.isWindows && subDouble && (ch === "`" || ch === "^") && input[scan + 1] === '"') {
+            hasAmbiguousQuoteEscape = true;
+            scan += 1;
+            continue;
+          }
+          if (ch === "'" && !subDouble) subSingle = !subSingle;
+          else if (ch === '"' && !subSingle) subDouble = !subDouble;
+          else if (!subSingle && !subDouble) {
+            if (ch === "(") depth += 1;
+            else if (ch === ")") depth -= 1;
+          }
+          scan += 1;
+        }
+        if (depth !== 0) {
+          hasUnclosedSyntax = true;
+          const inner = input.slice(subStart);
+          scanCommand(inner, 0);
+          current += inner;
+          index = input.length;
+        } else {
+          const inner = input.slice(subStart, scan - 1);
+          scanCommand(inner, 0);
+          current += `${inner})`;
+          index = scan;
+        }
+        continue;
+      }
+
+      if (char === "`") {
+        hasSubstitution = true;
+        let scan = index + 1;
+        let escaped = false;
+        while (scan < input.length) {
+          const ch = input[scan]!;
+          if (escaped) {
+            escaped = false;
+          } else if (options.backslashEscapes && ch === "\\") {
+            escaped = true;
+          } else if (ch === "`") {
+            break;
+          }
+          scan += 1;
+        }
+        if (scan >= input.length) {
+          hasUnclosedSyntax = true;
+          const inner = input.slice(index + 1);
+          scanCommand(inner, 0);
+          current += `\`${inner}`;
+          index = input.length;
+        } else {
+          const inner = input.slice(index + 1, scan);
+          scanCommand(inner, 0);
+          current += `\`${inner}\``;
+          index = scan + 1;
+        }
+        continue;
+      }
+
+      if (!inDouble) {
+        if (char === "\r" || char === "\n" || char === ";") {
+          pushSegment(current);
+          current = "";
+          if (char === "\r" && next === "\n") index += 2;
+          else index += 1;
+          continue;
+        }
+        if ((char === "&" && next === "&") || (char === "|" && next === "|")) {
+          pushSegment(current);
+          current = "";
+          index += 2;
+          continue;
+        }
+        if (char === "|") {
+          pushSegment(current);
+          current = "";
+          index += 1;
+          continue;
+        }
+        if (char === "&") {
+          const prev = index > 0 ? input[index - 1] : "";
+          const isRedirect = prev === ">" || next === ">";
+          if (!isRedirect) {
+            pushSegment(current);
+            current = "";
+            index += 1;
+            continue;
+          }
+        }
+      }
+
+      current += char;
+      index += 1;
+    }
+
+    if (inSingle || inDouble) hasUnclosedSyntax = true;
+    pushSegment(current);
+    return index;
+  };
+
+  scanCommand(command, 0);
+  return { segments, hasUnclosedSyntax, hasSubstitution, hasAmbiguousQuoteEscape };
+}
+
+/**
+ * Quote-aware splitter for shell command chaining and command substitution.
+ * On Windows, backslash is a path separator rather than a quote escape so
+ * `\"` never swallows a closing double quote (preventing PowerShell/cmd
+ * `; whoami` injection). On POSIX, `\"` inside double quotes marks
+ * `hasAmbiguousQuoteEscape` so allow refuses auto-approval, and extra
+ * literal-backslash segments are included for deny/ask matching.
+ */
+export function splitShellCommandSegments(
+  command: string,
+  options: CommandSplitOptions = {},
+): CommandSplitResult {
+  const isWindows = (options.platform ?? process.platform) === "win32";
+  if (isWindows) {
+    return scanShellSegments(command, { backslashEscapes: false, isWindows: true });
+  }
+  const posix = scanShellSegments(command, { backslashEscapes: true, isWindows: false });
+  if (!posix.hasAmbiguousQuoteEscape) return posix;
+  const literal = scanShellSegments(command, { backslashEscapes: false, isWindows: true });
+  const merged = [...new Set([...posix.segments, ...literal.segments])];
+  return {
+    segments: merged,
+    hasUnclosedSyntax: posix.hasUnclosedSyntax || literal.hasUnclosedSyntax,
+    hasSubstitution: posix.hasSubstitution || literal.hasSubstitution,
+    hasAmbiguousQuoteEscape: true,
+  };
 }
 
 function canonicalPathPattern(cwd: string, pattern: string): string | null {
@@ -205,10 +430,21 @@ function qualifierMatches(rule: CompiledRule, context: PermissionRuleContext): b
   return !rule.toolPattern || rule.toolPattern.test(context.toolName);
 }
 
-function commandMatches(rule: CompiledRule, context: PermissionRuleContext): boolean {
+function commandPatternMatches(rule: CompiledRule, commandText: string): boolean {
+  if (rule.target === "operation") return true;
+  return (rule.target === "command" || rule.target === "auto") && Boolean(rule.commandPattern?.test(commandText));
+}
+
+function commandMatches(rule: CompiledRule, context: PermissionRuleContext, split?: CommandSplitResult): boolean {
   if (!qualifierMatches(rule, context) || context.command === null || context.action !== "command") return false;
   if (rule.target === "operation") return true;
-  return (rule.target === "command" || rule.target === "auto") && Boolean(rule.commandPattern?.test(context.command));
+  if (rule.effect === "allow") {
+    const parsed = split ?? splitShellCommandSegments(context.command);
+    if (parsed.hasUnclosedSyntax || parsed.hasAmbiguousQuoteEscape || parsed.segments.length === 0) return false;
+    return parsed.segments.every((segment) => commandPatternMatches(rule, segment));
+  }
+  const parsed = split ?? splitShellCommandSegments(context.command);
+  return commandPatternMatches(rule, context.command) || parsed.segments.some((segment) => commandPatternMatches(rule, segment));
 }
 
 function pathMatches(rule: CompiledRule, context: PermissionRuleContext, assessment: WorkspacePathAssessment): boolean {
@@ -249,14 +485,34 @@ export class PermissionRuleSet {
   }
 
   evaluate(context: PermissionRuleContext): PermissionRuleEvaluation {
+    const split = context.action === "command" && context.command !== null
+      ? splitShellCommandSegments(context.command)
+      : undefined;
+
     for (const effect of ["deny", "ask"] as const) {
-      const match = this.rules.find((rule) => rule.effect === effect && anyMatch(rule, context));
+      const match = this.rules.find((rule) =>
+        rule.effect === effect &&
+        (context.action === "command" && context.command !== null
+          ? commandMatches(rule, context, split)
+          : anyMatch(rule, context)),
+      );
       if (match) return { outcome: effect, rule: match.raw };
     }
 
-    if (context.action === "command" && context.command !== null) {
-      const match = this.rules.find((rule) => rule.effect === "allow" && commandMatches(rule, context));
-      return match ? { outcome: "allow", rule: match.raw } : { outcome: null };
+    if (context.action === "command" && context.command !== null && split) {
+      const operationAllow = this.rules.find((rule) =>
+        rule.effect === "allow" && qualifierMatches(rule, context) && rule.target === "operation",
+      );
+      if (operationAllow) return { outcome: "allow", rule: operationAllow.raw };
+      if (split.hasUnclosedSyntax || split.hasAmbiguousQuoteEscape || split.segments.length === 0) return { outcome: null };
+      const allAllowed = split.segments.every((segment) =>
+        this.rules.some((rule) => rule.effect === "allow" && qualifierMatches(rule, context) && commandPatternMatches(rule, segment)),
+      );
+      if (allAllowed) {
+        const match = this.rules.find((rule) => rule.effect === "allow" && qualifierMatches(rule, context) && commandPatternMatches(rule, split.segments[0]!));
+        return { outcome: "allow", ...(match ? { rule: match.raw } : {}) };
+      }
+      return { outcome: null };
     }
 
     if (context.paths.length > 0) {

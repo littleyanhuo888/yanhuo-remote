@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { McpClient, McpClientManager, makeMcpToolName } from "../../packages/mcp/src/index";
 
@@ -85,10 +87,16 @@ describe("MCP client", () => {
 	});
 
 	test("rejects and closes on an oversized unterminated UTF-8 frame without retaining later bytes", async () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yc-mcp-oversize-"));
+		const scriptPath = path.join(dir, "oversize.mjs");
+		fs.writeFileSync(scriptPath, oversizedServerScript, "utf8");
+		cleanup.push(async () => {
+			fs.rmSync(dir, { recursive: true, force: true });
+		});
 		const client = new McpClient({
 			name: "oversize",
 			command: process.execPath,
-			args: ["-e", oversizedServerScript],
+			args: [scriptPath],
 			connectTimeoutMs: 5000,
 			requestTimeoutMs: 10000,
 		});

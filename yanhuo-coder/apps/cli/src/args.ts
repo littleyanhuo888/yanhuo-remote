@@ -223,7 +223,9 @@ Usage:
   yanhuo config get|set <key> [value]  providerId, model, reasoningEffort
   yanhuo providers               List configured providers
   yanhuo config [show|path]      Print redacted effective configuration
-  yanhuo doctor                  Diagnose installation and configuration
+  yanhuo doctor                  Diagnose installation, PATH, and configuration
+  yanhuo install [options]       Install binary to ~/.yanhuo-coder/bin and register PATH
+  yanhuo uninstall [options]     Remove installed binary and clean PATH entry
   yanhuo acp                     Run Agent Client Protocol over stdio
   yanhuo skills [list]           List discovered skills
   yanhuo mcp [list]              List configured MCP servers
@@ -232,7 +234,7 @@ Usage:
 
 Global options:
   --cwd <dir>                    Workspace directory
-  --home <dir>                   Yanhuo Coder config/data directory
+  --home <dir>                   Config/data directory (overrides YANHUO_CODER_HOME and ~/.yanhuo-coder)
   --model <model>                Model id, alias, or provider::model
   --provider <id>                Provider id for bare model names/defaults
   --session <id>                 Resume/use an existing session
@@ -270,9 +272,19 @@ List configured providers with credentials and header values redacted.`,
   config: `yanhuo config [get|set|show|path] [--json]
 
 Print the redacted effective configuration or the configuration file path.`,
-  doctor: `yanhuo doctor [--cwd <dir>] [--json]
+  doctor: `yanhuo doctor [--cwd <dir>] [--home <dir>] [--json]
 
-Check workspace, writable config/session directories, provider selection, session store, and local provider reachability.`,
+Check workspace, config/session directories (existing vs first-run initialized), PATH registration, provider selection, session store, and local provider reachability.
+Config directory precedence: --home > YANHUO_CODER_HOME > ~/.yanhuo-coder.`,
+  install: `yanhuo install [--bin-dir <dir>] [--no-path] [--dry-run] [--json]
+
+Install the compiled yanhuo binary to ~/.yanhuo-coder/bin (default) and register it on PATH.
+Windows: idempotently updates User PATH and broadcasts WM_SETTINGCHANGE.
+Linux/macOS: idempotently updates ~/.zshrc, ~/.bashrc, or ~/.profile based on $SHELL.
+Standalone scripts are also available at scripts/install.ps1 and scripts/install.sh.`,
+  uninstall: `yanhuo uninstall [--bin-dir <dir>] [--no-path] [--dry-run] [--json]
+
+Remove the installed yanhuo binary from ~/.yanhuo-coder/bin (or --bin-dir) and clean the PATH entry.`,
   acp: `yanhuo acp [--cwd <dir>]
 
 Run the native Agent Client Protocol JSON-RPC server on stdin/stdout. Diagnostics go to stderr only.`,

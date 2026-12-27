@@ -538,6 +538,9 @@ for (const target of launchTargets) {
 					_meta: { jetbrains: { air: { fork: { version: 1, messageId: step2AgentMessageId } } } },
 				}, 15000) as { sessionId: string };
 				expect(forked.sessionId).not.toBe(created.sessionId);
+				await client.waitForFrame((frame) => frame.method === "session/update"
+					&& (frame.params as { sessionId?: string; update?: { sessionUpdate?: string } } | undefined)?.sessionId === forked.sessionId
+					&& (frame.params as { update?: { sessionUpdate?: string } } | undefined)?.update?.sessionUpdate === "usage_update");
 				const forkReplayJson = JSON.stringify(sessionUpdatesFor(client, forked.sessionId));
 				expect(forkReplayJson).toContain("STEP2_WRITE");
 				expect(forkReplayJson).toContain("step2 write complete");

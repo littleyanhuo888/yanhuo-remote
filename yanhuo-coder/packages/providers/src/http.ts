@@ -1,3 +1,6 @@
+import http from "node:http";
+import { Readable } from "node:stream";
+import { ProxyAgent, fetch as undiciFetch } from "undici";
 import type { ProviderConfig } from "../../shared/src/types";
 import {
 	asProviderError,
@@ -15,6 +18,167 @@ const DEFAULT_MAX_RETRY_AFTER_MS = 60_000;
 const MAX_RETRY_COUNT = 5;
 const MAX_BACKOFF_MS = 10_000;
 const MAX_REDIRECTS = 5;
+
+const DEFAULT_PORT_FOR_PROTOCOL: Record<string, number> = {
+	"http:": 80,
+	"https:": 443,
+};
+
+export function shouldBypassProxy(urlValue: string, noProxyRaw?: string): boolean {
+	const raw = noProxyRaw?.trim() ?? "";
+	if (!raw) return false;
+	if (raw === "*") return true;
+	let parsed: URL;
+	try {
+		parsed = new URL(urlValue);
+	} catch {
+		return false;
+	}
+	const hostname = parsed.hostname.toLowerCase();
+	const port = parsed.port ? Number.parseInt(parsed.port, 10) : (DEFAULT_PORT_FOR_PROTOCOL[parsed.protocol] ?? 0);
+	for (const entry of raw.split(/[,\s]+/)) {
+		const trimmed = entry.trim().toLowerCase();
+		if (!trimmed) continue;
+		const portMatch = /^(.+):(\d+)$/.exec(trimmed);
+		const entryHost = (portMatch ? portMatch[1]! : trimmed).replace(/^\[|\]$/g, "");
+		const entryPort = portMatch ? Number.parseInt(portMatch[2]!, 10) : 0;
+		if (entryPort && entryPort !== port) continue;
+		const bareHost = hostname.replace(/^\[|\]$/g, "");
+		if (entryHost === "*") return true;
+		if (entryHost.startsWith(".")) {
+			if (bareHost === entryHost.slice(1) || bareHost.endsWith(entryHost)) return true;
+		} else if (entryHost.startsWith("*.")) {
+			const suffix = entryHost.slice(1);
+			if (bareHost.endsWith(suffix)) return true;
+		} else if (bareHost === entryHost) {
+			return true;
+		}
+	}
+	return false;
+}
+
+export function resolveProxyForUrl(
+	urlValue: string,
+	env: Record<string, string | undefined> = process.env,
+): string | null {
+	const httpProxy = env.http_proxy?.trim() || env.HTTP_PROXY?.trim() || "";
+	const httpsProxy = env.https_proxy?.trim() || env.HTTPS_PROXY?.trim() || "";
+	const noProxy = env.no_proxy?.trim() || env.NO_PROXY?.trim() || "";
+	if (!httpProxy && !httpsProxy) return null;
+	if (shouldBypassProxy(urlValue, noProxy)) return null;
+	try {
+		const protocol = new URL(urlValue).protocol;
+		if (protocol === "https:") return httpsProxy || httpProxy || null;
+		if (protocol === "http:") return httpProxy || null;
+	} catch {}
+	return null;
+}
+
+let cachedProxyUrl = "";
+let cachedProxyAgent: ProxyAgent | null = null;
+
+function nodeProxyAgent(proxyUrl: string): ProxyAgent {
+	if (cachedProxyAgent && cachedProxyUrl === proxyUrl) return cachedProxyAgent;
+	const previous = cachedProxyAgent;
+	cachedProxyUrl = proxyUrl;
+	const next = new ProxyAgent(proxyUrl);
+	cachedProxyAgent = next;
+	if (previous) void previous.close().catch(() => undefined);
+	return next;
+}
+
+function nodeHttpForwardProxyFetch(
+	targetUrl: URL,
+	proxyUrl: URL,
+	init?: RequestInit,
+): Promise<Response> {
+	return new Promise<Response>((resolve, reject) => {
+		const method = (init?.method ?? "GET").toUpperCase();
+		const headers: Record<string, string | string[]> = {};
+		if (init?.headers) {
+			const h = new Headers(init.headers);
+			h.forEach((value, name) => {
+				headers[name] = value;
+			});
+		}
+		if (!Object.keys(headers).some((k) => k.toLowerCase() === "host")) {
+			headers.host = targetUrl.host;
+		}
+		if ((proxyUrl.username || proxyUrl.password) && !Object.keys(headers).some((k) => k.toLowerCase() === "proxy-authorization")) {
+			const user = decodeURIComponent(proxyUrl.username);
+			const pass = decodeURIComponent(proxyUrl.password);
+			headers["proxy-authorization"] = `Basic ${Buffer.from(`${user}:${pass}`).toString("base64")}`;
+		}
+
+		const req = http.request({
+			hostname: proxyUrl.hostname.replace(/^\[|\]$/g, ""),
+			port: proxyUrl.port ? Number.parseInt(proxyUrl.port, 10) : 80,
+			method,
+			path: targetUrl.toString(),
+			headers,
+			...(init?.signal ? { signal: init.signal } : {}),
+		});
+
+		req.on("response", (res) => {
+			const responseHeaders = new Headers();
+			for (let i = 0; i < res.rawHeaders.length; i += 2) {
+				const key = res.rawHeaders[i];
+				const value = res.rawHeaders[i + 1];
+				if (key !== undefined && value !== undefined) responseHeaders.append(key, value);
+			}
+			const status = res.statusCode ?? 200;
+			const nullBody = method === "HEAD" || status === 204 || status === 205 || status === 304;
+			const body = nullBody ? null : (Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>);
+			resolve(new Response(body, {
+				status,
+				statusText: res.statusMessage ?? "",
+				headers: responseHeaders,
+			}));
+		});
+
+		req.on("error", reject);
+
+		const body = init?.body;
+		if (body === undefined || body === null) {
+			req.end();
+		} else if (typeof body === "string") {
+			req.end(body);
+		} else if (body instanceof Uint8Array || Buffer.isBuffer(body)) {
+			req.end(Buffer.from(body));
+		} else if (body instanceof ArrayBuffer) {
+			req.end(Buffer.from(body));
+		} else {
+			req.end(String(body));
+		}
+	});
+}
+
+function defaultProxyAwareFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+	const urlString = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+	const proxy = resolveProxyForUrl(urlString, process.env);
+	const isBunRuntime = typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
+	if (isBunRuntime) {
+		if (proxy) {
+			return fetch(input, { ...(init ?? {}), proxy } as RequestInit);
+		}
+		return fetch(input, init);
+	}
+	if (proxy) {
+		try {
+			const targetUrl = new URL(urlString);
+			const proxyUrl = new URL(proxy);
+			if (targetUrl.protocol === "http:" && proxyUrl.protocol === "http:") {
+				return nodeHttpForwardProxyFetch(targetUrl, proxyUrl, init);
+			}
+		} catch {}
+		const dispatcher = nodeProxyAgent(proxy);
+		return undiciFetch(input as Parameters<typeof undiciFetch>[0], {
+			...(init ?? {}),
+			dispatcher,
+		} as Parameters<typeof undiciFetch>[1]) as unknown as Promise<Response>;
+	}
+	return fetch(input, init);
+}
 
 export function trimUrlSlashes(value: string): string {
 	return value.trim().replace(/\/+$/, "");
@@ -194,7 +358,7 @@ export class ProviderHttpClient {
 	private readonly defaultTimeoutMs: number;
 
 	constructor(options: ProviderTransportOptions = {}) {
-		this.fetchImpl = options.fetch ?? fetch;
+		this.fetchImpl = options.fetch ?? (defaultProxyAwareFetch as FetchLike);
 		this.sleepImpl = options.sleep ?? defaultSleep;
 		this.random = options.random ?? Math.random;
 		this.baseBackoffMs = Math.max(1, options.baseBackoffMs ?? DEFAULT_BACKOFF_MS);
@@ -301,7 +465,9 @@ export class ProviderHttpClient {
 				}
 				throw providerError;
 			}
-			linked.clearTimeout();
+			const contentType = response.headers.get("content-type") ?? "";
+			const isEventStream = contentType.includes("text/event-stream");
+			if (isEventStream) linked.clearTimeout();
 
 			if (response.ok) return responseWithLifecycle(response, () => linked.dispose());
 

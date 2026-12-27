@@ -150,6 +150,7 @@ export interface AgentCoreOptions {
   }) => Promise<string>;
   maxSteps?: number;
   maxTotalTokens?: number;
+  maxTurnTokens?: number;
   modelInactivityTimeoutMs?: number;
   toolTimeoutMs?: number;
   taskTimeoutMs?: number;
@@ -228,7 +229,8 @@ function isPotentiallyVisibleInMode(definition: ToolDefinition, mode: Permission
 }
 
 export class AgentCore {
-  readonly options: Required<Pick<AgentCoreOptions, "maxSteps" | "maxTotalTokens" | "modelInactivityTimeoutMs" | "toolTimeoutMs" | "taskTimeoutMs" | "autoCompact" | "keepRecentMessagesAfterCompaction">>;
+  readonly options: Required<Pick<AgentCoreOptions, "maxSteps" | "maxTotalTokens" | "maxTurnTokens" | "modelInactivityTimeoutMs" | "toolTimeoutMs" | "taskTimeoutMs" | "autoCompact" | "keepRecentMessagesAfterCompaction">>;
+  private readonly explicitMaxTotalTokens: boolean;
   private readonly store: SessionStore;
   private readonly providers: CoreProviderAdapter;
   private readonly tools: CoreToolExecutor;
@@ -257,13 +259,19 @@ export class AgentCore {
     this.hooks = options.hooks;
     this.subagents = options.subagents;
     this.askUserHandler = options.askUser;
+    const autoCompact = options.autoCompact ?? true;
+    this.explicitMaxTotalTokens = options.maxTotalTokens !== undefined;
     this.options = {
       maxSteps: options.maxSteps ?? 100,
-      maxTotalTokens: options.maxTotalTokens ?? 2_000_000,
+      // When auto-compaction is enabled and no explicit cumulative cap is set,
+      // do not terminate long compacted sessions based on lifetime spend.
+      // Explicit maxTotalTokens stays a hard cumulative cap even after compaction.
+      maxTotalTokens: options.maxTotalTokens ?? (autoCompact ? Number.POSITIVE_INFINITY : 2_000_000),
+      maxTurnTokens: options.maxTurnTokens ?? 2_000_000,
       modelInactivityTimeoutMs: options.modelInactivityTimeoutMs ?? 5 * 60 * 1000,
       toolTimeoutMs: options.toolTimeoutMs ?? 10 * 60 * 1000,
       taskTimeoutMs: options.taskTimeoutMs ?? 8 * 60 * 60 * 1000,
-      autoCompact: options.autoCompact ?? true,
+      autoCompact,
       keepRecentMessagesAfterCompaction: options.keepRecentMessagesAfterCompaction ?? 14,
     };
   }
@@ -528,8 +536,13 @@ export class AgentCore {
       const maxSteps = Number.isFinite(configuredMaxSteps) && configuredMaxSteps > 0 ? Math.min(this.options.maxSteps, Math.floor(configuredMaxSteps)) : this.options.maxSteps;
       for (let step = 0; step < maxSteps; step++) {
         controller.signal.throwIfAborted();
-        if (session.usage.totalTokens && session.usage.totalTokens > this.options.maxTotalTokens) {
-          throw new Error(`token budget exceeded (${session.usage.totalTokens} > ${this.options.maxTotalTokens})`);
+        if (this.explicitMaxTotalTokens || !this.options.autoCompact) {
+          if (session.usage.totalTokens && session.usage.totalTokens > this.options.maxTotalTokens) {
+            throw new Error(`token budget exceeded (${session.usage.totalTokens} > ${this.options.maxTotalTokens})`);
+          }
+        }
+        if (turnUsage.totalTokens && turnUsage.totalTokens > this.options.maxTurnTokens) {
+          throw new Error(`turn token budget exceeded (${turnUsage.totalTokens} > ${this.options.maxTurnTokens})`);
         }
         const pairing = validateToolMessagePairing(session.messages);
         if (!pairing.ok) throw new Error(`session tool-call history is invalid: ${pairing.errors.join("; ")}`);
@@ -812,6 +825,16 @@ export class AgentCore {
     });
   }
 
+  private hasToolResultForCall(session: SessionRecord, toolCallId: string): boolean {
+    for (let index = session.messages.length - 1; index >= 0; index--) {
+      const message = session.messages[index];
+      if (!message) continue;
+      if (message.role === "tool" && message.toolCallId === toolCallId) return true;
+      if (message.role === "assistant" && (message.toolCalls ?? []).some((call) => call.id === toolCallId)) return false;
+    }
+    return false;
+  }
+
   private async executeToolCalls(
     session: SessionRecord,
     turnId: string,
@@ -832,14 +855,25 @@ export class AgentCore {
     if (allReadOnly && executable.length > 1) {
       const results = await Promise.allSettled(executable.map(executeOne));
       const failed = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
-      if (failed) throw failed.reason;
+      if (failed) {
+        for (const pending of executable) {
+          if (!this.hasToolResultForCall(session, pending.call.id)) {
+            this.recordUnexecutedTool(session, turnId, pending.call, failed.reason);
+          }
+        }
+        throw failed.reason;
+      }
     } else {
       for (let index = 0; index < executable.length; index++) {
         try {
           signal.throwIfAborted();
           await executeOne(executable[index]!);
         } catch (error) {
-          for (const pending of executable.slice(index + 1)) this.recordUnexecutedTool(session, turnId, pending.call, error);
+          for (const pending of executable.slice(index)) {
+            if (!this.hasToolResultForCall(session, pending.call.id)) {
+              this.recordUnexecutedTool(session, turnId, pending.call, error);
+            }
+          }
           throw error;
         }
       }

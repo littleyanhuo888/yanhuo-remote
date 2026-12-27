@@ -27,22 +27,63 @@ export async function runTaskCommand(parsed: ParsedInvocation): Promise<number> 
   const prompt = await promptFromArgsOrStdin(parsed.args);
   const cwd = requireWorkspace(options.cwd);
   const controller = new AbortController();
-  const cancel = () => controller.abort(new Error("cancelled because the output pipe closed"));
+  let uiTheme: "system" | "dark" | "light" = "system";
+  let human: HumanEventRenderer | null = null;
+  const cancel = () => {
+    human?.clearSpinner();
+    controller.abort(new Error("cancelled because the output pipe closed"));
+  };
   const removeOutputClosed = onCliOutputClosed(cancel);
+  let terminatedBySignal: "SIGINT" | "SIGTERM" | null = null;
+  const cancelByUser = () => {
+    if (!terminatedBySignal) terminatedBySignal = "SIGINT";
+    human?.clearSpinner();
+    controller.abort(new Error("cancelled by user"));
+  };
+  const cancelBySigterm = () => {
+    terminatedBySignal = "SIGTERM";
+    human?.clearSpinner();
+    controller.abort(new Error("terminated by SIGTERM"));
+  };
   const prompter = new ConsolePrompter();
   let runtime: ReturnType<typeof createCliRuntime>;
   try {
-    runtime = createCliRuntime(prompter, options);
+    runtime = createCliRuntime(prompter, {
+      ...options,
+      onCancelTurn: cancelByUser,
+      onBeforePrompt: () => human?.clearSpinner(),
+      getTheme: () => uiTheme,
+    });
   } catch (error) {
     removeOutputClosed();
     prompter.close();
     throw new Error(`could not initialize the task runtime; check the configuration: ${errorMessage(error)}`);
   }
-  const human = options.json ? null : new HumanEventRenderer({ verbose: options.verbose, showTurnSummary: true });
+  let showReasoning = false;
+  try {
+    const ui = runtime.configManager.loadConfig().ui;
+    uiTheme = ui.theme ?? "system";
+    showReasoning = ui.showReasoning === true;
+  } catch {
+    // Best-effort UI preference loading.
+  }
+  human = options.json
+    ? null
+    : new HumanEventRenderer({
+        verbose: options.verbose,
+        showTurnSummary: true,
+        cwd,
+        theme: uiTheme,
+        showReasoning,
+      });
   const json = options.json ? new JsonEventRenderer() : null;
   const writeEvent = json ?? human;
   const unsubscribe = runtime.core.onEvent((event) => writeEvent?.handle(event));
   let sessionId: string | undefined;
+
+  process.on("SIGINT", cancelByUser);
+  process.on("SIGTERM", cancelBySigterm);
+  const removePrompterSigint = prompter.onSigint(cancelByUser);
 
   try {
     const session = openOrCreateSession(runtime, cwd, options);
@@ -51,31 +92,16 @@ export async function runTaskCommand(parsed: ParsedInvocation): Promise<number> 
       process.stderr.write(`[debug] session ${session.id}; model ${session.model}; mode ${session.mode}\n`);
     }
     const mcpDiscovery = await runtime.refreshMcpTools();
+    if (controller.signal.aborted) {
+      if (terminatedBySignal === "SIGTERM") return 143;
+      return 130;
+    }
     if (options.verbose) {
       for (const error of mcpDiscovery.errors) process.stderr.write(`[mcp] ${error.serverName}: ${error.error}\n`);
       if (mcpDiscovery.tools.length) process.stderr.write(`[mcp] loaded ${mcpDiscovery.tools.length} tool(s)\n`);
     }
 
-    let terminatedBySignal: "SIGINT" | "SIGTERM" | null = null;
-    const cancelByUser = () => {
-      if (!terminatedBySignal) terminatedBySignal = "SIGINT";
-      controller.abort(new Error("cancelled by user"));
-    };
-    const cancelBySigterm = () => {
-      terminatedBySignal = "SIGTERM";
-      controller.abort(new Error("terminated by SIGTERM"));
-    };
-    process.on("SIGINT", cancelByUser);
-    process.on("SIGTERM", cancelBySigterm);
-    const removePrompterSigint = prompter.onSigint(cancelByUser);
-    let result: TurnResult;
-    try {
-      result = await runtime.core.prompt(session.id, prompt, { signal: controller.signal });
-    } finally {
-      process.removeListener("SIGINT", cancelByUser);
-      process.removeListener("SIGTERM", cancelBySigterm);
-      removePrompterSigint();
-    }
+    const result = await runtime.core.prompt(session.id, prompt, { signal: controller.signal });
 
     human?.finish();
     if (json) {
@@ -104,8 +130,12 @@ export async function runTaskCommand(parsed: ParsedInvocation): Promise<number> 
     }
     throw error;
   } finally {
+    process.removeListener("SIGINT", cancelByUser);
+    process.removeListener("SIGTERM", cancelBySigterm);
+    removePrompterSigint();
     removeOutputClosed();
     unsubscribe();
+    human?.dispose();
     await cleanupRuntime(runtime);
     prompter.close();
   }

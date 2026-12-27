@@ -13,6 +13,13 @@ import {
   type ReasoningEffort,
 } from "../../../packages/shared/src/index";
 import { CLI_VERSION, CliUsageError, parseCommandArgs, type ParsedInvocation } from "./args";
+import {
+  detectPathRegistration,
+  detectWindowsUserPathRegistration,
+  installBinary,
+  uninstallBinary,
+  type InstallActionOptions,
+} from "./install";
 import { ConsolePrompter } from "./io";
 import { createCliRuntime, requireWorkspace, resolveWorkspace } from "./runtime";
 
@@ -35,7 +42,7 @@ function openInfoRuntime(options: ParsedInvocation["options"]): InfoRuntime {
   return {
     runtime,
     close: async () => {
-      runtime.core.close();
+      await runtime.closeAsync();
       prompter.close();
     },
   };
@@ -329,6 +336,8 @@ export async function providerCommand(
 	const manager = new ConfigManager(
 		parsed.options.home ? { homeDir: path.resolve(parsed.options.home) } : {},
 	);
+	const prevState = manager.loadProvidersState();
+	const legacySourceBefore = manager.legacyProviderSource;
 	if (operation === "add") {
 		await configureProvider(manager, args, parsed.command === "init");
 	} else {
@@ -349,9 +358,17 @@ export async function providerCommand(
 		}
 	}
 	if (parsed.options.json) {
-		printJson({ ok: true });
+		printJson({
+			ok: true,
+			homeDir: manager.homeDir,
+			configFile: manager.paths.configFile,
+			...(legacySourceBefore ? { legacyProviderSource: legacySourceBefore } : {}),
+		});
 	} else {
-		print("Configuration saved.");
+		print(`Configuration saved to ${manager.paths.configFile} (home: ${manager.homeDir}).`);
+		if (legacySourceBefore && prevState.providers.length > 0 && operation === "add") {
+			print(`Note: legacy providers were previously loaded from ${legacySourceBefore}.`);
+		}
 	}
 	return 0;
 }
@@ -470,6 +487,8 @@ export async function doctorCommand(parsed: ParsedInvocation): Promise<number> {
   const checks: DoctorCheck[] = [];
   const configManager = new ConfigManager({ ...(parsed.options.home ? { homeDir: path.resolve(parsed.options.home) } : {}) });
   const paths = configManager.paths;
+  const homeExistedBefore = fs.existsSync(paths.homeDir);
+  const configFileExistedBefore = fs.existsSync(paths.configFile);
   let cwdIsDirectory = false;
   try {
     cwdIsDirectory = fs.existsSync(cwd) && fs.statSync(cwd).isDirectory();
@@ -498,8 +517,39 @@ export async function doctorCommand(parsed: ParsedInvocation): Promise<number> {
   checks.push({
     name: "config-directories",
     status: Object.keys(badDirectories).length ? "fail" : "ok",
-    message: Object.keys(badDirectories).length ? "one or more configuration directories are not writable" : `configuration directories are writable under ${paths.homeDir}`,
-    details: { homeDir: paths.homeDir, errors: badDirectories },
+    message: Object.keys(badDirectories).length
+      ? "one or more configuration directories are not writable"
+      : homeExistedBefore
+        ? `configuration directories are writable under ${paths.homeDir} (existing)`
+        : `configuration directories initialized and writable under ${paths.homeDir} (first run)`,
+    details: {
+      homeDir: paths.homeDir,
+      configFile: paths.configFile,
+      existed: homeExistedBefore,
+      initialized: !homeExistedBefore,
+      configFileExisted: configFileExistedBefore,
+      errors: badDirectories,
+    },
+  });
+
+  const pathReg = detectPathRegistration();
+  const userPathReg = !pathReg.registered && process.platform === "win32"
+    ? detectWindowsUserPathRegistration()
+    : null;
+  checks.push({
+    name: "path-registration",
+    status: pathReg.registered ? "ok" : "warn",
+    message: pathReg.registered
+      ? `yanhuo found on PATH: ${pathReg.paths.join(", ")}`
+      : userPathReg?.registered
+        ? `yanhuo is registered in Windows User PATH (${userPathReg.paths.join(", ")}) but not yet active in the current terminal; restart your terminal to pick it up`
+        : `yanhuo is not on PATH; run 'yanhuo install' (default: ${pathReg.defaultBinDir}) or scripts/install.${process.platform === "win32" ? "ps1" : "sh"}`,
+    details: {
+      registered: pathReg.registered,
+      paths: pathReg.paths,
+      ...(userPathReg ? { registeredInUserPath: userPathReg.registered, userPaths: userPathReg.paths } : {}),
+      defaultBinDir: pathReg.defaultBinDir,
+    },
   });
 
   let info: InfoRuntime | null = null;
@@ -508,11 +558,18 @@ export async function doctorCommand(parsed: ParsedInvocation): Promise<number> {
     try {
       info = openInfoRuntime(parsed.options);
       config = info.runtime.config;
+      const legacySource = info.runtime.configManager.legacyProviderSource;
       checks.push({
         name: "config-file",
         status: "ok",
-        message: `configuration loaded (${Object.keys(config.mcpServers).length} MCP server(s), ${config.hooks.length} hook(s))`,
-        details: { path: paths.configFile },
+        message: configFileExistedBefore
+          ? `configuration loaded from ${paths.configFile} (${Object.keys(config.mcpServers).length} MCP server(s), ${config.hooks.length} hook(s))`
+          : `no config.json at ${paths.configFile} yet (using defaults${legacySource ? `; legacy providers loaded from ${legacySource}` : ""})`,
+        details: {
+          path: paths.configFile,
+          existed: configFileExistedBefore,
+          ...(legacySource ? { legacyProviderSource: legacySource } : {}),
+        },
       });
     } catch (error) {
       checks.push({
@@ -743,6 +800,56 @@ type AcpMainModule = {
     maxTotalTokens?: number;
   }) => unknown;
 };
+
+function parseInstallArgs(argv: string[]): InstallActionOptions {
+  const options: InstallActionOptions = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i]!;
+    if (token === "--no-path") {
+      options.noPath = true;
+    } else if (token === "--dry-run") {
+      options.dryRun = true;
+    } else if (token === "--bin-dir") {
+      const value = argv[++i];
+      if (!value || value.startsWith("--")) throw new CliUsageError("missing value for --bin-dir");
+      options.binDir = value;
+    } else if (token.startsWith("--bin-dir=")) {
+      const value = token.slice("--bin-dir=".length);
+      if (!value) throw new CliUsageError("missing value for --bin-dir");
+      options.binDir = value;
+    } else {
+      throw new CliUsageError(`unknown option for install/uninstall: ${token}`);
+    }
+  }
+  return options;
+}
+
+export async function installCommand(parsed: ParsedInvocation): Promise<number> {
+  const options = parseInstallArgs(parsed.args);
+  const result = installBinary(options);
+  if (parsed.options.json) {
+    printJson({ type: "install", ...result });
+    return 0;
+  }
+  print(result.dryRun ? `[dry-run] Would install ${result.source} -> ${result.destination}` : result.copied ? `Installed ${result.source} -> ${result.destination}` : `Binary already installed at ${result.destination}`);
+  print(`PATH: ${result.pathDetail}`);
+  if (!result.dryRun && !result.pathSkipped && result.pathUpdated) {
+    print("Restart your terminal (or reload your shell profile) to use 'yanhuo' on PATH.");
+  }
+  return 0;
+}
+
+export async function uninstallCommand(parsed: ParsedInvocation): Promise<number> {
+  const options = parseInstallArgs(parsed.args);
+  const result = uninstallBinary(options);
+  if (parsed.options.json) {
+    printJson({ type: "uninstall", ...result });
+    return 0;
+  }
+  print(result.dryRun ? `[dry-run] Would remove ${result.destination}${result.removed ? "" : " (not currently present)"}` : result.removed ? `Removed ${result.destination}` : `No installed binary found at ${result.destination}`);
+  print(`PATH: ${result.pathDetail}`);
+  return 0;
+}
 
 export async function acpCommand(parsed: ParsedInvocation): Promise<number> {
   expectSubcommand(parseCommandArgs(parsed.args).positionals, [], "acp");

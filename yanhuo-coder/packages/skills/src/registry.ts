@@ -131,6 +131,12 @@ function defaultRoots(cwd: string, homeDir: string): ResolvedRoot[] {
       priority: 100,
     },
     {
+      path: path.join(cwd, ".yanhuo-coder", "skills"),
+      kind: "yanhuo-coder",
+      source: "project",
+      priority: 15,
+    },
+    {
       path: path.join(cwd, ".yanhuo", "skills"),
       kind: "yanhuo",
       source: "project",
