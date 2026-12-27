@@ -32,6 +32,7 @@ export interface HostsViewProps {
   onRenameHost?: (hostId: string, name: string) => void | Promise<void>;
   onDeleteHost?: (hostId: string) => void | Promise<void>;
   onOpenUsageStats?: (hostId: string) => void;
+  onOpenNotifySettings?: () => void;
 }
 
 /** HostSummary.lastSeen 为 ISO 字符串,formatRelativeTime 收毫秒时间戳。 */
@@ -62,6 +63,13 @@ const refreshIcon = (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
     <path d="M21 3v5h-5" />
+  </svg>
+);
+
+const bellIcon = (
+  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
   </svg>
 );
 
@@ -250,6 +258,7 @@ export function HostsView({
   onRenameHost,
   onDeleteHost,
   onOpenUsageStats,
+  onOpenNotifySettings,
 }: HostsViewProps) {
   const [menu, setMenu] = useState<HostMenu | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -536,6 +545,17 @@ export function HostsView({
           {pairIcon}
           <span>配对</span>
         </button>
+        {onOpenNotifySettings ? (
+          <button
+            type="button"
+            className="hosts-refresh"
+            onClick={onOpenNotifySettings}
+            aria-label="通知设置"
+            title="通知设置"
+          >
+            {bellIcon}
+          </button>
+        ) : null}
         <button
           type="button"
           className={`hosts-refresh${loading ? ' hosts-refresh-loading' : ''}`}

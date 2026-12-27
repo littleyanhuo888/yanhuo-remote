@@ -180,9 +180,10 @@ describe('ControlCloudTransport tRPC wire format', () => {
       user: { id: 'user-1', name: 'alice' },
     } as never);
     const freshJwt = fakeJwt(Math.floor(Date.now() / 1000) + 3600);
+    const renewedExpiresAt = new Date(Date.now() + 30 * 24 * 3600_000).toISOString();
     const fetchMock = vi.fn(async (input: unknown) => {
       if (String(input).includes('/api/auth/token')) {
-        return jsonResponse({ token: freshJwt });
+        return jsonResponse({ token: freshJwt, expiresAt: renewedExpiresAt });
       }
       return jsonResponse({ hosts: [] });
     });
@@ -193,6 +194,7 @@ describe('ControlCloudTransport tRPC wire format', () => {
     const tokenCall = calls.find((c) => String(c[0]).includes('/api/auth/token'));
     expect(tokenCall).toBeDefined();
     expect(new Headers(tokenCall?.[1]?.headers).get('authorization')).toBe('Bearer session-token');
+    expect(loadCloudSession()?.expiresAt).toBe(renewedExpiresAt);
     const hostsCall = calls.find((c) => String(c[0]).includes('/api/mobile/hosts'));
     expect(new Headers(hostsCall?.[1]?.headers).get('authorization')).toBe(`Bearer ${freshJwt}`);
   });

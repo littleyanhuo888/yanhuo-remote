@@ -107,6 +107,7 @@ export interface ToolGroupItem {
   /** 与 StreamItem 的常规 ts 对齐,等于 firstTs。 */
   ts: number;
   tools: ToolItem[];
+  steps?: (ToolItem | ThoughtItem)[];
 }
 
 export interface PlanStep {
@@ -776,6 +777,7 @@ function isFinalToolStatus(status: string): boolean {
 
 /** 消息槽:内部折叠态(text/streaming/images 可变)+ 对外暴露的最终条目。 */
 interface MessageSlot {
+  turnKey: string;
   key: string;
   kind: 'user_message' | 'agent_message' | 'thought';
   messageId: string;
@@ -872,14 +874,18 @@ function closeStreamingMessages(state: FoldState, onlyThoughts: boolean): void {
 }
 
 /** 消息折叠:chunk 追加 / whole 覆盖;user_message 的 image block 与文本摘要并行保留。 */
-function foldMessage(state: FoldState, kind: 'user_message' | 'agent_message' | 'thought', ev: NormalizedEvent, whole: boolean, seq: number, ts: number): void {
+function foldMessage(state: FoldState, kind: 'user_message' | 'agent_message' | 'thought', ev: NormalizedEvent, whole: boolean, entry: JournalEvent, ts: number): void {
+  const { seq } = entry;
   if (kind === 'agent_message') {
     closeStreamingMessages(state, true);
   }
   const prefix = kind === 'user_message' ? 'user:' : kind === 'agent_message' ? 'agent:' : 'thought:';
   const fallbackId = kind === 'user_message' ? `u-${seq}` : kind === 'agent_message' ? `a-${seq}` : `t-${seq}`;
   const messageId = ev.messageId ?? fallbackId;
-  const key = `${prefix}${messageId}`;
+  const turnKey = turnTokenForEntry(state, entry);
+  const base = prefix + messageId;
+  const first = state.messages.get(base);
+  const key = first && first.turnKey !== turnKey ? JSON.stringify([prefix, turnKey, messageId]) : base;
   const text = whole ? wholeText(ev) : chunkText(ev);
   const extractedImages = kind === 'user_message' ? extractImageBlocks(ev, `user-${messageId}`) : [];
   const slot = state.messages.get(key);
@@ -890,6 +896,7 @@ function foldMessage(state: FoldState, kind: 'user_message' | 'agent_message' | 
     slot.item = buildMessageItem(slot);
   } else {
     const fresh: Omit<MessageSlot, 'item'> = {
+      turnKey,
       key,
       kind,
       messageId,
@@ -1197,15 +1204,15 @@ function foldEntry(state: FoldState, entry: JournalEvent): void {
   switch (ev.kind) {
     case 'user_message_chunk':
     case 'user_message':
-      foldMessage(state, 'user_message', ev, ev.kind === 'user_message', entry.seq, ts);
+      foldMessage(state, 'user_message', ev, ev.kind === 'user_message', entry, ts);
       break;
     case 'agent_message_chunk':
     case 'agent_message':
-      foldMessage(state, 'agent_message', ev, ev.kind === 'agent_message', entry.seq, ts);
+      foldMessage(state, 'agent_message', ev, ev.kind === 'agent_message', entry, ts);
       break;
     case 'agent_thought_chunk':
     case 'agent_thought':
-      foldMessage(state, 'thought', ev, ev.kind === 'agent_thought', entry.seq, ts);
+      foldMessage(state, 'thought', ev, ev.kind === 'agent_thought', entry, ts);
       break;
     case 'tool_call':
     case 'tool_call_update':
@@ -1239,6 +1246,7 @@ function foldEntry(state: FoldState, entry: JournalEvent): void {
       break;
     }
     case 'permission_request': {
+      closeStreamingMessages(state, true);
       const permission = ev.permission;
       const raw = asRecord(ev.raw) ?? {};
       const ids = permissionRequestIds(ev, entry.seq);
@@ -1505,6 +1513,8 @@ function applyToolGroups(
   const groups = new Map<string, ToolGroupItem>();
   const claimedGroupKeys = new Set<string>();
   let run: ToolItem[] = [];
+  let steps: (ToolItem | ThoughtItem)[] = [];
+  const trailing: ThoughtItem[] = [];
   let runTurnKey: string | null = null;
 
   const flush = (): void => {
@@ -1512,25 +1522,33 @@ function applyToolGroups(
       return;
     }
     if (run.length < 3) {
-      items.push(...run);
+      items.push(...steps);
     } else {
       const key = stableToolGroupKey(previousGroups, run, claimedGroupKeys);
       const turnId = sharedExplicitTurnId(run);
       const cached = previousGroups?.get(key);
       let group: ToolGroupItem;
-      if (cached && shallowArrayEqual(cached.tools, run)) {
+      if (cached && shallowArrayEqual(cached.steps ?? cached.tools, steps)) {
         group = cached;
       } else {
         group = makeToolGroup(key, turnId, run);
+        if (steps.length !== run.length) group.steps = steps;
       }
       groups.set(key, group);
       items.push(group);
     }
+    items.push(...trailing);
+    trailing.length = 0;
+    steps = [];
     run = [];
     runTurnKey = null;
   };
 
   for (const item of leafItems) {
+    if (run.length && item.type === 'thought' && !item.streaming) {
+      trailing.push(item);
+      continue;
+    }
     if (item.type !== 'tool') {
       flush();
       items.push(item);
@@ -1543,6 +1561,8 @@ function applyToolGroups(
     if (run.length === 0) {
       runTurnKey = turnKey;
     }
+    steps.push(...trailing, item);
+    trailing.length = 0;
     run.push(item);
   }
   flush();

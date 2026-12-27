@@ -1,6 +1,8 @@
 import type {ImageAttachment} from '../media';
 import type {CloudItem} from './types';
 import { createCommandId } from '../api';
+import type { NotifyConfig, NotifyConfigPatch, NotifyTestResult } from '../types';
+import { WebSocketReconnectSupervisor } from './reconnectSupervisor';
 import type {
   CloudCursor,
   CloudEnvelope,
@@ -218,11 +220,15 @@ export async function ensureFreshCloudJWT(): Promise<CloudSession | null> {
         }
         return null;
       }
-      const payload = (await response.json().catch(() => null)) as { token?: unknown } | null;
+      const payload = (await response.json().catch(() => null)) as { token?: unknown; expiresAt?: unknown } | null;
       if (!payload || typeof payload.token !== 'string') {
         return null;
       }
-      const refreshed: CloudSession = { ...session, jwt: payload.token };
+      const nextExpiresAt =
+        typeof payload.expiresAt === 'string' && !Number.isNaN(Date.parse(payload.expiresAt))
+          ? payload.expiresAt
+          : session.expiresAt;
+      const refreshed: CloudSession = { ...session, jwt: payload.token, expiresAt: nextExpiresAt };
       saveCloudSession(refreshed);
       return refreshed;
     } catch {
@@ -448,13 +454,42 @@ export class ControlCloudTransport implements RemoteTransport {
     }
   }
 
+  async getNotifyConfig(): Promise<NotifyConfig> {
+    const response = await cloudFetch('/api/mobile/notify/config', { cache: 'no-store' });
+    if (!response.ok) {
+      throw new Error(await readError(response));
+    }
+    return (await response.json()) as NotifyConfig;
+  }
+
+  async saveNotifyConfig(patch: NotifyConfigPatch): Promise<NotifyConfig> {
+    const response = await cloudFetch('/api/mobile/notify/config', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+    if (!response.ok) {
+      throw new Error(await readError(response));
+    }
+    return (await response.json()) as NotifyConfig;
+  }
+
+  async testNotify(): Promise<NotifyTestResult> {
+    const response = await cloudFetch('/api/mobile/notify/test', {
+      method: 'POST',
+    });
+    if (!response.ok) {
+      throw new Error(await readError(response));
+    }
+    return (await response.json()) as NotifyTestResult;
+  }
+
   openStream(
     hostId: string,
     sessionId: string,
     since: CloudCursor | null,
     onEnvelope: (envelope: CloudEnvelope) => void,
     onError?: (error: string) => void,
-    onConnected?:()=>void,
+    onConnected?: () => void,
   ): () => void {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     // Browser WebSocket handshakes cannot carry Authorization headers, and the
@@ -474,59 +509,34 @@ export class ControlCloudTransport implements RemoteTransport {
       }
       return `${protocol}//${window.location.host}/hosts/${encodeURIComponent(hostId)}/chat-v3/sessions/${encodeURIComponent(sessionId)}/stream?${params.toString()}`;
     };
-    let closed = false;
-    let socket: WebSocket | null = null;
-    let retry = 0;
-    let timer: number | null = null;
 
-    const connect = (): void => {
-      if (closed) {
-        return;
-      }
-      void buildUrl().then((url) => {
-        if (closed) {
-          return;
-        }
-        socket = new WebSocket(url);
-      socket.addEventListener('open', () => {
-        if(!closed) onConnected?.();
-        retry = 0;
-      });
-      socket.addEventListener('message', (event) => {
-        if (typeof event.data !== 'string') {
-          return;
-        }
+    const supervisor = new WebSocketReconnectSupervisor({
+      buildUrl,
+      baseDelayMs: 1_000,
+      maxDelayMs: 15_000,
+      onOpen: () => {
+        onConnected?.();
+      },
+      onMessage: (data) => {
         try {
-          const envelope = JSON.parse(event.data) as CloudEnvelope;
-          if (!closed && envelope?.sessionId === sessionId) {
-            if (envelope.cursor) since=envelope.cursor;
+          const envelope = JSON.parse(data) as CloudEnvelope;
+          if (envelope?.sessionId === sessionId) {
+            if (envelope.cursor) {
+              since = envelope.cursor;
+            }
             onEnvelope(envelope);
           }
         } catch {
           // Ignore malformed frames; the stream reconnects on close.
         }
-      });
-      socket.addEventListener('error', () => {
+      },
+      onError: () => {
         onError?.('实时连接中断，正在重连…');
-      });
-      socket.addEventListener('close', () => {
-        if (closed) {
-          return;
-        }
-        onError?.('实时连接中断，正在重连…');
-        const delay = Math.min(1000 * 2 ** retry, 15_000);
-        retry += 1;
-        timer = window.setTimeout(connect, delay);
-      });
-      });
-    };
-    connect();
+      },
+    });
+    supervisor.start();
     return () => {
-      closed = true;
-      if (timer !== null) {
-        window.clearTimeout(timer);
-      }
-      socket?.close();
+      supervisor.stop();
     };
   }
 
@@ -537,76 +547,39 @@ export class ControlCloudTransport implements RemoteTransport {
       const suffix = session ? `?token=${encodeURIComponent(session.jwt)}` : '';
       return `${protocol}//${window.location.host}/v2/user/events${suffix}`;
     };
-    let closed = false;
-    let socket: WebSocket | null = null;
-    let retry = 0;
-    let reconnectTimer: number | null = null;
-    let pingTimer: number | null = null;
-    const visibility = () => {
-      if (socket?.readyState === WebSocket.OPEN)
-        socket.send(JSON.stringify({ type: 'visibility', visible: document.visibilityState === 'visible' }));
-    };
-    document.addEventListener('visibilitychange', visibility);
 
-    const connect = (): void => {
-      if (closed) {
-        return;
-      }
-      void buildUrl().then((url) => {
-        if (closed) {
-          return;
-        }
-        socket = new WebSocket(url);
-      socket.addEventListener('open', () => {
-        visibility();
-        retry = 0;
-        if (pingTimer !== null) {
-          window.clearInterval(pingTimer);
-        }
-        pingTimer = window.setInterval(() => {
-          if (socket?.readyState === WebSocket.OPEN) {
-            socket.send('ping');
-          }
-        }, 25_000);
-      });
-      socket.addEventListener('message', (event) => {
-        if (typeof event.data !== 'string' || event.data === 'pong') {
-          return;
-        }
+    const sendVisibility = () => {
+      supervisor.send(JSON.stringify({ type: 'visibility', visible: document.visibilityState === 'visible' }));
+    };
+
+    const supervisor = new WebSocketReconnectSupervisor({
+      buildUrl,
+      baseDelayMs: 1_000,
+      maxDelayMs: 20_000,
+      heartbeat: {
+        intervalMs: 25_000,
+        timeoutMs: 8_000,
+        pingPayload: 'ping',
+        pongPayload: 'pong',
+      },
+      onOpen: sendVisibility,
+      onMessage: (data) => {
         try {
-          const parsed = JSON.parse(event.data) as CloudUserEvent;
+          const parsed = JSON.parse(data) as CloudUserEvent;
           if (parsed && typeof parsed.type === 'string') {
             onEvent(parsed);
           }
         } catch {
           // ignore
         }
-      });
-      socket.addEventListener('close', () => {
-        if (pingTimer !== null) {
-          window.clearInterval(pingTimer);
-          pingTimer = null;
-        }
-        if (closed) {
-          return;
-        }
-        const delay = Math.min(1000 * 2 ** retry, 20_000);
-        retry += 1;
-        reconnectTimer = window.setTimeout(connect, delay);
-      });
-      });
-    };
-    connect();
+      },
+    });
+
+    document.addEventListener('visibilitychange', sendVisibility);
+    supervisor.start();
     return () => {
-      document.removeEventListener('visibilitychange', visibility);
-      closed = true;
-      if (reconnectTimer !== null) {
-        window.clearTimeout(reconnectTimer);
-      }
-      if (pingTimer !== null) {
-        window.clearInterval(pingTimer);
-      }
-      socket?.close();
+      document.removeEventListener('visibilitychange', sendVisibility);
+      supervisor.stop();
     };
   }
 }

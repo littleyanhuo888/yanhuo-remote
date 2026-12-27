@@ -16,20 +16,23 @@ import ChatView from './ChatView';
 import HostsView from './HostsView';
 import SessionsView from './SessionsView';
 import { SettingsSheet } from '../components/sheets/SettingsSheet';
+import { NotifySettingsSheet } from '../components/sheets/NotifySettingsSheet';
 import { UpdateBanner } from '../components/UpdateBanner';
 import { useAppUpdater } from '../lib/appUpdater';
 import type { ChatViewModel, ConfigOption } from '../lib/viewModels';
 import { emptyChatViewModel } from '../lib/viewModels';
 import type { SourceStatus } from '../lib/engine';
-import type { HostSummary, SessionRecord } from '../lib/types';
+import type { HostSummary, NotifyConfig, NotifyConfigPatch, SessionRecord } from '../lib/types';
 import type {
   CloudCursor,
+  CloudEnvelope,
   CloudHost,
   CloudSessionRecord,
   CloudUserEvent,
   CloudWorkspace,
 } from '../lib/transport/types';
 import { ChatV3Projection, modesFromState } from '../lib/transport/chatV3';
+import { cloudCache } from '../lib/transport/cloudCache';
 import {
   CloudAuthError,
   clearCloudSession,
@@ -117,7 +120,15 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   const [offline, setOffline] = useState(!navigator.onLine);
   const [status, setStatus] = useState<SourceStatus>('stopped');
   const [responding, setResponding] = useState(false);
+  const [approvalsFromCache, setApprovalsFromCache] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [notifyOpen, setNotifyOpen] = useState(false);
+  const [notifyConfig, setNotifyConfig] = useState<NotifyConfig | null>(null);
+  const [notifyLoading, setNotifyLoading] = useState(false);
+  const [notifySaving, setNotifySaving] = useState(false);
+  const [notifyTesting, setNotifyTesting] = useState(false);
+  const [notifyError, setNotifyError] = useState<string | null>(null);
+  const lastUserIdRef = useRef<string | null>(session?.user?.id ?? null);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const operation = useRef(0);
   useEffect(() => {
@@ -210,6 +221,16 @@ export function CloudApp({ initialError }: { initialError?: string }) {
   );
 
   useEffect(() => {
+    const nextUserId = session?.user?.id ?? null;
+    if (lastUserIdRef.current && nextUserId && lastUserIdRef.current !== nextUserId) {
+      void cloudCache.clearAll();
+      setNotifyConfig(null);
+      setNotifyError(null);
+    }
+    lastUserIdRef.current = nextUserId;
+  }, [session?.user?.id]);
+
+  useEffect(() => {
     streamCloseRef.current?.();
     streamCloseRef.current = null;
     setBefore(null);
@@ -217,21 +238,69 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     setOutgoing([]);
     setChanges(false);
     setResponding(false);
+    setApprovalsFromCache(false);
     projectionRef.current = new ChatV3Projection();
     if (!session || view.name !== 'chat') {
       setStatus('stopped');
       return undefined;
     }
     const { hostId, sessionId } = view;
+    const userId = session.user.id;
     const projection = projectionRef.current;
     projection.reset();
     setVm(emptyChatViewModel());
     setStatus('backoff');
     let cancelled = false;
     let timer: number | undefined;
+    let cacheWriteTimer: number | undefined;
     let attempts = 0;
     let loading = false;
     let finished = false;
+    let liveResolved = false;
+    let streamGen = 0;
+    let cachedEnvelopes: CloudEnvelope[] = [];
+    let latestBefore: CloudCursor | null = null;
+
+    const flushCache = () => {
+      if (cacheWriteTimer !== undefined) {
+        window.clearTimeout(cacheWriteTimer);
+        cacheWriteTimer = undefined;
+      }
+      if (!liveResolved) {
+        return;
+      }
+      void cloudCache.write(hostId, sessionId, userId, cachedEnvelopes, latestBefore);
+    };
+
+    const scheduleCacheWrite = () => {
+      if (!liveResolved || cancelled) {
+        return;
+      }
+      if (cacheWriteTimer !== undefined) {
+        window.clearTimeout(cacheWriteTimer);
+      }
+      cacheWriteTimer = window.setTimeout(() => {
+        cacheWriteTimer = undefined;
+        if (!cancelled && liveResolved) {
+          void cloudCache.write(hostId, sessionId, userId, cachedEnvelopes, latestBefore);
+        }
+      }, 500);
+    };
+
+    void cloudCache.read(hostId, sessionId, userId).then((snapshot) => {
+      if (cancelled || liveResolved || !snapshot || snapshot.envelopes.length === 0) {
+        return;
+      }
+      projection.reset();
+      for (const envelope of snapshot.envelopes) {
+        projection.apply(envelope);
+      }
+      setBefore(snapshot.nextBefore ?? null);
+      setVm(projection.viewModel());
+      setApprovalsFromCache(true);
+      setHistoryHint('');
+    });
+
     const load = async () => {
       if (cancelled || loading || finished) return;
       window.clearTimeout(timer);
@@ -242,17 +311,25 @@ export function CloudApp({ initialError }: { initialError?: string }) {
         if (cancelled) {
           return;
         }
+        streamCloseRef.current?.();
+        streamCloseRef.current = null;
+        const myStreamGen = ++streamGen;
+        liveResolved = true;
+        setApprovalsFromCache(false);
+        projection.reset();
         if (!page.ok) {
           setStatus('backoff');
           notify('会话历史已重置，正在重新同步。');
-          projection.reset();
         }
-        setBefore(page.nextBefore ?? null);
-        for (const envelope of page.envelopes ?? []) {
+        const envelopes = page.envelopes ?? [];
+        latestBefore = page.nextBefore ?? null;
+        cachedEnvelopes = [...envelopes];
+        setBefore(latestBefore);
+        for (const envelope of envelopes) {
           projection.apply(envelope);
         }
         setVm(projection.viewModel());
-        const envelopes = page.envelopes ?? [];
+        void cloudCache.write(hostId, sessionId, userId, cachedEnvelopes, latestBefore);
         const last =
           envelopes.length > 0
             ? (envelopes[envelopes.length - 1].cursor ?? null)
@@ -263,18 +340,39 @@ export function CloudApp({ initialError }: { initialError?: string }) {
           sessionId,
           last as CloudCursor | null,
           (envelope) => {
-            if (cancelled) return;
+            if (cancelled || myStreamGen !== streamGen) return;
+            if (envelope.reset) {
+              streamCloseRef.current?.();
+              streamCloseRef.current = null;
+              streamGen += 1;
+              liveResolved = false;
+              finished = false;
+              loading = false;
+              cachedEnvelopes = [];
+              latestBefore = null;
+              projection.reset();
+              setVm(emptyChatViewModel());
+              setBefore(null);
+              setApprovalsFromCache(false);
+              setStatus('backoff');
+              notify('会话历史已重置，正在重新同步。');
+              void cloudCache.remove(hostId, sessionId);
+              void load();
+              return;
+            }
             applyEnvelope(envelope);
+            cachedEnvelopes.push(envelope);
+            scheduleCacheWrite();
             setStatus('running');
           },
           () => {
-            if (!cancelled) setStatus('backoff');
+            if (!cancelled && myStreamGen === streamGen) setStatus('backoff');
           },
           () => {
-            if (!cancelled) setStatus('running');
+            if (!cancelled && myStreamGen === streamGen) setStatus('running');
           },
         );
-        if (cancelled) {
+        if (cancelled || myStreamGen !== streamGen) {
           close();
           return;
         }
@@ -308,6 +406,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     void load();
     return () => {
       cancelled = true;
+      flushCache();
       window.clearTimeout(timer);
       window.removeEventListener('online', online);
       window.removeEventListener('offline', disconnected);
@@ -670,7 +769,60 @@ export function CloudApp({ initialError }: { initialError?: string }) {
     [loadHosts],
   );
 
+  const openNotifySettings = useCallback(() => {
+    setNotifyOpen(true);
+    setNotifyError(null);
+    setNotifyLoading(true);
+    void cloudTransport
+      .getNotifyConfig()
+      .then((cfg) => {
+        setNotifyConfig(cfg);
+      })
+      .catch((error) => {
+        setNotifyError(errorText(error));
+      })
+      .finally(() => {
+        setNotifyLoading(false);
+      });
+  }, []);
+
+  const handleSaveNotify = useCallback(async (patch: NotifyConfigPatch) => {
+    setNotifySaving(true);
+    setNotifyError(null);
+    try {
+      const updated = await cloudTransport.saveNotifyConfig(patch);
+      setNotifyConfig(updated);
+    } finally {
+      setNotifySaving(false);
+    }
+  }, []);
+
+  const handleTestNotify = useCallback(async () => {
+    setNotifyTesting(true);
+    setNotifyError(null);
+    try {
+      const result = await cloudTransport.testNotify();
+      setNotifyConfig((prev) =>
+        prev
+          ? {
+              ...prev,
+              lastTestAt: result.sentAt,
+              lastTestOk: result.ok,
+              lastTestError: result.error,
+            }
+          : prev,
+      );
+      return result;
+    } finally {
+      setNotifyTesting(false);
+    }
+  }, []);
+
   const logout = useCallback(() => {
+    void cloudCache.clearAll();
+    setNotifyOpen(false);
+    setNotifyConfig(null);
+    setNotifyError(null);
     clearCloudSession();
     setSession(null);
   }, []);
@@ -806,6 +958,8 @@ export function CloudApp({ initialError }: { initialError?: string }) {
           onBack={handleBack}
           onOpenSession={openSession}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenNotifySettings={openNotifySettings}
+          approvalsDisabled={approvalsFromCache}
           onSend={handleSend}
           onStop={handleStop}
           onSetMode={handleSetMode}
@@ -847,6 +1001,7 @@ export function CloudApp({ initialError }: { initialError?: string }) {
           onRefresh={loadHosts}
           onRenameHost={handleRenameHost}
           onDeleteHost={handleDeleteHost}
+          onOpenNotifySettings={openNotifySettings}
         />
       ) : null}
 
@@ -878,6 +1033,19 @@ export function CloudApp({ initialError }: { initialError?: string }) {
         onSetConfig={(optionId, valueId) =>
           void handleSetConfig(optionId, valueId)
         }
+      />
+
+      <NotifySettingsSheet
+        open={notifyOpen}
+        onClose={() => setNotifyOpen(false)}
+        config={notifyConfig}
+        loading={notifyLoading}
+        saving={notifySaving}
+        testing={notifyTesting}
+        error={notifyError}
+        hideWebPush={true}
+        onSave={handleSaveNotify}
+        onTest={handleTestNotify}
       />
 
       {newSessionOpen ? (

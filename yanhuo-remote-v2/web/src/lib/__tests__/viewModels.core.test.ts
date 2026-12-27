@@ -610,3 +610,34 @@ describe('审批队列与标识语义', () => {
     expect(vm.pendingApprovals).toHaveLength(0);
   });
 });
+
+it('isolates reused ids by journal turn while appending chunks', () => {
+  const vm = build(['a', 'b', 'b'].map((turnId, i) => ({ ...thoughtMessage(i + 1, 'same', String(i), false), turnId })));
+  expect(itemsOfType(vm, 'thought').map(t => t.text)).toEqual(['0', '12']);
+});
+
+it.each([toolEntry(2, 'a'), permissionRequest(2, 'ask')])('closes thoughts on $eventType', event => {
+  expect(firstOfType(build([thoughtMessage(1, 'r', 'thinking', false), event]), 'thought').streaming).toBe(false);
+});
+
+it('preserves interleaved thoughts inside a tool group', () => {
+  const vm = build([toolEntry(1, 'a'), thoughtMessage(2, 'r', 'why'), toolEntry(3, 'b'), toolEntry(4, 'c')]);
+  expect(vm.items).toMatchObject([{ type: 'tool_group', steps: [{type:'tool'}, {text:'why'}, {type:'tool'}, {type:'tool'}] }]);
+});
+
+it('keeps legacy turns and trailing thoughts separate', () => {
+  const vm = build([
+    entry(1, 'user_prompt', {kind:'user_prompt', text:'one'}), agentMessage(2, 'same', 'first'),
+    entry(3, 'user_prompt', {kind:'user_prompt', text:'two'}), agentMessage(4, 'same', 'next'),
+    toolEntry(5, 'a'), thoughtMessage(6, 'r', 'why'), toolEntry(7, 'b'), thoughtMessage(8, 'end', 'last'),
+  ]);
+  expect(itemsOfType(vm, 'agent_message').map(m => m.text)).toEqual(['first', 'next']);
+  expect(vm.items.slice(-4).map(i => i.type)).toEqual(['tool', 'thought', 'tool', 'thought']);
+});
+
+it('keeps the group key and leaves the last thought outside', () => {
+  const agg = new ChatAggregator();
+  const initial = agg.append([toolEntry(1, 'a'), toolEntry(2, 'b'), toolEntry(3, 'c')]);
+  const updated = agg.append([thoughtMessage(4, 'r', 'why'), toolEntry(5, 'd'), thoughtMessage(6, 'end', 'last')]);
+  expect(updated.items).toMatchObject([{ key: initial.items[0].key, toolCount: 4 }, { type: 'thought', text: 'last' }]);
+});

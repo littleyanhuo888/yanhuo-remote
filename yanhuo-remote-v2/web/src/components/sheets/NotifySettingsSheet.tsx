@@ -27,6 +27,8 @@ export interface NotifySettingsSheetProps {
   onSave: (patch: NotifyConfigPatch) => void | Promise<void>;
   /** 发送固定测试通知;若返回 NotifyTestResult,组件会识别其中的 ok/error。 */
   onTest: NotifyTestHandler;
+  /** 云端模式不支持 Web Push,为 true 时隐藏该渠道选项与字段。 */
+  hideWebPush?: boolean;
 }
 
 interface SecretDraft {
@@ -213,8 +215,11 @@ function applySecretPatch(value: SecretDraft, assign: (secret: string) => void):
   }
 }
 
-function buildNotifyPatch(draft: NotifyDraft, config: NotifyConfig | null): { patch?: NotifyConfigPatch; error?: string } {
+function buildNotifyPatch(draft: NotifyDraft, config: NotifyConfig | null, hideWebPush = false): { patch?: NotifyConfigPatch; error?: string } {
   const provider = draft.provider;
+  if (hideWebPush && provider === 'webpush') {
+    return { error: '云端模式不支持 Web Push。' };
+  }
   const meta = providerMeta(provider);
   const minText = draft.minTurnDurationMs.trim();
   const minTurnDurationMs = minText === '' ? 0 : Number(minText);
@@ -416,6 +421,7 @@ export function NotifySettingsSheet({
   error,
   onSave,
   onTest,
+  hideWebPush = false,
 }: NotifySettingsSheetProps) {
   const [draft, setDraft] = useState<NotifyDraft>(() => draftFromConfig(config));
   const [formError, setFormError] = useState<string | null>(null);
@@ -454,7 +460,10 @@ export function NotifySettingsSheet({
   const showWebhookFields = selectedProvider.kind === 'webhook-url';
   const showSigningSecret = draft.provider === 'feishu' || draft.provider === 'dingtalk';
   const showTelegramFields = selectedProvider.kind === 'telegram';
-  const showWebPushFields = selectedProvider.kind === 'webpush';
+  const showWebPushFields = !hideWebPush && selectedProvider.kind === 'webpush';
+  const visibleProviderOptions = hideWebPush
+    ? providerOptions.filter((option) => option.id !== 'webpush')
+    : providerOptions;
   const initialLoading = loading && !config;
 
   function patchDraft(patch: Partial<NotifyDraft>): void {
@@ -491,7 +500,7 @@ export function NotifySettingsSheet({
       setFeedback(null);
       return;
     }
-    const built = buildNotifyPatch(draft, config);
+    const built = buildNotifyPatch(draft, config, hideWebPush);
     if (built.error || !built.patch) {
       setFormError(built.error ?? '通知配置不完整。');
       setFeedback(null);
@@ -600,7 +609,7 @@ export function NotifySettingsSheet({
                   disabled={controlsDisabled}
                   onChange={(event) => patchDraft({ provider: event.target.value as NotifyProvider | '' })}
                 >
-                  {providerOptions.map((option) => (
+                  {visibleProviderOptions.map((option) => (
                     <option key={option.id || 'none'} value={option.id}>{option.label}</option>
                   ))}
                 </select>

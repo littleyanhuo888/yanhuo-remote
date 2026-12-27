@@ -48,6 +48,8 @@ export interface ChatViewProps {
   onOpenGitDiff?: () => void;
   /** 头部通知设置入口;同上。 */
   onOpenNotifySettings?: () => void;
+  /** 为 true 时(如展示本地缓存快照期间)禁用审批按钮与取消审批。 */
+  approvalsDisabled?: boolean;
 }
 
 /** 定位闪烁驻留:略长于 ApprovalCard 的 1.5s 驻留期,过期回落 false 以便再次触发。 */
@@ -116,6 +118,7 @@ export function ChatView(props: ChatViewProps) {
     deepLinkApprovalId,
     onOpenGitDiff,
     onOpenNotifySettings,
+    approvalsDisabled = false,
   } = props;
 
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -219,8 +222,8 @@ export function ChatView(props: ChatViewProps) {
   }, [onLoadEarlier]);
 
   const renderApproval = useCallback(
-    (item: ApprovalItem) => <ApprovalCard item={item} busy={responding} onRespond={onRespond} />,
-    [responding, onRespond],
+    (item: ApprovalItem) => <ApprovalCard item={item} busy={responding || approvalsDisabled} onRespond={onRespond} />,
+    [responding, approvalsDisabled, onRespond],
   );
 
   const pendingCount = vm.pendingApprovals.length;
@@ -272,7 +275,7 @@ export function ChatView(props: ChatViewProps) {
         onRetryImage={onRetryImage}
         highlightedApprovalId={highlightedId}
         approvalQueueCount={pendingCount > 0 ? pendingCount : undefined}
-        onCancelApproval={onCancelApproval}
+        onCancelApproval={approvalsDisabled ? undefined : onCancelApproval}
       />
       <TurnStatusBar
         turnActive={vm.turnActive}
