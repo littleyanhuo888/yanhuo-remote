@@ -126,7 +126,7 @@ func automationVersionsListAPI(s *Server, ctx context.Context, user *User, organ
 	if limit < 1 {
 		return nil, newTRPCError("BAD_REQUEST", "limit must be between 1 and 200", 400)
 	}
-	rows, err := s.auth.db.QueryContext(ctx, `SELECT `+automationPromptVersionColumnsV+`,u.name,u.image FROM automation_prompt_versions v LEFT JOIN users u ON u.id=v.author_user_id WHERE v.automation_id=? ORDER BY v.updated_at DESC,v.id DESC LIMIT ?`, automationID, limit)
+	rows, err := s.auth.db.QueryContext(ctx, `SELECT `+automationPromptVersionColumnsV+`,u.name,u.image FROM automation_prompt_versions v LEFT JOIN users u ON u.id=v.author_user_id WHERE v.automation_id=? ORDER BY v.updated_at DESC,v.rowid DESC LIMIT ?`, automationID, limit)
 	if err != nil {
 		return nil, err
 	}
