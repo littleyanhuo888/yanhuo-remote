@@ -1,6 +1,6 @@
-# YanhuoRemote V2
+# Yanhuo Remote v3.1
 
-烟火 Remote 的 Go 控制面、守护程序、手机网页版与 Android 壳目录。
+烟火 Remote 的 Go 控制面、看门守护、手机网页版与 Android 壳。
 
 ## 当前架构（主线）
 
@@ -58,7 +58,7 @@ sudo bash deploy/install-cloud-controld.sh \
 
 ## 手机连接
 
-1. 配置反向代理（参考 `deploy/nginx-relay.conf` 或 `deploy/Caddyfile`），将 HTTPS 与 WebSocket 转发到 `127.0.0.1:4881`。
+1. 使用 `deploy/nginx-relay.conf` 或 `deploy/Caddyfile` 中面向 `controld` 的配置，将 HTTPS 与 WebSocket 转发到 `127.0.0.1:4881`。
 2. 在 OAuth 后台注册回调 URI：`https://<你的域名>/auth/yanhuo/callback`。
 3. 桌面端登录同一账号并开启远程访问（`exposeHostServiceViaRelay`）。
 4. 手机打开 `https://<你的域名>` 或安装新版 Android APK 登录。手机每次建立或重连 WebSocket 均先申请 60 秒一次性票据（`POST /api/auth/ws-ticket` -> `?ticket=...`），转发到主机前剥离票据参数；桌面端既有 `?token=` 保持兼容。
