@@ -1,4 +1,4 @@
-# Yanhuo Remote（烟火 Remote）
+# Yanhuo Remote v3.1（烟火 Remote）
 
 v3.1 远程 Coding Agent 平台。手机、浏览器通过云端控制面 `controld` 连到家里电脑上的 `host-service`，远程驱动本机的 Yanhuo Coder、Claude Code、Codex、Gemini、OpenCode、Vibe 等 Agent。
 
