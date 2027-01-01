@@ -12,8 +12,6 @@ tools/pgsql/
 tools/pgsql.zip
 
 # ===== 用户数据 =====
-yanhuo-chat/data/
-squilla-remote/apps/relay/data-oauth-test/
 *.db
 *.db-shm
 *.db-wal
@@ -52,7 +50,6 @@ docs/rc-c-final-evidence/
 docs/rc-d-final-evidence/
 docs/rc-phase4-evidence/
 docs/level4-desktop-evidence/
-tools/perf-switch/*.json
 
 # ===== 日志 =====
 *.log

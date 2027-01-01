@@ -3,14 +3,12 @@ package control
 import (
 	"context"
 	"crypto"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -183,70 +181,6 @@ func TestRelayControlRegisterRequiresOwnerAndHostsRequireMember(t *testing.T) {
 	}
 	if status := relayStatus(t, httpServer.URL, outsiderJWT, hostsPath); status != http.StatusForbidden {
 		t.Errorf("outsider must be rejected at /hosts with 403, got %d", status)
-	}
-}
-
-func TestConfigureChatRelayValidation(t *testing.T) {
-	_, control, _, _, _ := relayAccessFixture(t)
-	for _, bad := range []struct{ hostID, secret string }{
-		{"notlocal", strings.Repeat("s", 32)},
-		{"local:", strings.Repeat("s", 32)},
-		{"local:host", "short"},
-		{"other:host", strings.Repeat("s", 32)},
-	} {
-		if err := control.ConfigureChatRelay(bad.hostID, bad.secret); err == nil {
-			t.Errorf("ConfigureChatRelay(%q, ...) must fail", bad.hostID)
-		}
-	}
-	if err := control.ConfigureChatRelay("", ""); err != nil {
-		t.Error("empty hostID+secret pair disables the relay and must not error")
-	}
-	if err := control.ConfigureChatRelay("local:tester", strings.Repeat("s", 32)); err != nil {
-		t.Errorf("valid local host configuration must not error: %v", err)
-	}
-}
-
-func TestVerifyChatRelayToken(t *testing.T) {
-	secret := []byte(strings.Repeat("k", 32))
-	mint := func(hostID, role string, exp int64) string {
-		payload, _ := json.Marshal(map[string]any{"host": hostID, "role": role, "exp": exp})
-		body := base64.RawURLEncoding.EncodeToString(payload)
-		mac := hmac.New(sha256.New, secret)
-		_, _ = mac.Write([]byte(body))
-		return "v1." + body + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	}
-	future := time.Now().Add(time.Hour).Unix()
-	if !verifyChatRelayToken(mint("local:h", "host", future), "local:h", "host", secret) {
-		t.Error("valid host token must verify")
-	}
-	if !verifyChatRelayToken(mint("local:h", "client", future), "local:h", "client", secret) {
-		t.Error("valid client token must verify")
-	}
-	cases := []struct {
-		name  string
-		token string
-	}{
-		{"expired", mint("local:h", "host", time.Now().Add(-time.Hour).Unix())},
-		{"wrong role in token", mint("local:h", "client", future)},
-		{"garbage", "v1.notbase64.nosig"},
-		{"two segments", "v1.abc"},
-	}
-	for _, tc := range cases {
-		if verifyChatRelayToken(tc.token, "local:h", "host", secret) {
-			t.Errorf("%s: must not verify", tc.name)
-		}
-	}
-	if verifyChatRelayToken(mint("local:other", "host", future), "local:h", "host", secret) {
-		t.Error("token for another host must not verify")
-	}
-	// Tampered signature: genuine payload, wrong secret.
-	payload, _ := json.Marshal(map[string]any{"host": "local:h", "role": "host", "exp": future})
-	body := base64.RawURLEncoding.EncodeToString(payload)
-	mac := hmac.New(sha256.New, []byte("wrong-secret-wrong-secret-wrong!!"))
-	_, _ = mac.Write([]byte(body))
-	forged := fmt.Sprintf("v1.%s.%s", body, base64.RawURLEncoding.EncodeToString(mac.Sum(nil)))
-	if verifyChatRelayToken(forged, "local:h", "host", secret) {
-		t.Error("forged signature must not verify")
 	}
 }
 

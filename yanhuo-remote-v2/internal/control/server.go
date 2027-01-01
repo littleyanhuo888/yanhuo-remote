@@ -29,8 +29,6 @@ type Server struct {
 	relay           *relayState
 	realtime        *realtimeState
 	relayURL        string
-	chatRelayHostID string
-	chatRelaySecret []byte
 	botTurns        *botTurnRunner
 	agentTickets    *agentSessionTicketStore
 	wsTickets       *wsTicketStore
@@ -70,20 +68,6 @@ func NewServerWithRelayURL(auth *AuthStore, key *rsa.PrivateKey, kid, issuer, re
 func LoadKey(path string) (*rsa.PrivateKey, string, error) { return loadOrCreateRSAKey(path) }
 
 func (s *Server) Handler() http.Handler { return s.cors(s.mux) }
-
-// The standalone chat relay is opt-in and cannot claim an IDE device namespace.
-func (s *Server) ConfigureChatRelay(hostID, secret string) error {
-	if hostID == "" && secret == "" {
-		return nil
-	}
-	organization, machine, ok := strings.Cut(hostID, ":")
-	if !ok || organization != "local" || machine == "" || len(secret) < 32 {
-		return fmt.Errorf("chat relay requires a local:<host> ID and a secret of at least 32 bytes")
-	}
-	s.chatRelayHostID = hostID
-	s.chatRelaySecret = []byte(secret)
-	return nil
-}
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {

@@ -25,14 +25,15 @@
 
 ## 仓库结构
 
+本仓库以 **v3.1** 为 Yanhuo Remote 主体，只包含远程控制面、手机端和配套 Coding Agent。
+
 | 目录 | 说明 |
 |---|---|
-| `yanhuo-desktop/`（独立 Git 仓库） | **桌面端唯一代码源**：完整 Electron IDE、`apps/yanhuo-coder-acp`、`packages/host-service`、`packages/shared`（注意在 Windows 下设置 `git config core.longpaths true`） |
-| `paradev-build/` | **仅作历史备份，不修改** |
-| `yanhuo-remote-v2/` | **Go 1.27.5 后端与移动端**：`controld`（主线控制面，默认 `127.0.0.1:4881`）、`hostd`（主线 `hostd guard` 看门守护；旧版会话代码保留）、`relayd`（旧版中继）、`yhctl`（旧版/调试 CLI）；`web/` React 19 + Vite PWA；`mobile/` Capacitor Android 壳；`deploy/` systemd 部署脚本 |
-| `yanhuo-coder/` | 独立 Coding Agent CLI 与原生 ACP 引擎（含 `packages/sessions` 事件溯源持久化与 Anthropic 提示缓存） |
+| `yanhuo-remote-v2/` | **v3.1 主体**：`controld`（控制面，默认 `127.0.0.1:4881`）、`hostd guard`、手机/浏览器 PWA `web/`、Android 壳 `mobile/`、部署脚本 `deploy/` |
+| `yanhuo-coder/` | Yanhuo Remote 使用的 Coding Agent CLI 与原生 ACP 引擎 |
+| `yanhuo-desktop/`（独立 Git 仓库，不在本仓库内） | 桌面端唯一代码源。本仓库不包含桌面 IDE 源码 |
 | `docs/` | 运行时与架构文档 |
-| `tools/` | tRPC 覆盖检查（`tools/check-desktop-trpc.mjs`）与端到端回归脚本 |
+| `tools/` | tRPC 覆盖检查（`tools/check-desktop-trpc.mjs`）与 `tools/e2e-v3/` 端到端回归 |
 
 ## 安装
 

@@ -2,9 +2,6 @@ package control
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -405,16 +402,6 @@ func (s *Server) authorizeRelayHost(ctx context.Context, token, hostID string, r
 	if token == "" {
 		return nil, errors.New("missing token")
 	}
-	if s.chatRelayHostID != "" && hostID == s.chatRelayHostID {
-		role := "client"
-		if register {
-			role = "host"
-		}
-		if !verifyChatRelayToken(token, hostID, role, s.chatRelaySecret) {
-			return nil, errors.New("invalid chat relay credential")
-		}
-		return &controlJWTClaims{Subject: hostID}, nil
-	}
 	claims, err := s.verifyControlJWT(token)
 	if err != nil {
 		return nil, err
@@ -441,32 +428,6 @@ func (s *Server) authorizeRelayHost(ctx context.Context, token, hostID string, r
 		}
 	}
 	return nil, fmt.Errorf("%w: host organization is not in jwt", errRelayForbidden)
-}
-
-func verifyChatRelayToken(token, hostID, role string, secret []byte) bool {
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 || parts[0] != "v1" {
-		return false
-	}
-	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil {
-		return false
-	}
-	mac := hmac.New(sha256.New, secret)
-	_, _ = mac.Write([]byte(parts[1]))
-	if !hmac.Equal(signature, mac.Sum(nil)) {
-		return false
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return false
-	}
-	var claims struct {
-		Host string `json:"host"`
-		Role string `json:"role"`
-		Exp  int64  `json:"exp"`
-	}
-	return json.Unmarshal(payload, &claims) == nil && claims.Host == hostID && claims.Role == role && claims.Exp > time.Now().Unix()
 }
 
 func acceptRelayWebSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {

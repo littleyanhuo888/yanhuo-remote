@@ -13,8 +13,9 @@
 - `relayd` 与旧版 `hostd` 会话模式（`state.db`）已标为**旧版**，仅保留用于历史兼容，不再作为新功能主线。
 - `yanhuo-desktop/`（独立 Git 仓库）：**桌面端唯一代码源**（Electron IDE、`apps/yanhuo-coder-acp`、`packages/host-service` 等）。
 - `paradev-build/`：**仅作备份，不改**。
-- `yanhuo-remote-v2/`：控制面 `controld`、看门守护 `hostd guard`（及旧版 `relayd` / `hostd` 会话代码）、手机网页版 `web/` 与 Android 壳 `mobile/`。手机网页版仅供移动/浏览器远程访问，**不是桌面端**。
-- `yanhuo-coder/`：独立 Coding Agent CLI 与原生 ACP 引擎。
+- `yanhuo-remote-v2/`：v3.1 主体。控制面 `controld`、看门守护 `hostd guard`（及旧版 `relayd` / `hostd` 会话代码）、手机网页版 `web/` 与 Android 壳 `mobile/`。手机网页版仅供移动/浏览器远程访问，**不是桌面端**。
+- `yanhuo-coder/`：Yanhuo Remote 使用的 Coding Agent CLI 与原生 ACP 引擎。
+- 本仓库不包含 `yanhuo-chat/`、`squilla-remote/` 或其他平行远程实现。
 - 禁止 `git commit` / `git push`，除非用户明确授权。
 
 ## 工具链

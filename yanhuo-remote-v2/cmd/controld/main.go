@@ -63,9 +63,6 @@ func main() {
 	}); err != nil {
 		log.Fatalf("configure control plane: %v", err)
 	}
-	if err := controlServer.ConfigureChatRelay(os.Getenv("YH_CHAT_RELAY_HOST_ID"), os.Getenv("YH_CHAT_RELAY_SECRET")); err != nil {
-		log.Fatalf("configure chat relay: %v", err)
-	}
 	controlServer.StartRelayJanitor(rootCtx)
 	controlServer.StartReleaseWatcher(rootCtx)
 	controlServer.StartHostWorkspaceCancelJanitor(rootCtx)
