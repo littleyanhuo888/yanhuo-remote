@@ -47,7 +47,7 @@ func (s *AuthStore) ListOrganizationMembers(ctx context.Context, organizationID 
 		); err != nil {
 			return nil, err
 		}
-		member.ID = organizationID + "-" + member.UserID
+		member.ID = organizationMemberID(organizationID, member.UserID)
 		member.CreatedAt = isoTime(memberCreatedAt)
 		if image.Valid {
 			user.Image = &image.String

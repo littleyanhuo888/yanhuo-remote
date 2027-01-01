@@ -35,6 +35,7 @@ export class SseParserError extends Error {
 
 export class SseParser {
   private buffer = "";
+  private scanOffset = 0;
   private dataBuffer = "";
   private eventTypeBuffer = "";
   private lastEventIdValue: string | undefined;
@@ -62,6 +63,7 @@ export class SseParser {
     if (this.buffer.length > 0) {
       const line = this.buffer;
       this.buffer = "";
+      this.scanOffset = 0;
       this.processLine(line, events);
     }
     const pending = this.dispatchEvent();
@@ -69,36 +71,45 @@ export class SseParser {
     return events;
   }
 
+  private findLineTerminator(flush: boolean): { index: number; terminatorLength: number } | null {
+    let index = Math.min(this.scanOffset, this.buffer.length);
+    while (index < this.buffer.length) {
+      const char = this.buffer[index];
+      if (char === "\n") return { index, terminatorLength: 1 };
+      if (char === "\r") {
+        if (index + 1 >= this.buffer.length && !flush) {
+          // A trailing CR might be half of a CRLF pair split across chunks.
+          // Leave the offset on the CR so it is reconsidered with the next
+          // chunk without rescanning the already verified prefix.
+          this.scanOffset = index;
+          return null;
+        }
+        return { index, terminatorLength: this.buffer[index + 1] === "\n" ? 2 : 1 };
+      }
+      index += 1;
+    }
+    // Everything currently buffered was scanned once and contains no line
+    // terminator. Subsequent feed() calls only need to scan newly appended
+    // text, avoiding quadratic rescans of a long fragmented line.
+    this.scanOffset = index;
+    return null;
+  }
+
   private processLines(flush: boolean): SseEvent[] {
     const events: SseEvent[] = [];
     for (;;) {
-      let index = -1;
-      let terminatorLength = 0;
-      for (let i = 0; i < this.buffer.length; i++) {
-        const char = this.buffer[i];
-        if (char === "\n") {
-          index = i;
-          terminatorLength = 1;
-          break;
-        }
-        if (char === "\r") {
-          if (i + 1 >= this.buffer.length && !flush) {
-            // A trailing CR might be half of a CRLF pair split across chunks;
-            // wait for more input before treating it as a line ending.
-            index = -1;
-          } else {
-            index = i;
-            terminatorLength = this.buffer[i + 1] === "\n" ? 2 : 1;
-          }
-          break;
-        }
-      }
-      if (index === -1) break;
+      const terminator = this.findLineTerminator(flush);
+      if (!terminator) break;
+      const { index, terminatorLength } = terminator;
       if (index > this.maxLineChars) {
         throw new SseParserError(`SSE line exceeded the ${this.maxLineChars} character limit`);
       }
       const line = this.buffer.slice(0, index);
       this.buffer = this.buffer.slice(index + terminatorLength);
+      // Characters after a terminator have not been scanned yet. Resetting the
+      // offset is still linear overall: every character is scanned at most once
+      // before the terminator that completes its line.
+      this.scanOffset = 0;
       this.processLine(line, events);
     }
     if (!flush && this.buffer.length > this.maxLineChars && !this.buffer.includes("\n") && !this.buffer.includes("\r")) {
@@ -142,8 +153,9 @@ export class SseParser {
         if (!value.includes("\u0000")) this.lastEventIdValue = value;
         break;
       default:
-        // "retry" and unknown fields are ignored: the MCP client never
-        // auto-reconnects streams, so reconnection timing is meaningless here.
+        // "retry" and unknown fields are ignored. Reconnection policy belongs
+        // to the transport client, which also decides whether to trust and
+        // apply server-supplied retry timing.
         break;
     }
   }

@@ -51,7 +51,7 @@ function serializeLogicalLines(lines: LogicalLine[]): string {
 }
 
 function splitHeaderPath(raw: string): string {
-  const withoutTimestamp = raw.includes("\t") ? raw.slice(0, raw.indexOf("\t")) : raw.trimEnd();
+  const withoutTimestamp = raw.includes("\t") ? raw.slice(0, raw.indexOf("\t")) : raw;
   return decodeGitQuotedPath(withoutTimestamp);
 }
 
@@ -71,6 +71,18 @@ function normalizePatchPath(rawValue: string, side: "old" | "new"): string | nul
     throw new Error(`patch path escapes workspace: ${raw}`);
   }
   if (segments.some((segment) => /[\r\n]/.test(segment))) throw new Error(`invalid newline in patch path: ${raw}`);
+  const windowsReserved = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
+  for (const segment of segments) {
+    if (segment.includes(":")) {
+      throw new Error(`alternate data stream syntax is not allowed in patch path: ${raw}`);
+    }
+    if (windowsReserved.test(segment)) {
+      throw new Error(`reserved Windows device name is not allowed in patch path: ${raw}`);
+    }
+    if (segment.endsWith(".") || segment.endsWith(" ")) {
+      throw new Error(`trailing dot or space is not allowed in patch path: ${raw}`);
+    }
+  }
   return segments.join("/");
 }
 

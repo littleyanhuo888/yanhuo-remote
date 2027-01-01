@@ -50,7 +50,7 @@ func (b botSessionHostBinding) executionTarget() botExecutionTarget {
 	if harness == "" {
 		harness = defaultHostWorkspaceHarness
 	}
-	return botExecutionTarget{
+	target := botExecutionTarget{
 		Kind:          botExecutionTargetHostWorkspace,
 		MachineID:     strings.TrimSpace(b.MachineID),
 		SSHHostID:     strings.TrimSpace(b.SSHHostID),
@@ -62,6 +62,8 @@ func (b botSessionHostBinding) executionTarget() botExecutionTarget {
 		ModelID:       strings.TrimSpace(b.ModelID),
 		EffortID:      strings.TrimSpace(b.EffortID),
 	}
+	_ = applyCustomAcpHarnessTarget(&target)
+	return target
 }
 
 func (s *Server) loadBotSessionHostBinding(ctx context.Context, sessionID string) (botSessionHostBinding, bool) {
@@ -385,20 +387,21 @@ func (s *Server) hostCatalogAPI(ctx context.Context, userID string, input map[st
 	if err != nil {
 		return nil, newTRPCError("BAD_REQUEST", fmt.Sprintf("list host agent configurations: %v", err), 400)
 	}
+	if err := applyCustomAcpHarnessTarget(&target); err != nil {
+		return nil, newTRPCError("BAD_REQUEST", err.Error(), 400)
+	}
 	agents := []map[string]any{}
 	for _, config := range configs {
 		agents = append(agents, map[string]any{
 			"agentConfigId": config.ID,
 			"presetId":      config.PresetID,
-			"harness":       hostHarnessForPreset(config.PresetID, config.Command),
+			"harness":       hostHarnessForConfig(config),
 			"label":         config.Label,
 			"command":       config.Command,
+			"acpEnabled":    config.AcpEnabled,
 		})
 	}
-	catalogAgentID := target.AgentConfigID
-	if catalogAgentID == "" {
-		catalogAgentID = hostHarnessPresetID(target.Harness)
-	}
+	catalogAgentID := hostCatalogAgentID(target)
 	catalog, err := client.agentModels(ctx, catalogAgentID, target.WorkspaceID, target.ProjectID)
 	if err != nil {
 		return nil, newTRPCError("BAD_REQUEST", fmt.Sprintf("read host agent model catalog for %q: %v", catalogAgentID, err), 400)
@@ -430,7 +433,7 @@ func hostHarnessForPreset(presetID, command string) string {
 	case "yanhuo-coder":
 		return "yanhuo-coder-acp"
 	case "claude":
-		return "claude-code"
+		return "claude-acp"
 	case "codex":
 		return "codex-acp"
 	case "gemini":

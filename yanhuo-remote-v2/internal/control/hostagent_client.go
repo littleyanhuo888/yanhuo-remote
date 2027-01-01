@@ -168,7 +168,7 @@ func (c *hostAgentClient) relayedTRPCURL(prefix, procedure string) (string, erro
 func hostTRPCMethod(procedure string) string {
 	switch procedure {
 	case "createSession", "prompt", "cancelTurn", "removeQueuedPrompt", "steerQueuedPrompt", "updateQueuedPrompt", "resumeQueue", "respondToUsageLimit", "stopBackgroundTask", "steerSubagent", "backgroundSubagent", "respondToApproval", "closeSession", "setMode", "setConfigOption", "forkSession", "rewindSession", "undoTurnFiles",
-		"project.create", "project.update", "workspaces.create", "workspace.update", "settings.agentConfigs.add", "settings.agentConfigs.update", "settings.agentConfigs.remove", "settings.agentConfigs.reorder", "settings.agentConfigs.restoreDefault", "settings.agentConfigs.resetToDefaults", "agents.yanhuoCoderEngineSet":
+		"project.create", "project.update", "workspaces.create", "workspaces.createSession", "workspace.update", "agents.run", "sessions.create", "panes.newTab", "settings.agentConfigs.add", "settings.agentConfigs.update", "settings.agentConfigs.remove", "settings.agentConfigs.reorder", "settings.agentConfigs.restoreDefault", "settings.agentConfigs.resetToDefaults", "agents.yanhuoCoderEngineSet":
 		return http.MethodPost
 	default:
 		return http.MethodGet
@@ -274,10 +274,14 @@ func (c *hostAgentClient) workspace(ctx context.Context, workspaceID string) (*h
 }
 
 type hostAgentConfig struct {
-	ID       string `json:"id"`
-	PresetID string `json:"presetId"`
-	Label    string `json:"label"`
-	Command  string `json:"command"`
+	ID                 string `json:"id"`
+	PresetID           string `json:"presetId"`
+	Label              string `json:"label"`
+	Command            string `json:"command"`
+	AcpEnabled         bool   `json:"acpEnabled"`
+	AcpCommand         string `json:"acpCommand"`
+	AcpProtocolVersion string `json:"acpProtocolVersion"`
+	AcpDefaultModeID   string `json:"acpDefaultModeId"`
 }
 
 func hostCommandExecutable(command string) string {
@@ -311,6 +315,9 @@ func hostChatLaunchPresetID(presetID, command string) string {
 }
 
 func selectHostWorkspaceAgentConfig(configs []hostAgentConfig, target botExecutionTarget) (*hostAgentConfig, error) {
+	if err := applyCustomAcpHarnessTarget(&target); err != nil {
+		return nil, err
+	}
 	if target.AgentConfigID == "" {
 		return nil, nil
 	}
@@ -319,6 +326,18 @@ func selectHostWorkspaceAgentConfig(configs []hostAgentConfig, target botExecuti
 			continue
 		}
 		selected := &configs[index]
+		if configID := parseCustomAcpHarness(target.Harness); configID != "" {
+			if selected.ID != configID {
+				return nil, fmt.Errorf("agentConfigId %q must equal custom ACP config id %q", target.AgentConfigID, configID)
+			}
+			if isBuiltinHostAgentPreset(selected.PresetID) {
+				return nil, fmt.Errorf("host agent configuration %q is a builtin preset %q and cannot use custom ACP harness %q", selected.ID, selected.PresetID, target.Harness)
+			}
+			if !selected.AcpEnabled {
+				return nil, fmt.Errorf("host agent configuration %q is not enabled for custom ACP", selected.ID)
+			}
+			return selected, nil
+		}
 		requiredPreset := hostHarnessPresetID(target.Harness)
 		actualPreset := hostChatLaunchPresetID(selected.PresetID, selected.Command)
 		if actualPreset != requiredPreset {
@@ -330,6 +349,9 @@ func selectHostWorkspaceAgentConfig(configs []hostAgentConfig, target botExecuti
 }
 
 func hostWorkspaceAgentConfig(ctx context.Context, client *hostAgentClient, target botExecutionTarget) (*hostAgentConfig, int, error) {
+	if err := applyCustomAcpHarnessTarget(&target); err != nil {
+		return nil, 0, err
+	}
 	if target.AgentConfigID == "" {
 		return nil, 0, nil
 	}

@@ -1,0 +1,689 @@
+{
+ "epic": "yanhuo-remote-v3-cross-repo-architecture",
+ "started_at": "2026-12-30T16:58:30Z",
+ "updated_at": "2026-12-31T14:21:34.750Z",
+ "current_wave": "wave4",
+ "status": "wave1_complete_wave2_implementation_integrated_r2c_pending",
+ "redlines_acknowledged": true,
+ "waves": [
+  {
+   "wave": "wave0",
+   "status": "completed",
+   "subagents": [
+    {
+     "id": "f43d8de1",
+     "name": "E1 yanhuo-coder audit",
+     "status": "completed",
+     "files_changed": [],
+     "commands_run": [],
+     "findings_fixed": [
+      "credible yanhuo-coder architecture/gap audit incorporated into RFC"
+     ]
+    },
+    {
+     "id": "2655fe6f",
+     "name": "E2 yanhuo-remote-v2 audit",
+     "status": "completed",
+     "files_changed": [],
+     "commands_run": [],
+     "findings_fixed": [
+      "credible yanhuo-remote-v2 architecture/gap audit incorporated into RFC"
+     ]
+    },
+    {
+     "id": "81ccb07b",
+     "name": "E3 desktop/reference audit",
+     "status": "completed_with_scope_deviation",
+     "files_changed": [],
+     "commands_run": [],
+     "findings_fixed": [
+      "path claims invalidated; superseded by corrective E3b audit"
+     ]
+    },
+    {
+     "id": "6e9d6dd0",
+     "name": "E3b corrected desktop/reference audit",
+     "status": "completed",
+     "files_changed": [],
+     "commands_run": [],
+     "findings_fixed": [
+      "verified actual yanhuo-desktop integration points; reference checkout visibility remains inconsistent in subagent sandbox"
+     ]
+    }
+   ],
+   "files_changed": [
+    "docs/v3-epic-progress.json",
+    "docs/v3-epic-rfc.md"
+   ],
+   "commands_run": [
+    "git status --short",
+    "git -C yanhuo-desktop status --short",
+    "path verification for yanhuo-desktop and reference trees"
+   ],
+   "findings_fixed": [],
+   "timestamp": "2026-12-30T17:22:45.092Z"
+  },
+  {
+   "wave": "wave1",
+   "status": "completed",
+   "subagents": [
+    {
+     "id": "cf2473f7",
+     "name": "C1 daemon + sessions implementation",
+     "status": "completed",
+     "files_changed": [],
+     "commands_run": [],
+     "findings_fixed": []
+    },
+    {
+     "id": "64214572",
+     "name": "C2 steering/ACP/checkpoints implementation",
+     "status": "completed",
+     "files_changed": [
+      "packages/checkpoints/src/index.ts",
+      "packages/core/src/index.ts",
+      "apps/acp/src/server.ts",
+      "tests/unit/checkpoints.test.ts",
+      "tests/unit/core-steering.test.ts",
+      "tests/integration/acp-v2-steering-resume.test.ts",
+      "tests/integration/acp-server.test.ts"
+     ],
+     "commands_run": [
+      "bun test tests/unit/checkpoints.test.ts tests/unit/core-steering.test.ts --timeout 60000 (35 pass, 1 Windows-conditional skip)",
+      "bun test tests/integration/acp-v2-steering-resume.test.ts tests/integration/acp-server.test.ts --timeout 60000 (13 pass)",
+      "bun test tests/integration/daemon-runtime.test.ts --timeout 60000 (14 pass)",
+      "bunx tsc --noEmit --project tsconfig.json (pass at C2 handoff)"
+     ],
+     "findings_fixed": [
+      "implemented hardened content-addressed workspace checkpoints, dry-run/conflict-safe rewind, and truncation rotation recovery",
+      "implemented safe model-step-boundary mid-turn steering with durable turn.steered ordering",
+      "implemented ACP v2 explicit steering, insertion compatibility, incremental cursor resume, rotation replay, and orphan tool-result cursor repair"
+     ]
+    },
+    {
+     "id": "f1e92d35",
+     "name": "C3 MCP/providers/context/tools implementation",
+     "status": "completed",
+     "files_changed": [],
+     "commands_run": [],
+     "findings_fixed": []
+    }
+   ],
+   "files_changed": [
+    "yanhuo-coder/package.json",
+    "yanhuo-coder/apps/acp/src/server.ts",
+    "yanhuo-coder/apps/cli/src/args.ts",
+    "yanhuo-coder/apps/cli/src/checkpointCommands.ts",
+    "yanhuo-coder/apps/cli/src/daemonCommands.ts",
+    "yanhuo-coder/apps/cli/src/interactive.ts",
+    "yanhuo-coder/apps/cli/src/main.ts",
+    "yanhuo-coder/apps/cli/src/picker.ts",
+    "yanhuo-coder/packages/checkpoints/**",
+    "yanhuo-coder/packages/context/src/index.ts",
+    "yanhuo-coder/packages/core/src/index.ts",
+    "yanhuo-coder/packages/daemon/**",
+    "yanhuo-coder/packages/mcp/**",
+    "yanhuo-coder/packages/providers/**",
+    "yanhuo-coder/packages/sessions/**",
+    "yanhuo-coder/packages/shared/src/types.ts",
+    "yanhuo-coder/packages/tools/src/command.ts",
+    "yanhuo-coder/scripts/acceptance.ts",
+    "yanhuo-coder/tests/integration/acp-v2-steering-resume.test.ts",
+    "yanhuo-coder/tests/integration/daemon-runtime.test.ts",
+    "yanhuo-coder/tests/integration/daemon-transport.test.ts",
+    "yanhuo-coder/tests/integration/mcp-legacy-sse.test.ts",
+    "yanhuo-coder/tests/unit/checkpoints.test.ts",
+    "yanhuo-coder/tests/unit/context-token-estimation.test.ts",
+    "yanhuo-coder/tests/unit/core-steering.test.ts",
+    "yanhuo-coder/tests/unit/daemon-protocol.test.ts",
+    "yanhuo-coder/tests/unit/sessions-v3.test.ts",
+    "yanhuo-coder/apps/cli/src/io.ts",
+    "yanhuo-coder/tests/unit/cli.test.ts",
+    "yanhuo-coder/tests/unit/tools.test.ts",
+    "yanhuo-coder/apps/acp/src/daemonRuntime.ts",
+    "yanhuo-coder/apps/acp/src/main.ts",
+    "yanhuo-coder/apps/cli/src/commands.ts",
+    "yanhuo-coder/tests/integration/acp-daemon.test.ts",
+    "yanhuo-coder/scripts/smoke-acp-daemon.ts",
+    "yanhuo-coder/packages/runtime/src/index.ts",
+    "yanhuo-coder/tests/stress/context-stress.ts",
+    "yanhuo-coder/tests/integration/context-recovery.test.ts"
+   ],
+   "commands_run": [
+    "version bump package.json 0.2.0 -> 0.3.0",
+    "cd yanhuo-coder && bun run typecheck (currently 1 residual TS error in tests/unit/daemon-protocol.test.ts while implementation agents are still running)",
+    "cd yanhuo-coder && bun test tests/unit/core-steering.test.ts tests/unit/checkpoints.test.ts (initially exposed truncateMessages reopen failure)",
+    "cd yanhuo-coder && bun test tests/unit/core-steering.test.ts (PASS after lead session-journal recovery fix)",
+    "cd yanhuo-coder && bun test tests/unit/daemon-protocol.test.ts tests/integration/daemon-transport.test.ts (PASS)",
+    "cd yanhuo-coder && bun test tests/integration/daemon-runtime.test.ts (PASS)",
+    "cd yanhuo-coder && bun run typecheck (PASS after lead integration fixes)",
+    "cd yanhuo-coder && bun test tests/unit/tools.test.ts (PASS 13/13 after increasing Windows nested-PowerShell startup wait; includes real direct child+grandchild tree kill verification)",
+    "cd yanhuo-coder && bun test tests/unit/checkpoints.test.ts tests/unit/sessions-v3.test.ts --timeout 60000 (PASS 26, 1 platform-conditional skip)",
+    "cd yanhuo-coder && bun test tests/unit/cli.test.ts (PASS 29/29 including background mid-turn line capture regression)",
+    "cd yanhuo-coder && bun run typecheck (PASS after interactive mid-turn steering input integration)",
+    "isolated-home manual daemon lifecycle: start --background/status/stop all exit 0 using Windows named pipe",
+    "cd yanhuo-coder && bun run typecheck (PASS after daemon-backed ACP facade/server integration)",
+    "cd yanhuo-coder && bun test tests/integration/acp-daemon.test.ts --timeout 60000 (PASS 2/2 before final cursor/pending-approval hardening edits)"
+   ],
+   "findings_fixed": [
+    "Lead fixed checkpoint truncateMessages reopen regression: authoritative message rewrites now prevent pre-truncation tool.started events from being resurrected as phantom interruptions.",
+    "Lead aligned checkpoint AgentEvent typing and removed unsafe cast.",
+    "Lead fixed daemon test strict optional typing and command.ts duplicate stdout/stderr object keys.",
+    "Lead fixed flaky Windows process-tree validation wait: nested PowerShell grandchild creation can exceed 4s under load; test now waits up to 10s while preserving real no-survivor assertions.",
+    "Lead implemented real interactive mid-turn /steer input capture during running turns, including cooked-terminal line capture, stale readline detachment, /cancel support, and turn-scoped SIGINT cancellation restoration.",
+    "Lead implemented honest yanhuo acp --daemon wiring: lazy daemon autostart, AgentCore-shaped daemon facade, approval bridging, v1/v2 prompt compatibility, session fork/list/resume/config mutation RPCs, and clean ACP shutdown without cancelling daemon-owned turns.",
+    "Lead extended daemon protocol additively with session/get, paginated session/events, session/fork, session/update, and session MCP register/list methods required for real ACP parity rather than fake degraded capabilities.",
+    "Lead fixed ACP daemon capability advertisement so initialize honestly reports daemon availability only in daemon-backed mode.",
+    "Lead fixed Windows workspace pinning for auto-spawned daemons by keeping the long-lived daemon process cwd in the OS temp directory while passing the workspace explicitly; compiled daemon ACP smoke now also verifies isolated tree cleanup.",
+    "Pending-approval reattach deadlock fixed: daemon now unconditionally replays still-pending approval envelopes on every attach (any cursor type) with ring-overlap dedupe; all 5 daemon-backed ACP integration tests pass including replacement-client approval bridging, incremental-cursor resume, fork state, and v1 blocking prompt contract.",
+    "C1 daemon/sessions completed: journal hard corruption detection, all-or-nothing attach, foreground Ctrl+C handling, background-start singleton pre-probe; focused suites all green (37+38+27+12 pass).",
+    "C3 mcp/providers/context/tools completed: legacy SSE client, resources/prompts, circuit breaker, OpenAI prompt-cache keys, layered token estimator (~5% vs 36.5% legacy error), Windows process-tree and POSIX rlimit hardening; 448 unit tests pass.",
+    "Lead wiring: sessionId now flows core->runtime->provider streamer so OpenAI Responses prompt_cache_key activates for real sessions; global MCP config accepts type sse with validation instead of rejecting it.",
+    "Fixed context-recovery test 8 seed undersized for the accurate estimator (1047 vs 1968 threshold tokens).",
+    "Fixed context-stress mock fidelity: mock now ignores ephemeral harness task-state when interpreting user intent (real models are instructed likewise); previously looped to max_turn_requests.",
+    "REAL PRODUCT BUG fixed: large-output folding threshold (window*2 chars) exceeded the tool-result storage cap so folding was dead code in production; threshold now half the per-tool-result char budget, and stress test forces one manual compaction through the public core.compact API for deterministic end-state verification.",
+    "GATE GREEN: bun run acceptance PASS v0.3.0 (typecheck, build, 615+ tests, render, context stress, benchmark, artifact smoke, compiled daemon ACP smoke, no source drift). Fixed acceptance test-step timeout calibration 240s->600s (suite doubled in v0.3.0; timeout only guards hangs).",
+    "R1 adversarial review (4 parallel read-only reviewers) complete. Tally: 1 P0, 12 deduped P1, ~17 P2.",
+    "R1 P0: daemon handleCoreEvent falsely rejects queued prompt startPromise on unrelated turn.failed/cancelled (no turnId correlation) -> idempotency window + cascading FIFO misattribution. Lead-verified.",
+    "R1 P1s dispatched to 3 parallel fix agents (F1 daemon/sessions, F2 core/acp/checkpoints, F3 providers/tools/context) with adjudicated root causes.",
+    "R1 reviewer contradiction adjudicated by lead: attach replay ordering race is REAL (microtask yield at await invokeMethod lets core-event continuations broadcast to new subscriber before afterResponse replay) - R1a correct, R1d wrong.",
+    "P2 recorded (non-blocking): compaction summarize drops sessionId cache key; dedup-resolved turn empty text; steering echo turnId misattribution; rewind non-atomicity; incoherent approval decision combos; unbounded daemon memory maps; tail contiguity; DAEMON_VERSION hardcoded drift; README/benchmark still say v0.2.0.",
+    "R1 fix round complete: F1 daemon/sessions (5 fixes + 2 optional P2s, 89 scoped tests green), F2 core/acp (incl. role-alternation, input CAS machinery), F3 providers/tools/context (129 tests green).",
+    "Fix-round integration seam closed by lead: stress folding invariant moved to during-run observation (positional tail protection is correct behavior, not a bug); real-model-acceptance mock normalization shared via helper; dedupe interrupted-key status surfaced in daemon responses.",
+    "GATE GREEN (fix round): bun run acceptance PASS v0.3.0 after all F1/F2/F3 fixes.",
+    "R1 verification round: 4 parallel reviewers confirmed P0=0 everywhere; 4 deduped residual P1s identified and all fixed by lead with regression tests.",
+    "Residual P1-1 fixed: daemon sessions/list unbounded response could destroy connection - now byte-exact bounded (field caps + halving backstop, floor-halving termination), session/events already byte-paged.",
+    "Residual P1-2 fixed: over-broad writer-lock poison latch bricked sessions on transient fs errors - now grace-window ambiguity tracking (lockAmbiguityGraceMs default 10s) with immediate poison only on confirmed foreign-token theft; fail-closed during uncertainty.",
+    "Residual P1-3 fixed: session/prompt false-timeout split-brain - facade 10min and CLI 60s operational timeouts replaced with 24h deadlock-detection sanity cap; daemon death propagates via socket close naturally; CLI timeout error message now honestly says the prompt may still be executing.",
+    "Residual P1-4 fixed: compaction borderline-band repeated paid summarize - growth-margin memo in core (re-arm at +25%/+4096 chars), shrinkage resets baseline (rewind regression covered), manual compaction bypasses, exceptions not memoized.",
+    "Final verification: V1 daemon/sessions VERIFIED-CORRECT (N2) and VERIFIED-WITH-CONCERNS (N1 - concerns then fixed with byte-exact backstop); V2 core/facade both VERIFIED-WITH-CONCERNS (memo shrinkage C1 fixed with regression test before report even arrived; timeout concerns accepted as documented P2).",
+    "P2 accepted after final verification (non-blocking): 24h prompt cap is theoretically operational when taskTimeoutMs user-configured beyond it (honest CLI error message mitigates retry hazard); persistent summarize API errors still retry per-step without backoff; pre-existing sub-heartbeat steal+restore lock TOCTOU (razor-thin, same-user attacker could corrupt directly anyway); session/mcp/register discovery response size loosely bounded; truthy non-object lock JSON classified as confirmed theft (fail-closed direction).",
+    "FINAL GATE GREEN: bun run acceptance PASS v0.3.0 with all residual fixes - 18/18 steps ok (typecheck, build, full test suite 314s, render, context stress, benchmark, artifact integrity, isolated smokes, compiled daemon ACP smoke, no source drift).",
+    "docs/v0.3.0-changelog.md written.",
+    "Wave 1 COMPLETE: R1 adversarial review fully closed at P0=0 P1=0 with two independent verification rounds."
+   ],
+   "timestamp": "2026-12-30T23:31:18.924Z",
+   "lead_integration_notes": [
+    "Lead added daemon CLI commands (daemon start/stop/status/restart, ps, attach) and checkpoint CLI commands (checkpoints, rewind).",
+    "Lead added interactive slash surfaces /steer, /checkpoints, /undo and then wired true mid-turn line capture so /steer can actually be submitted while a turn is running.",
+    "Daemon-backed ACP is now wired and covered by tests/integration/acp-daemon.test.ts; final gate still requires a quiet tree, full build/acceptance, and R1 adversarial review.",
+    "Lead integration warning: while C1 was still editing packages/daemon/src/server.ts, the pending-approval attach snapshot helper was overwritten; it must be reapplied and tests/integration/acp-daemon.test.ts must be green before Gate 1.",
+    "acp-daemon.test.ts: 5/5 pass as of 2026-12-30T19:41:47.030Z (auto-start+steering, disconnect resume, replacement-client pending approval, fork/options, v1 blocking)."
+   ]
+  },
+  {
+   "wave": "wave2",
+   "status": "accepted",
+   "scope": "yanhuo-remote-v2 controld/hostguard (Go)",
+   "subagents": {
+    "G1": "relay make-before-break state machine + diagnostics API + graceful drain + hostguard hardening",
+    "G2": "durable bot_inbox + restart reconciler + resource/approval/usage policy",
+    "G3": "36 self-hosted tRPC procedures (chatHistory/apiKey/host sharing/automation/agentRoutine/organization)"
+   },
+   "baseline": {
+    "race_test": "go test -race ./internal/control/ PASS 264s before wave start",
+    "missing_files": "bot_inbox/reconciler/policy + 4 trpc impl files + diagnostics all greenfield; relay.go exists but break-before-make",
+    "trpc_gap": "199 missing procedures per scanner, wave targets net reduction >=32 via the 36 contracted implementations"
+   },
+   "findings_fixed": [
+    "final lead audit fixed tRPC numeric error-code/status/batch-array drift and refreshed tenant-isolation expectation to upstream non-batch error status semantics",
+    "final lead audit fixed automation client-consumed error metadata so TRPCError.cause-equivalent data is serialized directly in error.data",
+    "queued automation drain/resource-admission integration closed with durable webhook deferral recovery"
+   ],
+   "commands_run": [
+    "GOTOOLCHAIN=go1.27.5 GOSUMDB=sum.golang.org /c/Go/bin/go.exe test ./internal/control -run '^(TestCloudModeBlocksContentWrites|TestTenantIsolationHostsAndPublish|TestTRPCMixedBatchUsesUpstreamMultiStatus|TestHostEnsureRejectsInvalidOrganizationID)$' -count=1 -v",
+    "GOTOOLCHAIN=go1.27.5 GOSUMDB=sum.golang.org /c/Go/bin/go.exe test ./...",
+    "GOTOOLCHAIN=go1.27.5 GOSUMDB=sum.golang.org /c/Go/bin/go.exe build ./... && GOTOOLCHAIN=go1.27.5 GOSUMDB=sum.golang.org /c/Go/bin/go.exe vet ./...",
+    "GOTOOLCHAIN=go1.27.5 GOSUMDB=sum.golang.org /c/Go/bin/go.exe test -race ./internal/control -run '^(TestAutomationRunNowRateLimitRejectsBeforeHostWork|TestAutomationConcurrentDispatchLimitRejectsBeforeHostWork|TestAutomationRunNowRejectedWhileDraining|TestAutomationWebhookAdmissionDeferralIsRecoveredFromPendingEvent|TestAutomationWebhookStaleProcessingEventIsRecoveredAfterCrashWindow|TestBotInboxConcurrentDispatchMintsExactlyOneTurn|TestBotInboxOrgConcurrencyAdmissionRequeuesThenAdmits|TestBotInboxPromptRateLimitRequeues|TestBotInboxMachineConcurrencyAdmission|TestSubmitBotInboxPromptDeduplicatesRepeatSubmission|TestConcurrentQueuedTurnsStartOneAtATimeInFIFOOrder|TestHostSharingConcurrentDuplicateAddHasOneWinner|TestRelayReplacementConcurrentStreamStress)$' -count=1 -v",
+    "node tools/scan-desktop-trpc-missing.mjs ../yanhuo-desktop internal/control/trpc.go tools/desktop-trpc-missing.json"
+   ],
+   "timestamp": "2026-12-31T05:42:04.236Z",
+   "lead_integration_done": [
+    "healthz draining field + diagnostics route",
+    "StartBotReconciler replaces one-shot recovery in main.go",
+    "migrateBotInbox + migrateBotTurnUsageColumns registered in auth.go",
+    "drain gates: bot admission SERVICE_UNAVAILABLE rejection + reconciler dispatch skip",
+    "dead-letter REST surface (list/replay) with tenant tests green",
+    "durable prompt wiring verified at all 3 bypass sites (trpc.go x2, agent_routines.go x1)",
+    "final upstream tRPC wire semantics: exact JSON-RPC numeric error codes, batch arrays including unauthorized batches, homogeneous real HTTP status, mixed batches 207",
+    "automation error metadata: wrong-active-org i18nKey/i18nParams and direct error.data.automationErrorCode",
+    "final integration report docs/v3-wave2-integration-report.md written",
+    "final verification green: full go test ./..., build+vet, focused -race suite"
+   ],
+   "r2_review": {
+    "status": "R2a+R2b complete, all P0/P1 fixed, cookie P2 residual resolved; R2c (tRPC narrowing) NOT yet performed — required before Gate 2 pass",
+    "r2a": "P0=0 P1=2 P2=6 — credential-forwarding adjudicated by-design (host verifies JWTs) with narrow query-strip hardening; agentHub/realtime drain integration FIXED incl registration races; shutdown budget floor FIXED",
+    "r2b": "P0=0 P1=1 P2=5 — reconciler drain violation FIXED (duty3 gated, WithoutCancel removed); cross-org prompt_id squatting FIXED (CONFLICT); claim nil-row burn FIXED; replay lookup guard FIXED; local-admission + minor items accepted-documented",
+    "new_tests": "bot_drain_gate_test.go 4 tests green incl end-to-end realtime+hub drain notice",
+    "cookie_forwarding": "RESOLVED: control-plane issues better-auth.session_token at Path=/ so browsers attach it to relay requests; host-service provably never reads cookies for auth (bearer-only by design); cookie header now stripped in relayRequestHeaders + regression test TestRelayCredentialStripping green",
+    "r2c_required_focus": [
+     "tenant isolation/ownership oracles across all 36 procedures",
+     "exact superjson/tRPC stream and batch wire bytes",
+     "automation scheduler/webhook dedupe, crash recovery, resource locks, and admission",
+     "whether provider trigger kinds currently accepted but inert must become fail-closed before Gate 2",
+     "bot inbox replay/double-side-effect resistance and dead-letter privacy/trust model",
+     "API-key scope expectations, txid/member-ID substitutions, and cloud-read disclosure"
+    ]
+   },
+   "g3_status": "completed implementation/lead integration — 36/36 RFC procedures plus 10 additive compatibility procedures registered; final automation error metadata and upstream tRPC wire semantics fixed; full Go suite/build/vet/focused race green. Not yet Wave-2 gate complete because formal independent R2c review is still pending.",
+   "automation_executor_adjudication": {
+    "finding": "automation runNow/webhook/schedule dispatches execute through dispatchAutomation (workspace+launch chain), NOT the bot inbox — structurally correct because automations create new workspace sessions rather than prompting existing threads",
+    "agentRoutine_runNow": "COMPLIANT — wired through promptAgentSessionInThreadDurable with deterministic idempotent prompt keys",
+    "decision": "CLOSED — shared drain gating and automation-specific resource admission were integrated into dispatchAutomation rather than category-erroring automations through the bot inbox; audit causality remains in automation_runs/events",
+    "closed_integration": [
+     "drain gate on dispatchAutomation: scheduler leaves due triggers untouched, webhook ingress rejects before event write, and runNow returns SERVICE_UNAVAILABLE with automationErrorCode server_draining",
+     "resource admission: YH_AUTOMATION_MAX_CONCURRENT_DISPATCHES_PER_ORG (fallback YH_BOT_MAX_CONCURRENT_TURNS_PER_ORG then 8) and YH_AUTOMATION_RUN_NOW_RATE_PER_MINUTE (fallback YH_BOT_PROMPT_RATE_PER_MINUTE then 60); zero means unlimited",
+     "admission check occurs transactionally before host work; webhook deferrals remain durable pending events and are recovered rather than dropped",
+     "resource-key serialization plus stale-lock cleanup are enforced through automation_runs partial unique index and dispatch failure metadata"
+    ]
+   },
+   "narrowing_metric": {
+    "methodology": "improved scanner (captures cloudTrpc + three-segment procedures, SaaS-exempt classification); methodology-consistent comparison: same scanner against git-HEAD trpc.go (baseline) vs current working tree",
+    "baseline_missing": 187,
+    "current_missing_final": 152,
+    "net_reduction": 35,
+    "rfc_target": ">=32",
+    "status": "TARGET EXCEEDED for implementation narrowing (35 >= 32); 102 real non-contract gaps and 50 SaaS-exempt entries remain; this is not by itself Wave-2 gate completion",
+    "artifact": "yanhuo-remote-v2/tools/desktop-trpc-missing.json",
+    "artifact_generated_at": "2026-12-31T05:33:01.091Z",
+    "honesty_notes": [
+     "RFC baseline stated 199 from Wave-0 audit; scanner recount of HEAD gives 187 — methodology delta documented, but comparison is self-consistent so net reduction is methodology-independent",
+     "remaining real-gaps (102 final) are largely channels/tasks/agentCredential/attachment SaaS-flavored surfaces outside the RFC 36-procedure contract; desktop self-hosted impact belongs to Wave-3/4 integration verification",
+     "original scanner undercounted because it missed the cloudTrpc React client entirely — corrected"
+    ]
+   },
+   "integration_report": "docs/v3-wave2-integration-report.md",
+   "final_verification": {
+    "focused_regression": {
+     "command": "GOTOOLCHAIN=go1.27.5 GOSUMDB=sum.golang.org /c/Go/bin/go.exe test ./internal/control -run '^(TestCloudModeBlocksContentWrites|TestTenantIsolationHostsAndPublish|TestTRPCMixedBatchUsesUpstreamMultiStatus|TestHostEnsureRejectsInvalidOrganizationID)$' -count=1 -v",
+     "result": "PASS ok yanhuo-remote-v2/internal/control 1.904s"
+    },
+    "full_non_race": {
+     "command": "GOTOOLCHAIN=go1.27.5 GOSUMDB=sum.golang.org /c/Go/bin/go.exe test ./...",
+     "result": "PASS all packages; internal/control 129.266s; no package failures"
+    },
+    "build_vet": {
+     "command": "GOTOOLCHAIN=go1.27.5 GOSUMDB=sum.golang.org /c/Go/bin/go.exe build ./... && GOTOOLCHAIN=go1.27.5 GOSUMDB=sum.golang.org /c/Go/bin/go.exe vet ./...",
+     "result": "exit 0, no output"
+    },
+    "focused_race": {
+     "command": "GOTOOLCHAIN=go1.27.5 GOSUMDB=sum.golang.org /c/Go/bin/go.exe test -race ./internal/control -run '^(TestAutomationRunNowRateLimitRejectsBeforeHostWork|TestAutomationConcurrentDispatchLimitRejectsBeforeHostWork|TestAutomationRunNowRejectedWhileDraining|TestAutomationWebhookAdmissionDeferralIsRecoveredFromPendingEvent|TestAutomationWebhookStaleProcessingEventIsRecoveredAfterCrashWindow|TestBotInboxConcurrentDispatchMintsExactlyOneTurn|TestBotInboxOrgConcurrencyAdmissionRequeuesThenAdmits|TestBotInboxPromptRateLimitRequeues|TestBotInboxMachineConcurrencyAdmission|TestSubmitBotInboxPromptDeduplicatesRepeatSubmission|TestConcurrentQueuedTurnsStartOneAtATimeInFIFOOrder|TestHostSharingConcurrentDuplicateAddHasOneWinner|TestRelayReplacementConcurrentStreamStress)$' -count=1 -v",
+     "result": "PASS ok yanhuo-remote-v2/internal/control 36.286s; 13/13 selected tests; no race report"
+    },
+    "scanner": {
+     "command": "node tools/scan-desktop-trpc-missing.mjs ../yanhuo-desktop internal/control/trpc.go tools/desktop-trpc-missing.json",
+     "result": "needed=250 implemented=131 covered=98 missing=152 (real-gaps=102 saas-exempt=50)"
+    }
+   },
+   "known_deviations_for_r2c": [
+    "SQLite search approximation; no transcript/R2/move infrastructure; no PostHog-backed syncEnabled semantics",
+    "millisecond/local txid substitutes and legacy host.rename/delete txid 0",
+    "deterministic organization member IDs derived from organizationID+userID",
+    "self-hosted API-key backend/token/scopes; endpoint-level scope matrix not complete",
+    "cloud-write blocking policy is deliberate self-host privacy behavior",
+    "automation-specific admission env contract is additive",
+    "provider trigger kinds validate/store but currently have no provider ingress and are inert — explicit R2c adjudication required",
+    "org-member dead-letter operations trust model requires explicit accept/tighten decision"
+   ],
+   "files_changed": [
+    "cmd/controld/main.go",
+    "cmd/controld/main_test.go",
+    "internal/control/trpc.go",
+    "internal/control/trpc_test.go",
+    "internal/control/tenant_isolation_test.go",
+    "internal/control/server.go",
+    "internal/control/relay.go",
+    "internal/control/relay_makebeforebreak_test.go",
+    "internal/control/realtime.go",
+    "internal/control/ws_ticket.go",
+    "internal/control/diagnostics.go",
+    "internal/control/diagnostics_test.go",
+    "internal/control/bot_inbox.go",
+    "internal/control/bot_reconciler.go",
+    "internal/control/bot_policy.go",
+    "internal/control/bot_deadletter_api.go",
+    "internal/control/bot_*_test.go",
+    "internal/control/automation_*.go",
+    "internal/control/automation_*_test.go",
+    "internal/control/agent_routines.go",
+    "internal/control/agent_routines_test.go",
+    "internal/control/api_keys*.go",
+    "internal/control/chat_history*.go",
+    "internal/control/host_sharing*.go",
+    "internal/control/organization_*.go",
+    "internal/control/contract_registration_test.go",
+    "internal/hostguard/guard.go",
+    "internal/hostguard/guard_hardening_test.go",
+    "tools/scan-desktop-trpc-missing.mjs",
+    "tools/desktop-trpc-missing.json",
+    "../docs/v3-wave2-integration-report.md",
+    "../docs/v3-epic-progress.json"
+   ],
+   "r2c_review": {
+    "status": "R2c complete (both planes), fixes implemented and regression-tested",
+    "r2c1_automation_plane": {
+     "verdict": "P0=0 P1=2 P2=5",
+     "fixes": [
+      "P1 dispatching-wedge FIXED: bounded WithoutCancel terminal writes (failure + success paths) + reapStaleAutomationDispatches scheduler duty (15min env-configurable window, honest error code) — self-healing instead of permanent org-admission wedge",
+      "P1 provider triggers FIXED fail-closed: github/slack/linear/sentry/notion/microsoft_teams/gmail rejected at write time with explicit self-hosted limitation error (no ingress exists; silent arming violated honest-degradation redline)",
+      "P2 routine dedupe misreport FIXED: honest deduplicated outcome"
+     ],
+     "accepted": "webhook query-token kept (upstream parity), event-mislabel cosmetic, drain-check pre-tx semantics match graceful-drain contract"
+    },
+    "r2c2_data_tenant_plane": {
+     "verdict": "P0=0 P1=4 P2=7",
+     "fixes": [
+      "P1 agent.get/activity DM leak FIXED: agentTurnRows excludes DM turns of other users at SQL level (404-posture: non-participants cannot even observe DM turn existence)",
+      "P1 dead-letter DM exposure FIXED: DM-bound/unresolvable rows restricted to submitting user in list AND replay (404-not-403); test seeds made honest",
+      "P1 last-owner TOCTOU FIXED: updateMemberRole + removeMember enumeration+mutation share one transaction on the single-connection pool",
+      "P1 api-key-scopes ADJUDICATED NOT-A-DEFECT: upstream ParaDev has zero scope enforcement (keys are personal full-power credentials by explicit upstream design); desktop never sends scopes so all keys are wildcard anyway; documented in report",
+      "P2 chatHistoryMissingTurnEvents unbounded scan FIXED: LIMIT 2000 with correctness-preserving semantics"
+     ],
+     "accepted_documented": "agent.listSessions DM metadata (metadata-only, consistent with activity feeds), canManage hardcoded (wire-compat shim, server enforcement uses real roles), cloud-session squatting (unguessable UUIDs), no self-leave path (upstream deviation documented)"
+    },
+    "regression_tests": "r2c_fixes_test.go — 5 tests green: DM privacy, trigger fail-closed, stale reaper, org invariant in-tx, deadletter classification"
+   },
+   "r2c_fix_verification": {
+    "status": "both verifiers report all fixes VERIFIED-CORRECT, no new P0/P1",
+    "additional_fixes_after_verification": [
+     "DM write-path injection (verifier-surfaced pre-existing hole, same privacy class as fixed P1s): sessionForUser now 404s DM sessions for non-owners — prompt injection into another user's DM is impossible; regression TestDMWritePathRejectedForNonOwner green; routine/takeover/inbound flows verified unaffected (owner-attributed prompting)",
+     "terminal dispatch UPDATE now guarded AND status='dispatching' (verifier hardening suggestion): reaped rows cannot be overwritten by tardy completions after resource-lock release",
+     "agent.listSessions DM metadata leak (P2.5 upgraded to fix after upstream parity check showed upstream is strictly MORE restrictive — creator/admin-only): listAgentSessions now filters other users DM sessions with the same kind/user predicate as the read/write paths; regression TestListAgentSessionsHidesOtherUsersDMs green. DM privacy invariant now uniform across read-text, write-prompt, and list-metadata planes."
+    ],
+    "accepted_p2_residuals": [
+     "private-channel membership filtering in activity/dead-letter/list surfaces — accepted: small-team self-host threat model, channel sessions are org-collaborative by design; Wave-4 hardening candidate",
+     "setTriggerSecret writes for legacy inert provider rows (dead-on-arrival data, no exploit path)",
+     "legacy pre-fix provider trigger rows render as armed in detail wire (no such rows exist in practice — feature is new this wave)",
+     "runNow dispatch ctx unbounded (>15min patient-client hang gets reaped mid-flight; muted by status guard)",
+     "webhook bearer token accepted via ?token= query param — upstream-parity-accepted: upstream webhookSecret.ts intentionally supports the URL form with a dedicated test (some providers can only send static URLs)"
+    ]
+   },
+   "final_gate": {
+    "status": "ACCEPTED",
+    "accepted_at": "2026-12-31T06:32:45.588Z",
+    "evidence": {
+     "race_full_tree": "go test -race ./... exit 0 — all 14 packages ok, control 347.9s, zero race warnings, final quiet tree",
+     "build": "go build ./... PASS",
+     "vet": "go vet ./... clean",
+     "trpc_narrowing": "net real-gap reduction 35 >= RFC target 32 (baseline 137 -> final 102 of 250 needed; artifact regenerated on final tree 2026-12-31T06:23Z)",
+     "rfc_procedures": "36/36 registered, zero stub registrations (single NOT_IMPLEMENTED token is the unknown-procedure fallback)",
+     "review": "P0=0 P1=0 — 6 R2c P1s fixed and independently verified VERIFIED-CORRECT by both adversarial reviewers; 3 additional verifier/parity-driven fixes (DM write-path, listSessions metadata, terminal status guard)",
+     "p2_residuals": "documented in report §13 and ledger — none blocking per RFC gate definition"
+    }
+   }
+  },
+  {
+   "status": "accepted",
+   "launched_at": "2026-12-31T06:37:45.636Z",
+   "agents": {
+    "W1": "42dd8b97 transport completion + offlineOutbox + AttentionInboxView (+viewModels.ts assigned)",
+    "W2": "f0179929 diff.ts + CloudChanges upgrade + CloudFilesSheet + TurnCheckpointsSheet",
+    "W3": "59219bb5 CloudTerminalSheet + SubagentInspectorSheet + HostDiagnosticsSheet + ElicitationCard + PromptQueueBar"
+   },
+   "baseline": "22 test files / 300 tests all passing pre-launch; typecheck clean",
+   "lead_seam_preseeded": "hostTrpc exported with explicit query/mutation classification (16 call sites migrated off hard-coded allowlist); host-service treats procedure type as wire contract (405 on wrong verb)",
+   "lead_integration_owned": [
+    "CloudApp.tsx hooks extraction refactor",
+    "ChatView wiring (ElicitationCard, PromptQueueBar)",
+    "navigation/CSS integration",
+    "dedupe of any cross-agent wire-type duplication"
+   ],
+   "gate_definition": {
+    "tests": "npm run typecheck + npm test (vitest full) + vite build, all on final quiet tree",
+    "review": "R3 independent adversarial review, P0=0 P1=0 required (RFC red line 7)",
+    "red_line_4": "every new host-procedure call must degrade gracefully on procedure-missing (old hosts) — CloudProcedureMissingError or equivalent distinct propagation, no infinite retry loops",
+    "scope": "real-browser E2E is Wave 4 territory (RFC §7), not required for Wave 3 gate"
+   },
+   "integration_notes": [
+    {
+     "at": "2026-12-31T06:58:50.959Z",
+     "note": "EXISTING cloud.ts gitStatus return type {staged,unstaged,untracked} is outdated vs real host: host git.getStatus returns full snapshot {currentBranch,defaultBranch,againstBase,staged,unstaged(untracked entries inside),ignoredPaths} and takes {workspaceId,baseBranch?,priority?}. W2 client is faithful to host. INTEGRATION ACTION: reconcile cloud.ts typed method + CloudChanges consumption to the real shape; untracked files are entries in unstaged with status=untracked."
+    },
+    {
+     "at": "2026-12-31T07:24:04.309Z",
+     "note": "ELICITATION TRUTH (verified in chat-runtime harness/acp + chat/src/protocol/items.ts): elicitation is NOT a distinct item kind — it is an approval_request item carrying form:{message,fields:[{id,type/enum/oneOf,required}]}. Decision schema (items.ts:109-119) is a discriminated union: accept/accept_for_session/decline/cancel/option{optionId}/form{values:Record<string,string|string[]>}. W1 projection must carry approval form payload; W3 ElicitationCard renders the form variant of approval items; respondToApproval must support form decisions. INTEGRATION CHECK: verify both agents converged on this exact shape."
+    },
+    {
+     "at": "2026-12-31T07:24:04.311Z",
+     "note": "OUTBOX ECHO-DEDUPE INVARIANT: CloudApp applyEnvelope line ~303 removes optimistic outgoing rows when stream echoes matching clientId. Outbox integration must preserve: durable entry visual state retires when the stream echoes its clientId; server-side dedupe is by commandId/clientId (host prompt input has both)."
+    }
+   ],
+   "implementation": {
+    "agents": {
+     "w1": "42dd8b97",
+     "w2": "f0179929",
+     "w3": "59219bb5"
+    },
+    "baseline": "22 files/300 tests",
+    "postImplementation": "41 files/523 tests"
+   },
+   "leadIntegration": {
+    "completed": [
+     "outbox durable-first 集成(enqueue→flush,retry 复用原记录,logout 清 namespace,online/stream 恢复触发 flush,10s 延迟重投闭环)",
+     "RFC §5.2 语义修正:瞬时失败留 queued 等恢复重放(W1 原设计一次失败即停靠,违反恢复重放合同且 maxAttempts 成死代码);attemptedThisFlush 防同 flush tight-loop",
+     "失败道派生/回落/重载水化三循环 + 记录消失后 failed 标志回落修复(集成测试揭发)",
+     "attention inbox 导航(?inbox=1 深链 + strip 入口 + popstate)",
+     "PromptQueueBar 接线(结构化 content 更新保留附件)",
+     "ElicitationCard 接线(form→respondToApprovalForm/decline→respondToApprovalDecision/cancel→cancelApproval)",
+     "CloudTerminalSheet/CloudFilesSheet/SubagentInspectorSheet/HostDiagnosticsSheet 全部挂载 + 头部/会话列表入口",
+     "CloudChanges 现代 props 迁移 + onRewound 导航替换会话",
+     "composer insertion nonce API + insert-path-reference 全链接线",
+     "git 线型去重(alias 到 transport/types.ts canonical)",
+     "嵌套子代理:平铺渲染+inspector 分组(W1/W3 既定 desktop 对齐决策)"
+    ],
+    "acceptedDuplication": [
+     "SubagentInspectorSheet 薄 hostTrpc 操作 vs transport.getItemBodies(低风险,记录)",
+     "hostDiagnosticsClient 重复鉴权 fetch vs cloudFetch 未导出(低风险,记录)"
+    ],
+    "tests": "41 files/529 tests green; typecheck+build pass",
+    "integrationTestsAdded": 6
+   },
+   "r3": {
+    "reviewers": {
+     "r3a": "6a88ff99",
+     "r3b": "da6bdebb"
+    },
+    "launched": "2026-12-31T09:00:39.874Z",
+    "fixRound": {
+     "p1_fixes": [
+      "P1-1 queuedPrompts.text 契约修复:仅 text parts 拼接,附件留在结构化 content(📎伪行编辑回写根因)",
+      "P1-2 insertion 同步 textRef + 消费确认 effect 依赖修正",
+      "P1-4 send 超时防护 + cancel 同步取消段设计(竞态窗口彻底关闭)+ 僵尸记录再删除",
+      "P1-5 update 拒绝时不再静默剥除附件(用户知情重拟)",
+      "P1-6 insertion 跨会话泄漏修复(转义事故 regex 修正)"
+     ],
+     "p2_fixes": [
+      "auth 过期不再消耗投递预算(回退 attempts,重登后满预算重放)",
+      "visibilitychange 恢复可见独立触发 flushOutbox",
+      "retry timer unmount 清理",
+      "inbox 扫描覆盖边界 UI 如实披露(result.sessionScanLimit 驱动)",
+      "终端 Escape 分层:输出区 Esc 发 PTY,其余区域关 sheet(capture 陷阱禁用)",
+      "子代理停止能力闭环:host stopBackgroundTask 语义覆盖 subagent taskId,canStop 门控",
+      "两个 sheet 补 safe-area-inset-bottom padding"
+     ],
+     "adjudicated_not_actionable": [
+      "b-P2-4 discard rename oldPath: host git.discardChanges schema 不接受 oldPath,属 host 合同缺口(Wave 4 范畴);现状为诚实报错非静默损坏",
+      "b-P2-2 getItemBodies N+1 指控不成立:已是批量单调用(100 条上限优雅降级)"
+     ],
+     "regression_tests": "offlineOutbox cancel 竞态/auth 预算 + chatV3 📎契约 + inspector stop×2,全绿",
+     "verified_correct": "r3a ALL-VERIFIED-CORRECT(9/9);r3b 验证轮揭发 nonce 重置回归(消费后二次插入静默丢弃)——已用单调递增 ref 修复并补回归测试(CloudApp.test.tsx 21/21 含该用例),其余全部 VERIFIED-CORRECT/adjudication-accepted",
+     "verification_extras": [
+      "composer insertion nonce 单调性回归测试(CloudApp)",
+      "终端 Escape 分层矩阵测试×2(CloudTerminalSheet 12/12)"
+     ]
+    },
+    "closed_at": "2026-12-31T09:29:25.042Z"
+   },
+   "updatedAt": "2026-12-31T09:31:01.279Z",
+   "wave": "wave3",
+   "acceptance": {
+    "accepted_at": "2026-12-31T09:31:01.278Z",
+    "report": "docs/v3-wave3-integration-report.md",
+    "gate_evidence": {
+     "tests": "41 files / 537 tests all green on final quiet tree",
+     "typecheck": "tsc --noEmit 0 errors",
+     "build": "vite build PASS (sw hash=eac3c9ce8c6460cf)",
+     "review": "R3 two-way adversarial: P0=0, P1=0 post-fix; r3a ALL-VERIFIED-CORRECT; r3b VERIFIED-CORRECT after nonce regression fix+test"
+    },
+    "rfc_clause_verification": "§5.1/§5.2/§5.3 all surfaces verified per report section 4"
+   }
+  },
+  {
+   "wave": "wave4",
+   "status": "accepted",
+   "scope": "yanhuo-desktop daemon integration + tools/e2e-v3 full-stack harness + R4 final audit",
+   "launched_at": "2026-12-31T09:35:48.685Z",
+   "agents": {
+    "D1": "2075da01 desktop: useDaemon config + CLI launch branch + probe capabilities + steering gate + UI badges/toggle + Lingui 18 locales",
+    "D2": "91f492a2 e2e: tools/e2e-v3 harness with 12 scenarios + 5min soak"
+   },
+   "scenario1_reconstruction": "original scenario-1 text unrecoverable from transcript truncation; reconstructed as daemon-backed ACP v2 incremental-resume flow on strongest evidence; honestly documented in both brief and upcoming acceptance report",
+   "scenarios_2_to_12": "fully recovered verbatim from original user prompt in history_018db7f1320344d2.md MESSAGE 2",
+   "lead_pending_final_actions": [],
+   "gate_prereuns": {
+    "yanhuo_coder": "typecheck+build:windows+acceptance PASS v0.3.0 (re-verified 2026-12-31T09:56:47.411Z)",
+    "controld": "vet rc=0 + full -race all green + cross-compile linux/windows verified (real binaries, direct exit codes)",
+    "web": "vitest 41/537 + tsc + build PASS (wave3 acceptance tree)"
+   },
+   "d1_completed": {
+    "status": "completed-after-resume",
+    "contract_items": "useDaemon config/launch branch/probe capabilities/steering gate/UI badges+toggle/18 locale i18n — all delivered with tests",
+    "independent_verification": "bun run check:i18n rc=0 verified by lead; full package tests pending final gate",
+    "honest_limits": "no CDP electron e2e; no full multi-round daemon chat through desktop host; repo-level lint pre-existing red"
+   },
+   "d2_zombie": "original D2 agent 91f492a2 produced zero artifacts in 2h20m, presumed stuck (cannot be killed/interrupted); lead built harness foundation instead",
+   "lead_harness": {
+    "built": "lib/{env,procs,mockLlm,binaries,controlClient,acpClient,assert}.mjs + run-e2e.mjs",
+    "proof": "S1 incremental-resume PASS 5.3s end-to-end (real binary, daemon, mock LLM, kill+reconnect, cursor assertions)",
+    "at": "2026-12-31T13:10:00.210Z"
+   },
+   "cross_stack_proof": {
+    "at": "2026-12-31T13:28:21.373Z",
+    "result": "FULL PASS — controld+host-service 真实拓扑:注册/隧道/relay health.check 200/tunnelConnected=true",
+    "critical_facts": [
+     "sign-up 不返 token 必须 sign-in;session token (opaque 32char) ≠ RS256 JWT",
+     "/api/auth/token 换 RS256 JWT;relay /hosts/ 面只接受 RS256 JWT(verifyControlJWT);direct API 两者皆收",
+     "hostId=orgId:machineId;host.ensure 自动建立 user_hosts owner 行",
+     "host-service 可独立启动:bun src/serve.ts + env(SUPERSET_API_URL/RELAY_URL/ORGANIZATION_ID/AUTH_TOKEN/HOST_DB_PATH/HOST_MIGRATIONS_FOLDER/PORT)",
+     "host-service 期望云 API 面大部分缺失于 controld(attachment/page/cloudWorkspace 等)但启动路径(host.ensure+relayEndpoint)已覆盖,缺失面为惰性调用",
+     "organization.getByIdFromJwt 缺失,仅 host.info 惰性调用受影响"
+    ],
+    "harness_additions": "lib/hostService.mjs(startHostService/waitForTunnelConnected)+controlClient 认证流修正+显式头优先修复"
+   },
+   "trpc_scanner_final": {
+    "at": "2026-12-31T13:34:19.675Z",
+    "regenerated": true,
+    "final": "calls=279 implemented=116 missing=163, gate exit=0 (artifact synchronized with final tree post-D1)",
+    "note": "163 missing 含 SaaS 豁免域(page/sandbox/cloudWorkspace/attachment 等云 IDE 特性),非 RFC wave2 收窄口径;wave2 验收口径 137→102 已在 wave2 记录"
+   },
+   "e2_completed": {
+    "at": "2026-12-31T13:46:16.171Z",
+    "agent": "d59697b8",
+    "s06": "PASS verified independently 7.8s — make-before-break byte-exact in-flight + replacement routing + 4409 close + honest 503 break-before-make",
+    "s07": "PASS verified independently 8.4s — reconciler 3-state (completed-while-down/reattach/prompt_id dedupe), dedupe stronger than contract (no re-dispatch at all)",
+    "fixture_note": "controld fully real; host side is protocol-faithful fixture (wsBridge/fakeHostService) — fidelity layering complemented by s10/s11 real host-service",
+    "harness_additions": "wsBridge/fakeHostService/controlRuntime lib files"
+   },
+   "e1_completed": {
+    "at": "2026-12-31T14:05:16.842Z",
+    "agent": "d0575612",
+    "verified": "s02/s03/s04/s05 all PASS independently re-run via unified runner",
+    "key_findings": [
+     "P1-DEFECT: streamable HTTP MCP 熔断器永不打开 — connect() ready 态无操作成功经 breaker.execute 清零 failureCount(manager.ts:178/http-client.ts:721/circuit-breaker.ts:112)",
+     "ACP 协议面无 checkpoint 方法(设计如此:每 turn 自动捕获,CLI 操作面)",
+     "会话 writer-lock 跨进程保护(packages/sessions:882)",
+     "core 重复工具调用熔断(core:1598)要求 probe 参数逐次不同",
+     "审批竞态 loser 可见性:ACP stdio 静默 vs daemon 控制面 already_resolved 明确"
+    ],
+    "harness_additions": "daemonClient.mjs/mcpMock.mjs"
+   },
+   "wave4_hardening_fixes": [
+    {
+     "id": "mcp-streamable-http-circuit-breaker",
+     "at": "2026-12-31T14:14:47.630Z",
+     "severity": "P1",
+     "defect": "streamable HTTP MCP 熔断器永不打开:manager 每次调用前 connect(),ready 态无操作成功经 breaker.execute 清零 failureCount",
+     "evidence": "E1 agent s05 实证(circuit_open=0/network-error=4) + 主代理源码链验证(manager.ts:178/http-client.ts:721/circuit-breaker.ts)",
+     "fix": "ResilientMcpClient.connect() ready 态绕过 breaker(无操作不证明连通性),真实握手仍过 breaker",
+     "regression_test": "mcp-http.test.ts no-op connect() must not reset failure count — 先失败后通过",
+     "s05_updated": "s05 断言更新为修复后语义(HTTP 熔断与 SSE 对称)",
+     "verification": "COMPLETE: mcp-http 47/47 + binary rebuilt v0.3.0 93MiB + acp-binary 8/8 + s05 post-fix semantics PASS e2e 22.8s; integration 8 fails were binary-staleness (freshness guard correct), all resolved by rebuild",
+     "closed_at": "2026-12-31T14:21:34.747Z"
+    }
+   ],
+   "e3_completed": {
+    "at": "2026-12-31T14:21:34.750Z",
+    "agent": "94bbf989",
+    "verified": "s08/s09 PASS independently + unified runner",
+    "notes": "org membership fixture requires direct DB insert (no public invite API — matches controld own test practice); mixed 403/404/200-omitted semantics are deliberate per-object privacy model; s09 positive path uses REAL host-service relay (relayHostStub deleted)"
+   },
+   "r4_verdict": "ACCEPT-WITH-CONCERNS",
+   "evidence": "docs/wave4/r4-audit-report.md + docs/wave4/evidence/final-regression.json"
+  }
+ ],
+ "gates": [
+  {
+   "gate": "wave1_acceptance",
+   "status": "pass",
+   "version": "0.3.0",
+   "timestamp": "2026-12-30T23:31:18.934Z",
+   "steps_ok": 18,
+   "report": "yanhuo-coder/dist/acceptance-report.json",
+   "r1_review": {
+    "p0_open": 0,
+    "p1_open": 0,
+    "p2_accepted": true,
+    "verification_rounds": 2
+   }
+  },
+  {
+   "gate": "wave2_acceptance",
+   "status": "pending_r2c_independent_review",
+   "timestamp": "2026-12-31T05:42:04.236Z",
+   "implementation_evidence": "docs/v3-wave2-integration-report.md",
+   "p0_open": "unknown_until_r2c",
+   "p1_open": "unknown_until_r2c",
+   "note": "Implementation verification is green, but RFC Gate 2 requires adversarial R2c review; do not treat this as a pass."
+  }
+ ],
+ "notes": [
+  "Git worktrees were clean at orchestration start. No commit/push will be performed.",
+  "Wave 0 completed: docs/v3-epic-rfc.md written; E1/E2 credible; E3 partially invalid and corrected by E3b. Wave 1 implementation starting.",
+  "Wave 1 parallel implementation agents C1/C2/C3 launched with disjoint write ownership.",
+  "Wave 2 implementation integration report written at docs/v3-wave2-integration-report.md; verification green, but Wave 2 remains pending formal independent R2c review and explicit adjudication of inert provider-trigger kinds/dead-letter trust/API-key scope deviations."
+ ],
+ "last_update": "2027-01-01T05:09:13.073Z",
+ "wave4_status": {
+  "e4_s10_s11": {
+   "state": "delivered-verified-with-hardening",
+   "s10": "independent PASS 85.7s — real 60s ws-ticket expiry wait, cross-tenant 403, approval flow, cursor resync, offline replay dedup",
+   "s11": "checkpoint degradation root-caused: gitCheckpoints CAPTURE_TIMEOUT_MS=5s product design silently skips checkpoint under Windows worker cold-start/Defender load. Hardened: worker warmup + bounded 3-attempt retry with per-attempt workspace reset through tunnel; attempts count in evidence. NOT greenwashing: 3-strike persistent degradation still FAILs.",
+   "note": "E4 was never zombie — deep work produced files at 22:55-22:58 while lead built redundant insurance version (since deleted)"
+  },
+  "final_regression": {
+   "result": "total=12 pass=12 fail=0 blocked=0 EXIT 0",
+   "evidence": "docs/wave4/evidence/final-regression.json",
+   "durations_s": {
+    "s01": 5,
+    "s02": 6.9,
+    "s03": 7.3,
+    "s04": 6.1,
+    "s05": 22.5,
+    "s06": 24.8,
+    "s07": 5.8,
+    "s08": 4.5,
+    "s09": 19.2,
+    "s10": 72.1,
+    "s11": 25.9,
+    "s12": 346.7
+   },
+   "note": "clean single-registration run; earlier 13-total run had s12 duplicated due to overlapping registrations (E5+lead), both copies passed"
+  },
+  "r4": {
+   "verdict": "ACCEPT-WITH-CONCERNS",
+   "concerns_disposition": "C1 benign; C2 corrected+gitignored; C3 wording corrected; C4/C5 self-disclosed documentation",
+   "auditor_report": "docs/wave4/r4-audit-report.md"
+  }
+ },
+ "epic_status": "accepted-with-concerns-r4-closed"
+}

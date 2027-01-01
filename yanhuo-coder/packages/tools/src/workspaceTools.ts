@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isProbablyBinary, pathsEqual, truncate, writeFileAtomic } from "../../shared/src/index";
 import { backgroundTaskManager, type BackgroundTaskSnapshot } from "./background";
-import { executeCommand, type CommandShell } from "./command";
+import { executeCommand, type CommandResourceLimits, type CommandShell } from "./command";
 import { inspectGit } from "./git";
 import { applyUnifiedPatch } from "./patch";
 import { ToolRegistry } from "./registry";
@@ -408,6 +408,11 @@ function formatCommandOutput(outcome: Awaited<ReturnType<typeof executeCommand>>
   if (outcome.cancelled) sections.push("command cancelled");
   else if (outcome.timedOut) sections.push(`command timed out after ${timeoutMs}ms`);
   else if (outcome.spawnError) sections.push(`command failed to start: ${outcome.spawnError}`);
+  if (outcome.sandboxFailure && outcome.sandboxFailure !== outcome.spawnError) sections.push(`sandbox failure: ${outcome.sandboxFailure}`);
+  if (outcome.processTreeCleanupVerified === false) {
+    const survivors = outcome.processTreeSurvivingPids?.length ? `; surviving pids: ${outcome.processTreeSurvivingPids.join(",")}` : "";
+    sections.push(`process-tree cleanup could not be fully verified${survivors}`);
+  }
   sections.push(`exit code: ${outcome.exitCode === null ? "null" : outcome.exitCode}`);
   sections.push("--- stdout ---");
   sections.push(outcome.stdout || "(empty)");
@@ -426,11 +431,25 @@ function formatBackgroundTask(task: BackgroundTaskSnapshot, includeOutput = fals
   ];
   if (task.exitCode !== undefined) rows.push(`  exit code: ${task.exitCode === null ? "null" : task.exitCode}`);
   if (task.spawnError) rows.push(`  spawn error: ${task.spawnError}`);
+  if (task.processTreeCleanupVerified === false) {
+    rows.push(`  process-tree cleanup could not be fully verified${task.processTreeSurvivingPids?.length ? `; surviving pids: ${task.processTreeSurvivingPids.join(",")}` : ""}`);
+  }
   if (includeOutput) {
     rows.push(`--- stdout ---\n${task.stdout || "(empty)"}`);
     rows.push(`--- stderr ---\n${task.stderr || "(empty)"}`);
   }
   return rows.join("\n");
+}
+
+function commandResourceLimits(input: Record<string, unknown>): CommandResourceLimits | undefined {
+  const value = input.resource_limits;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const limits: CommandResourceLimits = {};
+  if (typeof record.max_file_descriptors === "number") limits.maxFileDescriptors = Math.floor(record.max_file_descriptors);
+  if (typeof record.max_memory_mb === "number") limits.maxMemoryMb = Math.floor(record.max_memory_mb);
+  if (typeof record.max_cpu_seconds === "number") limits.maxCpuSeconds = Math.floor(record.max_cpu_seconds);
+  return Object.keys(limits).length ? limits : undefined;
 }
 
 async function runCommandTool(workspace: Workspace, input: Record<string, unknown>, ctx: ToolExecutionContext): Promise<ToolExecutionResult> {
@@ -439,16 +458,20 @@ async function runCommandTool(workspace: Workspace, input: Record<string, unknow
   const commandCwd = workspace.existingDirectory(typeof input.cwd === "string" && input.cwd ? input.cwd : ".");
   const timeoutMs = integerIn(input.timeout_ms, input.background === true ? 600_000 : 120_000, 1, 600_000);
   const maxOutputChars = integerIn(input.max_output_chars, 64 * 1024, 1024, 512 * 1024);
+  const resourceLimits = commandResourceLimits(input);
   if (input.background === true) {
-    const task = backgroundTaskManager.start({
+    const startInput: Parameters<typeof backgroundTaskManager.start>[0] = {
       command,
       cwd: commandCwd,
       shell: (typeof input.shell === "string" ? input.shell : "auto") as CommandShell,
       timeoutMs,
       maxOutputChars,
-      ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
-      ...(typeof input.label === "string" ? { label: input.label } : {}),
-    });
+    };
+    if (ctx.sessionId) startInput.sessionId = ctx.sessionId;
+    if (typeof input.label === "string") startInput.label = input.label;
+    if (resourceLimits) startInput.resourceLimits = resourceLimits;
+    if (typeof input.windows_parent_death_watcher === "boolean") startInput.windowsParentDeathWatcher = input.windows_parent_death_watcher;
+    const task = backgroundTaskManager.start(startInput);
     return {
       output: truncate([
         `background task started: ${task.id}`,
@@ -466,9 +489,11 @@ async function runCommandTool(workspace: Workspace, input: Record<string, unknow
     shell: (typeof input.shell === "string" ? input.shell : "auto") as CommandShell,
     timeoutMs,
     maxOutputChars,
+    ...(resourceLimits ? { resourceLimits } : {}),
+    ...(typeof input.windows_parent_death_watcher === "boolean" ? { windowsParentDeathWatcher: input.windows_parent_death_watcher } : {}),
     ...(ctx.onProgress ? { onProgress: ctx.onProgress } : {}),
   });
-  const operationalError = Boolean(outcome.spawnError) || outcome.timedOut || outcome.cancelled;
+  const operationalError = Boolean(outcome.spawnError) || Boolean(outcome.sandboxFailure) || outcome.timedOut || outcome.cancelled;
   return {
     output: truncate(formatCommandOutput(outcome, timeoutMs), Math.max(MAX_TOOL_OUTPUT, maxOutputChars * 2 + 4096)),
     isError: operationalError,
@@ -483,7 +508,13 @@ async function runCommandTool(workspace: Workspace, input: Record<string, unknow
       cwd: workspace.relative(commandCwd),
       stdoutTruncated: outcome.stdoutTruncated,
       stderrTruncated: outcome.stderrTruncated,
+      ...(outcome.filteredEnvKeys?.length ? { filteredEnvKeys: outcome.filteredEnvKeys } : {}),
+      ...(outcome.processIsolation ? { processIsolation: outcome.processIsolation } : {}),
       ...(outcome.spawnError ? { spawnError: outcome.spawnError } : {}),
+      ...(outcome.sandboxFailure ? { sandboxFailure: outcome.sandboxFailure } : {}),
+      ...(outcome.processTreeCleanupVerified !== undefined ? { processTreeCleanupVerified: outcome.processTreeCleanupVerified } : {}),
+      ...(outcome.processTreeSurvivingPids?.length ? { processTreeSurvivingPids: outcome.processTreeSurvivingPids } : {}),
+      ...(outcome.processTreeCleanupErrors?.length ? { processTreeCleanupErrors: outcome.processTreeCleanupErrors } : {}),
     },
   };
 }
@@ -654,7 +685,7 @@ export function workspaceToolDefinitions(): ToolDefinition[] {
     },
     {
       name: "run_command",
-      description: "Run a shell command in the workspace. Windows uses powershell.exe -NoProfile -ExecutionPolicy Bypass -Command by default (shell: 'cmd' is available) with UTF-8 output enabled; POSIX uses /bin/sh -c. stdout and stderr are streamed, capped, and returned separately.",
+      description: "Run a shell command in the workspace. Windows uses powershell.exe -NoProfile -ExecutionPolicy Bypass -Command by default (shell: 'cmd' is available) with UTF-8 output enabled; POSIX uses /bin/sh -c. stdout and stderr are streamed, capped, and returned separately. Secret-like environment keys are filtered; optional POSIX resource_limits fail closed when unavailable.",
       inputSchema: objectSchema({
         command: { type: "string" },
         shell: { type: "string", enum: ["auto", "powershell", "cmd", "sh"] },
@@ -663,6 +694,16 @@ export function workspaceToolDefinitions(): ToolDefinition[] {
         max_output_chars: { type: "integer", minimum: 1024, maximum: 512000 },
         background: { type: "boolean" },
         label: { type: "string" },
+        resource_limits: {
+          type: "object",
+          properties: {
+            max_file_descriptors: { type: "integer", minimum: 16, maximum: 1048576 },
+            max_memory_mb: { type: "integer", minimum: 8, maximum: 1048576 },
+            max_cpu_seconds: { type: "integer", minimum: 1, maximum: 86400 },
+          },
+          additionalProperties: false,
+        },
+        windows_parent_death_watcher: { type: "boolean" },
       }, ["command"]),
       command: true,
       timeoutMs: 600000,

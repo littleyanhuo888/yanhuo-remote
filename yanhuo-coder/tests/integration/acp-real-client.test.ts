@@ -27,6 +27,27 @@ function resolveCompiledBinaryPath(): string {
 
 const compiledBinaryPath = resolveCompiledBinaryPath();
 const hasCompiledBinary = fs.existsSync(compiledBinaryPath) && fs.statSync(compiledBinaryPath).isFile();
+
+/**
+ * Faithful-mock message normalization for the merged ephemeral task-state wire
+ * format. The harness now merges the ephemeral [Yanhuo task state block into a
+ * trailing user message (real content first, state trailing after a blank-line
+ * separator) instead of always appending a separate user message. A mock that
+ * wants to decide from the real user instruction strips the trailing state
+ * section; purely-ephemeral messages (the separate-message form used when the
+ * conversation tail is a tool result) are dropped wholesale as before.
+ */
+function withoutTaskState<T extends { role?: string; content?: unknown }>(messages: T[]): T[] {
+  return messages
+    .map((message) => {
+      if (message.role === "user" && typeof message.content === "string") {
+        const markerIndex = message.content.indexOf("\n\n[Yanhuo task state");
+        if (markerIndex >= 0) return { ...message, content: message.content.slice(0, markerIndex) };
+      }
+      return message;
+    })
+    .filter((message) => !(message.role === "user" && typeof message.content === "string" && message.content.includes("[Yanhuo task state")));
+}
 const hasRealAcpClient = fs.existsSync(realAcpAdapterFile);
 const requireRealAcpClient = process.env.YANHUO_REQUIRE_REAL_ACP_CLIENT === "1";
 
@@ -370,7 +391,7 @@ for (const target of launchTargets) {
 
 				const modelServer = await startMockModelServer((request) => {
 					const body = request.body as { messages?: Array<{ role?: string; content?: unknown; tool_call_id?: string }> };
-					const msgs = body.messages ?? [];
+					const msgs = withoutTaskState(body.messages ?? []);
 					const lastUser = [...msgs].reverse().find((m) => m.role === "user");
 					const userText = typeof lastUser?.content === "string" ? lastUser.content : JSON.stringify(lastUser?.content ?? "");
 					const lastMsg = msgs.at(-1);
@@ -538,6 +559,9 @@ for (const target of launchTargets) {
 					_meta: { jetbrains: { air: { fork: { version: 1, messageId: step2AgentMessageId } } } },
 				}, 15000) as { sessionId: string };
 				expect(forked.sessionId).not.toBe(created.sessionId);
+				await client.waitForFrame((frame) => frame.method === "session/update"
+					&& (frame.params as { sessionId?: string; update?: { sessionUpdate?: string } } | undefined)?.sessionId === forked.sessionId
+					&& (frame.params as { update?: { sessionUpdate?: string } } | undefined)?.update?.sessionUpdate === "usage_update");
 				const forkReplayJson = JSON.stringify(sessionUpdatesFor(client, forked.sessionId));
 				expect(forkReplayJson).toContain("STEP2_WRITE");
 				expect(forkReplayJson).toContain("step2 write complete");
@@ -595,7 +619,7 @@ for (const target of launchTargets) {
 						messages?: Array<{ role?: string; content?: unknown }>;
 						tools?: Array<{ function?: { name?: string } }>;
 					};
-					const msgs = body.messages ?? [];
+					const msgs = withoutTaskState(body.messages ?? []);
 					const serialized = JSON.stringify(msgs);
 					if (serialized.includes("You are an exploration subagent")) {
 						return { sse: openAiChatTextSse("subagent child findings", { usage: { prompt_tokens: 9, completion_tokens: 4 } }) };
@@ -801,7 +825,7 @@ describe("real Paradev AcpAdapter end-to-end compatibility (dev-ts + compiled-ex
 				}));
 				const secondaryModel = await startMockModelServer((request) => {
 					const body = request.body as { messages?: Array<{ role?: string; content?: unknown }> };
-					const msgs = body.messages ?? [];
+					const msgs = withoutTaskState(body.messages ?? []);
 					const lastUser = [...msgs].reverse().find((m) => m.role === "user");
 					const userText = typeof lastUser?.content === "string" ? lastUser.content : JSON.stringify(lastUser?.content ?? "");
 					const lastMsg = msgs.at(-1);

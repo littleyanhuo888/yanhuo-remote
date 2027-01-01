@@ -869,7 +869,7 @@ func TestLevel5HostCatalogListsAgentsAndModels(t *testing.T) {
 
 func TestLevel5HostHarnessForPreset(t *testing.T) {
 	cases := map[string]string{
-		"yanhuo-coder": "yanhuo-coder-acp", "claude": "claude-code", "codex": "codex-acp",
+		"yanhuo-coder": "yanhuo-coder-acp", "claude": "claude-acp", "codex": "codex-acp",
 		"custom/x": "custom/x-acp",
 	}
 	for preset, want := range cases {

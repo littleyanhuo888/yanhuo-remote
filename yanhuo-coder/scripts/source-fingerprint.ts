@@ -7,7 +7,7 @@ export interface BuildManifest {
   format: 2;
   version: string;
   target: string;
-  platform: "win32" | "linux";
+  platform: "win32" | "linux" | "darwin";
   arch: "x64" | "arm64";
   builtAt: string;
   bunVersion: string;

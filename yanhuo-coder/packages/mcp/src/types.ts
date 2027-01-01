@@ -11,9 +11,10 @@ export interface JsonRpcErrorObject {
  * - "stdio": spawn `command` and newline-delimited JSON-RPC over stdio (default when `command` is set).
  * - "http" / "streamable-http": Streamable HTTP transport (spec 2025-03-26 and later),
  *   a single HTTP endpoint accepting POSTed JSON-RPC messages.
- * The deprecated 2024-11-05 "HTTP+SSE" transport ("sse") is intentionally not supported.
+ * - "sse": legacy 2024-11-05 HTTP+SSE transport. The client performs endpoint
+ *   discovery on a GET event stream and POSTs JSON-RPC messages to the discovered endpoint.
  */
-export type McpTransportType = "stdio" | "http" | "streamable-http";
+export type McpTransportType = "stdio" | "http" | "streamable-http" | "sse";
 
 export interface McpServerConfig {
   name: string;
@@ -39,6 +40,13 @@ export interface McpServerConfig {
   protocolVersion?: string;
   connectTimeoutMs?: number;
   requestTimeoutMs?: number;
+  /**
+   * Legacy SSE reconnect tuning. Reconnects are automatic after a previously
+   * established stream is interrupted; initial connection failures are still
+   * surfaced immediately so the per-server circuit breaker can classify them.
+   */
+  reconnectBaseDelayMs?: number;
+  reconnectMaxDelayMs?: number;
   capabilities?: Record<string, unknown>;
   clientInfo?: {
     name: string;
@@ -87,6 +95,69 @@ export interface McpToolCallResult {
   [key: string]: unknown;
 }
 
+export interface McpResource {
+  uri: string;
+  name: string;
+  description?: string;
+  mimeType?: string;
+  size?: number;
+  annotations?: Record<string, unknown>;
+  title?: string;
+  [key: string]: unknown;
+}
+
+export interface McpResourcesListPage {
+  resources: McpResource[];
+  nextCursor?: string;
+  raw: Record<string, unknown>;
+}
+
+export interface McpResourceContents {
+  uri: string;
+  mimeType?: string;
+  text?: string;
+  blob?: string;
+  [key: string]: unknown;
+}
+
+export interface McpResourceReadResult {
+  contents: McpResourceContents[];
+  raw: Record<string, unknown>;
+}
+
+export interface McpPromptArgument {
+  name: string;
+  description?: string;
+  required?: boolean;
+  [key: string]: unknown;
+}
+
+export interface McpPrompt {
+  name: string;
+  description?: string;
+  arguments?: McpPromptArgument[];
+  title?: string;
+  [key: string]: unknown;
+}
+
+export interface McpPromptsListPage {
+  prompts: McpPrompt[];
+  nextCursor?: string;
+  raw: Record<string, unknown>;
+}
+
+export interface McpPromptMessage {
+  role: string;
+  content: unknown;
+  [key: string]: unknown;
+}
+
+export interface McpPromptGetResult {
+  description?: string;
+  messages: McpPromptMessage[];
+  raw: Record<string, unknown>;
+}
+
 export interface McpNotification {
   method: string;
   params?: unknown;
@@ -116,7 +187,8 @@ export type McpErrorKind =
   | "server_error"
   | "not_connected"
   | "http_error"
-  | "session_expired";
+  | "session_expired"
+  | "circuit_open";
 
 /**
  * Transport-agnostic MCP client surface shared by the stdio client
@@ -137,6 +209,37 @@ export interface McpClientInterface {
   listToolsPage(cursor?: string, options?: McpRequestOptions): Promise<McpToolsListPage>;
   listTools(options?: McpRequestOptions & { maxPages?: number }): Promise<McpTool[]>;
   callTool(name: string, args?: Record<string, unknown>, options?: McpRequestOptions): Promise<McpToolCallResult>;
+}
+
+/**
+ * Resources/prompts surface implemented by all first-party transports. It is
+ * deliberately a separate interface so existing third-party test doubles and
+ * downstream clients implementing the original smaller MCP client surface stay
+ * source-compatible.
+ */
+export interface McpResourcesPromptsClientInterface extends McpClientInterface {
+  listResourcesPage(cursor?: string, options?: McpRequestOptions): Promise<McpResourcesListPage>;
+  listResources(options?: McpRequestOptions & { maxPages?: number }): Promise<McpResource[]>;
+  readResource(uri: string, options?: McpRequestOptions): Promise<McpResourceReadResult>;
+  listPromptsPage(cursor?: string, options?: McpRequestOptions): Promise<McpPromptsListPage>;
+  listPrompts(options?: McpRequestOptions & { maxPages?: number }): Promise<McpPrompt[]>;
+  getPrompt(name: string, args?: Record<string, unknown>, options?: McpRequestOptions): Promise<McpPromptGetResult>;
+}
+
+export type McpCircuitBreakerState = "closed" | "open" | "half_open";
+
+export interface McpCircuitBreakerOptions {
+  /** Consecutive transport-level failures before opening; default 3. */
+  failureThreshold?: number;
+  /** How long the breaker remains open before one half-open probe; default 15000ms. */
+  openDurationMs?: number;
+}
+
+export interface McpHealthCheckResult {
+  ok: boolean;
+  latencyMs: number;
+  circuitState: McpCircuitBreakerState;
+  error?: string;
 }
 
 export interface NormalizedMcpToolCallResult {

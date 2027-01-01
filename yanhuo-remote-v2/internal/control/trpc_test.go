@@ -42,6 +42,29 @@ func newTestControlServer(t *testing.T) (*httptest.Server, string) {
 	return httpServer, sess.Token
 }
 
+func TestTRPCErrorShapeUsesUpstreamJSONRPCCodes(t *testing.T) {
+	cases := map[string]int{
+		"PARSE_ERROR":           -32700,
+		"BAD_REQUEST":           -32600,
+		"INTERNAL_SERVER_ERROR": -32603,
+		"NOT_IMPLEMENTED":       -32603,
+		"SERVICE_UNAVAILABLE":   -32603,
+		"UNAUTHORIZED":          -32001,
+		"FORBIDDEN":             -32003,
+		"NOT_FOUND":             -32004,
+		"CONFLICT":              -32009,
+		"PRECONDITION_FAILED":   -32012,
+		"TOO_MANY_REQUESTS":     -32029,
+		"CLIENT_CLOSED_REQUEST": -32099,
+	}
+	for code, want := range cases {
+		shape := trpcErrorShape("test.procedure", code, "message", 499)
+		if shape["code"] != want {
+			t.Errorf("%s jsonrpc code=%v want %d", code, shape["code"], want)
+		}
+	}
+}
+
 func TestTRPCBatchLinkResponse(t *testing.T) {
 	server, token := newTestControlServer(t)
 	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/trpc/organization.list,user.me,channel.list?batch=1", nil)
@@ -266,6 +289,30 @@ func TestControlJWTAuthenticatesHostEnsureAndList(t *testing.T) {
 	}
 }
 
+func TestTRPCMixedBatchUsesUpstreamMultiStatus(t *testing.T) {
+	server, token := newTestControlServer(t)
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/trpc/user.me,definitely.missing?batch=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusMultiStatus {
+		t.Fatalf("mixed batch status=%d want 207", res.StatusCode)
+	}
+	var envelopes []map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&envelopes); err != nil {
+		t.Fatal(err)
+	}
+	if len(envelopes) != 2 || envelopes[0]["result"] == nil || envelopes[1]["error"] == nil {
+		t.Fatalf("mixed batch envelopes=%#v", envelopes)
+	}
+}
+
 func TestTRPCBatchUnauthorizedReturnsArray(t *testing.T) {
 	server, _ := newTestControlServer(t)
 	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/trpc/user.me,organization.list?batch=1", nil)
@@ -286,6 +333,7 @@ func TestTRPCBatchUnauthorizedReturnsArray(t *testing.T) {
 				Data struct {
 					Code       string `json:"code"`
 					HTTPStatus int    `json:"httpStatus"`
+					Path       string `json:"path"`
 				} `json:"data"`
 			} `json:"json"`
 		} `json:"error"`
@@ -296,8 +344,9 @@ func TestTRPCBatchUnauthorizedReturnsArray(t *testing.T) {
 	if len(envelopes) != 2 {
 		t.Fatalf("len(envelopes)=%d", len(envelopes))
 	}
+	wantPaths := []string{"user.me", "organization.list"}
 	for i, envelope := range envelopes {
-		if envelope.Error.JSON.Data.Code != "UNAUTHORIZED" || envelope.Error.JSON.Data.HTTPStatus != 401 {
+		if envelope.Error.JSON.Data.Code != "UNAUTHORIZED" || envelope.Error.JSON.Data.HTTPStatus != 401 || envelope.Error.JSON.Data.Path != wantPaths[i] {
 			t.Fatalf("envelope[%d]=%#v", i, envelope)
 		}
 	}
@@ -317,7 +366,7 @@ func TestHostEnsureRejectsInvalidOrganizationID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	if res.StatusCode != 200 {
+	if res.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status=%d", res.StatusCode)
 	}
 	var envelopes []map[string]any

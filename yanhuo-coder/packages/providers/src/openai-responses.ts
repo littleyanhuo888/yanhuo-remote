@@ -11,6 +11,12 @@ import {
 	ProviderHttpClient,
 	resolveOpenAiEndpoint,
 } from "./http";
+import {
+	buildOpenAiPromptCacheKey,
+	isOpenAiPromptCacheRememberedUnsupported,
+	isPromptCacheEnvDisabled,
+	rememberOpenAiPromptCacheUnsupported,
+} from "./openai-prompt-cache";
 import { parseSseEvents } from "./sse";
 import { ThinkTagParser } from "./think";
 import { ToolCallAccumulator } from "./tool-accumulator";
@@ -22,13 +28,15 @@ import {
 	isRecord,
 	openAiUsage,
 } from "./wire-utils";
+import { encodeOpenAiResponsesUserContent } from "./image-content";
+import { userContentText } from "../../shared/src/index";
 
 export interface OpenAiResponsesStreamOptions extends StreamModelStepOptions {
 	http: ProviderHttpClient;
 	capabilities: ModelCapabilities;
 }
 
-function convertInput(messages: ConversationMessage[]): {
+function convertInput(messages: ConversationMessage[], readImageBlob?: (blobRef: string) => Buffer): {
 	instructions: string;
 	input: Array<Record<string, unknown>>;
 } {
@@ -40,7 +48,14 @@ function convertInput(messages: ConversationMessage[]): {
 			continue;
 		}
 		if (message.role === "user") {
-			input.push({ role: "user", content: message.content });
+			const encoded = encodeOpenAiResponsesUserContent(message.content, readImageBlob);
+			if (typeof encoded === "string") {
+				if (encoded) input.push({ role: "user", content: encoded });
+			} else if (encoded.length) {
+				input.push({ role: "user", content: encoded });
+			} else if (userContentText(message.content)) {
+				input.push({ role: "user", content: userContentText(message.content) });
+			}
 			continue;
 		}
 		if (message.role === "assistant") {
@@ -197,7 +212,7 @@ export async function streamOpenAiResponsesStep(
 	options: OpenAiResponsesStreamOptions,
 ): Promise<StreamerResult> {
 	const { provider, model, capabilities } = options;
-	const converted = convertInput(options.messages);
+	const converted = convertInput(options.messages, options.readImageBlob);
 	const effort = capabilities.sendReasoning
 		? toOpenAiReasoningEffort(capabilities.effectiveEffort)
 		: undefined;
@@ -226,6 +241,20 @@ export async function streamOpenAiResponsesStep(
 		}
 	}
 
+	const promptCacheKey =
+		options.promptCache === false ||
+		provider.promptCache === false ||
+		isPromptCacheEnvDisabled() ||
+		isOpenAiPromptCacheRememberedUnsupported(provider, model)
+			? undefined
+			: buildOpenAiPromptCacheKey({
+				sessionId: options.sessionId,
+				provider,
+				model,
+				systemPrompt: converted.instructions,
+			});
+	if (promptCacheKey) payload.prompt_cache_key = promptCacheKey;
+
 	const authHeaders = provider.apiKey ? { authorization: `Bearer ${provider.apiKey}` } : {};
 	const url = resolveOpenAiEndpoint(provider.baseUrl, "/responses");
 	const post = (wirePayload: Record<string, unknown>) => options.http.request({
@@ -242,6 +271,7 @@ export async function streamOpenAiResponsesStep(
 	});
 	let response: Response;
 	let effectivePayload = { ...payload };
+	let removedUnsupportedPromptCacheKey = false;
 	const removableUnsupportedParameters: Array<[RegExp, string]> = [
 		[/parallel_tool_calls/i, "parallel_tool_calls"],
 		[/max_output_tokens/i, "max_output_tokens"],
@@ -249,8 +279,17 @@ export async function streamOpenAiResponsesStep(
 	for (;;) {
 		try {
 			response = await post(effectivePayload);
+			// The endpoint accepted the cache-free retry, so future requests to the
+			// same provider/model need not pay for a known-failing first attempt.
+			if (removedUnsupportedPromptCacheKey) rememberOpenAiPromptCacheUnsupported(provider, model);
 			break;
 		} catch (error) {
+			if ("prompt_cache_key" in effectivePayload && isUnsupportedParameterError(error, /prompt_cache_key/i)) {
+				const { prompt_cache_key: _removedCacheKey, ...withoutCacheKey } = effectivePayload;
+				effectivePayload = withoutCacheKey;
+				removedUnsupportedPromptCacheKey = true;
+				continue;
+			}
 			const removable = removableUnsupportedParameters.find(([pattern, key]) => key in effectivePayload && isUnsupportedParameterError(error, pattern));
 			if (!removable) throw error;
 			const { [removable[1]]: _removed, ...withoutUnsupported } = effectivePayload;

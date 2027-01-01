@@ -7,6 +7,9 @@
  */
 
 export type ColorLevel = "none" | "basic" | "256" | "truecolor";
+export type ThemePreference = "system" | "dark" | "light";
+export type ResolvedTheme = "dark" | "light";
+export type BadgeTone = "brand" | "info" | "success" | "warn" | "danger" | "muted";
 
 export interface TerminalCapabilities {
   /** True when the output stream is an interactive terminal. */
@@ -17,6 +20,8 @@ export interface TerminalCapabilities {
   width: number;
   /** True when unicode glyphs (bullets, arrows, box drawing) are safe to use. */
   unicode: boolean;
+  /** Resolved terminal background theme (dark or light). */
+  theme?: ResolvedTheme;
 }
 
 interface StreamShape {
@@ -36,6 +41,30 @@ function truthyEnv(value: string | undefined): boolean {
   if (value === undefined) return false;
   const normalized = value.trim().toLowerCase();
   return normalized !== "" && normalized !== "0" && normalized !== "false" && normalized !== "no" && normalized !== "off";
+}
+
+/**
+ * Resolve a theme preference ("system" | "dark" | "light") to a concrete palette.
+ * When "system", inspects COLORFGBG (xterm convention: "fg;bg" where 7 and 9-15
+ * denote light backgrounds) and falls back to "dark".
+ */
+export function resolveTheme(
+  preference?: ThemePreference | string,
+  env: NodeJS.ProcessEnv = process.env,
+): ResolvedTheme {
+  if (preference === "light") return "light";
+  if (preference === "dark") return "dark";
+  const colorFgBg = env.COLORFGBG?.trim();
+  if (colorFgBg) {
+    const parts = colorFgBg.split(";");
+    const bgRaw = parts[parts.length - 1]?.trim();
+    if (bgRaw && /^\d+$/.test(bgRaw)) {
+      const bg = Number(bgRaw);
+      if (bg === 7 || (bg >= 9 && bg <= 15)) return "light";
+      return "dark";
+    }
+  }
+  return "dark";
 }
 
 /**
@@ -72,8 +101,9 @@ export function detectTerminalCapabilities(
   const columns = typeof output.columns === "number" && Number.isFinite(output.columns) ? Math.floor(output.columns) : 0;
   const width = Math.max(MIN_WIDTH, columns > 0 ? columns : DEFAULT_WIDTH);
   const unicode = term !== "dumb";
+  const theme = overrides.theme ?? resolveTheme("system", env);
 
-  const capabilities: TerminalCapabilities = { isTTY, color, width, unicode };
+  const capabilities: TerminalCapabilities = { isTTY, color, width, unicode, theme };
   return { ...capabilities, ...overrides };
 }
 
@@ -83,6 +113,7 @@ export function detectTerminalCapabilities(
 
 export interface Style {
   readonly level: ColorLevel;
+  readonly theme: ResolvedTheme;
   /** True when any escape sequences will be emitted. */
   readonly enabled: boolean;
   bold(text: string): string;
@@ -93,21 +124,40 @@ export interface Style {
   green(text: string): string;
   yellow(text: string): string;
   cyan(text: string): string;
+  blue(text: string): string;
+  magenta(text: string): string;
+  muted(text: string): string;
+  border(text: string): string;
   /** Warm low-saturation brand orange used for tool names, headings and accents. */
   brand(text: string): string;
-  /** Muted cyan-ish tone reserved for inline code. */
+  /** Muted tone reserved for inline code. */
   inlineCode(text: string): string;
   /** Muted green/red used for diff additions/deletions. */
   diffAdd(text: string): string;
   diffDel(text: string): string;
+  /** Low-saturation background tints (active in 256/truecolor only). */
+  bgDiffAdd(text: string): string;
+  bgDiffDel(text: string): string;
+  bgSurface(text: string): string;
+  bgSelection(text: string): string;
+  /** Compact tonal badge helper for status/risk tags. */
+  badge(text: string, tone?: BadgeTone): string;
 }
 
 function rgb(text: string, r: number, g: number, b: number): string {
   return `\x1b[38;2;${r};${g};${b}m${text}\x1b[39m`;
 }
 
+function bgRgb(text: string, r: number, g: number, b: number): string {
+  return `\x1b[48;2;${r};${g};${b}m${text}\x1b[49m`;
+}
+
 function indexed(text: string, code: number): string {
   return `\x1b[38;5;${code}m${text}\x1b[39m`;
+}
+
+function bgIndexed(text: string, code: number): string {
+  return `\x1b[48;5;${code}m${text}\x1b[49m`;
 }
 
 function basic(code: number): (text: string) => string {
@@ -124,17 +174,25 @@ function colored(level: ColorLevel, trueColor: [number, number, number], index25
   return basic(basicCode);
 }
 
+function bgColored(level: ColorLevel, trueColor: [number, number, number], index256: number): (text: string) => string {
+  if (level === "truecolor") return (text) => bgRgb(text, trueColor[0], trueColor[1], trueColor[2]);
+  if (level === "256") return (text) => bgIndexed(text, index256);
+  return passthrough;
+}
+
 const passthrough = (text: string): string => text;
 
 /**
- * Create a style object for the given color level. When the level is "none"
- * every function is a pass-through, so callers never need to branch on color
- * support before styling a piece of text.
+ * Create a style object for the given color level and theme. When the level is
+ * "none" every function is a pass-through, so callers never need to branch on
+ * color support before styling a piece of text.
  */
-export function createStyle(level: ColorLevel): Style {
+export function createStyle(level: ColorLevel, theme: ThemePreference = "dark", env: NodeJS.ProcessEnv = process.env): Style {
+  const resolved: ResolvedTheme = theme === "system" ? resolveTheme(theme, env) : theme === "light" ? "light" : "dark";
   if (level === "none") {
     return {
       level,
+      theme: resolved,
       enabled: false,
       bold: passthrough,
       dim: passthrough,
@@ -144,29 +202,137 @@ export function createStyle(level: ColorLevel): Style {
       green: passthrough,
       yellow: passthrough,
       cyan: passthrough,
+      blue: passthrough,
+      magenta: passthrough,
+      muted: passthrough,
+      border: passthrough,
       brand: passthrough,
       inlineCode: passthrough,
       diffAdd: passthrough,
       diffDel: passthrough,
+      bgDiffAdd: passthrough,
+      bgDiffDel: passthrough,
+      bgSurface: passthrough,
+      bgSelection: passthrough,
+      badge: passthrough,
     };
   }
+
+  const bold = attribute(1, 22);
+  const dim = attribute(2, 22);
+  const italic = attribute(3, 23);
+  const underline = attribute(4, 24);
+
+  const isLight = resolved === "light";
+
+  const red = isLight
+    ? colored(level, [180, 45, 45], 124, 31)
+    : colored(level, [205, 120, 110], 167, 31);
+  const green = isLight
+    ? colored(level, [35, 118, 52], 28, 32)
+    : colored(level, [140, 175, 120], 107, 32);
+  const yellow = isLight
+    ? colored(level, [148, 98, 12], 130, 33)
+    : colored(level, [190, 165, 110], 179, 33);
+  const cyan = isLight
+    ? colored(level, [20, 112, 120], 30, 36)
+    : colored(level, [130, 170, 165], 109, 36);
+  const blue = isLight
+    ? colored(level, [32, 88, 165], 25, 34)
+    : colored(level, [120, 162, 212], 110, 34);
+  const magenta = isLight
+    ? colored(level, [128, 48, 148], 90, 35)
+    : colored(level, [186, 140, 206], 140, 35);
+  const muted = level === "basic"
+    ? dim
+    : isLight
+      ? colored(level, [98, 106, 116], 242, 37)
+      : colored(level, [142, 148, 158], 245, 37);
+  const border = level === "basic"
+    ? dim
+    : isLight
+      ? colored(level, [176, 184, 194], 250, 37)
+      : colored(level, [84, 92, 102], 240, 37);
+  // Warm low-saturation orange: dark #c98a5e / xterm-173 / yellow;
+  // light uses a deeper burnt sienna for crisp contrast on white backgrounds.
+  const brand = isLight
+    ? colored(level, [168, 78, 22], 130, 33)
+    : colored(level, [201, 138, 94], 173, 33);
+  const inlineCode = isLight
+    ? colored(level, [24, 108, 96], 29, 36)
+    : colored(level, [158, 174, 150], 151, 36);
+  const diffAdd = isLight
+    ? colored(level, [24, 105, 44], 28, 32)
+    : colored(level, [140, 175, 120], 107, 32);
+  const diffDel = isLight
+    ? colored(level, [168, 36, 36], 124, 31)
+    : colored(level, [205, 120, 110], 167, 31);
+
+  const bgDiffAdd = isLight
+    ? bgColored(level, [226, 244, 228], 194)
+    : bgColored(level, [28, 52, 34], 22);
+  const bgDiffDel = isLight
+    ? bgColored(level, [252, 232, 232], 224)
+    : bgColored(level, [62, 30, 32], 52);
+  const bgSurface = isLight
+    ? bgColored(level, [242, 244, 247], 254)
+    : bgColored(level, [36, 40, 46], 236);
+  const bgSelection = isLight
+    ? bgColored(level, [224, 235, 248], 189)
+    : bgColored(level, [48, 60, 76], 238);
+
+  const badge = (text: string, tone: BadgeTone = "brand"): string => {
+    switch (tone) {
+      case "danger":
+        return isLight
+          ? bold(level === "basic" ? red(text) : bgColored(level, [252, 226, 226], 224)(red(text)))
+          : bold(level === "basic" ? red(text) : bgColored(level, [72, 34, 36], 52)(red(text)));
+      case "warn":
+        return isLight
+          ? bold(level === "basic" ? yellow(text) : bgColored(level, [254, 242, 214], 230)(yellow(text)))
+          : bold(level === "basic" ? yellow(text) : bgColored(level, [68, 56, 28], 58)(yellow(text)));
+      case "success":
+        return isLight
+          ? bold(level === "basic" ? green(text) : bgColored(level, [224, 244, 228], 194)(green(text)))
+          : bold(level === "basic" ? green(text) : bgColored(level, [30, 56, 36], 22)(green(text)));
+      case "info":
+        return isLight
+          ? bold(level === "basic" ? cyan(text) : bgColored(level, [224, 242, 246], 195)(cyan(text)))
+          : bold(level === "basic" ? cyan(text) : bgColored(level, [30, 52, 58], 23)(cyan(text)));
+      case "muted":
+        return muted(text);
+      default:
+        return isLight
+          ? bold(level === "basic" ? brand(text) : bgColored(level, [250, 234, 222], 223)(brand(text)))
+          : bold(level === "basic" ? brand(text) : bgColored(level, [64, 44, 30], 52)(brand(text)));
+    }
+  };
+
   return {
     level,
+    theme: resolved,
     enabled: true,
-    bold: attribute(1, 22),
-    dim: attribute(2, 22),
-    italic: attribute(3, 23),
-    underline: attribute(4, 24),
-    red: colored(level, [205, 120, 110], 167, 31),
-    green: colored(level, [140, 175, 120], 107, 32),
-    yellow: colored(level, [190, 165, 110], 179, 33),
-    cyan: colored(level, [130, 170, 165], 109, 36),
-    // Warm low-saturation orange: #c98a5e in truecolor, xterm-173 (#d7875f) in
-    // 256-color mode, plain yellow as the closest basic-color approximation.
-    brand: colored(level, [201, 138, 94], 173, 33),
-    inlineCode: colored(level, [158, 174, 150], 151, 36),
-    diffAdd: colored(level, [140, 175, 120], 107, 32),
-    diffDel: colored(level, [205, 120, 110], 167, 31),
+    bold,
+    dim,
+    italic,
+    underline,
+    red,
+    green,
+    yellow,
+    cyan,
+    blue,
+    magenta,
+    muted,
+    border,
+    brand,
+    inlineCode,
+    diffAdd,
+    diffDel,
+    bgDiffAdd,
+    bgDiffDel,
+    bgSurface,
+    bgSelection,
+    badge,
   };
 }
 
@@ -489,13 +655,125 @@ export interface GlyphSet {
   hline: string;
   vline: string;
   dot: string;
+  check: string;
+  cross: string;
+  planDone: string;
+  planActive: string;
+  planPending: string;
+  prompt: string;
+  boxTopLeft: string;
+  boxTopRight: string;
+  boxBottomLeft: string;
+  boxBottomRight: string;
+  boxTeeLeft: string;
+  boxTeeRight: string;
+  barFilled: string;
+  barEmpty: string;
 }
 
 export function glyphsFor(unicode: boolean): GlyphSet {
   if (unicode) {
-    return { bullet: "●", bulletList: "•", branch: "└", ellipsis: "…", arrow: "→", hline: "─", vline: "│", dot: "·" };
+    return {
+      bullet: "●",
+      bulletList: "•",
+      branch: "└",
+      ellipsis: "…",
+      arrow: "→",
+      hline: "─",
+      vline: "│",
+      dot: "·",
+      check: "✔",
+      cross: "✖",
+      planDone: "✓",
+      planActive: "▸",
+      planPending: "○",
+      prompt: "❯",
+      boxTopLeft: "╭",
+      boxTopRight: "╮",
+      boxBottomLeft: "╰",
+      boxBottomRight: "╯",
+      boxTeeLeft: "├",
+      boxTeeRight: "┤",
+      barFilled: "█",
+      barEmpty: "░",
+    };
   }
-  return { bullet: "*", bulletList: "-", branch: "-", ellipsis: "...", arrow: "->", hline: "-", vline: "|", dot: "|" };
+  return {
+    bullet: "*",
+    bulletList: "-",
+    branch: "-",
+    ellipsis: "...",
+    arrow: "->",
+    hline: "-",
+    vline: "|",
+    dot: "|",
+    check: "+",
+    cross: "x",
+    planDone: "[x]",
+    planActive: ">",
+    planPending: "[ ]",
+    prompt: ">",
+    boxTopLeft: "+",
+    boxTopRight: "+",
+    boxBottomLeft: "+",
+    boxBottomRight: "+",
+    boxTeeLeft: "+",
+    boxTeeRight: "+",
+    barFilled: "#",
+    barEmpty: "-",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Terminal window title (OSC 0)
+// ---------------------------------------------------------------------------
+
+export function formatWindowTitle(title: string): string {
+  const clean = title.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+  return `\x1b]0;${clean}\x07`;
+}
+
+export class TerminalTitleController {
+  private active = false;
+  private pushed = false;
+
+  constructor(
+    private readonly output: StreamShape,
+    private readonly capabilities: TerminalCapabilities,
+    private readonly env: NodeJS.ProcessEnv = process.env,
+  ) {}
+
+  get enabled(): boolean {
+    const term = (this.env.TERM ?? "").toLowerCase();
+    return this.capabilities.isTTY && term !== "dumb" && this.capabilities.unicode;
+  }
+
+  set(title: string): void {
+    if (!this.enabled) return;
+    try {
+      if (!this.pushed) {
+        this.output.write("\x1b[22;0t");
+        this.pushed = true;
+      }
+      this.output.write(formatWindowTitle(title));
+      this.active = true;
+    } catch {
+      // Window title updates are purely cosmetic and must never crash the CLI.
+    }
+  }
+
+  restore(): void {
+    if (!this.active && !this.pushed) return;
+    this.active = false;
+    try {
+      if (this.pushed) {
+        this.output.write("\x1b[23;0t");
+        this.pushed = false;
+      }
+    } catch {
+      // Ignore closed/destroyed streams on teardown.
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -6,14 +6,117 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
-const maxBotToolSteps = 8
+const (
+	maxBotToolSteps              = 8
+	defaultBotModelHeaderTimeout = 120 * time.Second
+	defaultBotModelIdleTimeout   = 120 * time.Second
+)
+
+var (
+	botModelHeaderTimeout = defaultBotModelHeaderTimeout
+	botModelIdleTimeout   = defaultBotModelIdleTimeout
+)
+
+func parsePositiveTimeoutSeconds(envName string, fallback time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(envName))
+	if raw == "" {
+		return fallback
+	}
+	if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+		return d
+	}
+	if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+		return time.Duration(secs) * time.Second
+	}
+	return fallback
+}
+
+func getBotModelHeaderTimeout() time.Duration {
+	return parsePositiveTimeoutSeconds("YH_BOT_MODEL_HEADER_TIMEOUT_SECONDS", botModelHeaderTimeout)
+}
+
+func getBotModelIdleTimeout() time.Duration {
+	return parsePositiveTimeoutSeconds("YH_BOT_MODEL_IDLE_TIMEOUT_SECONDS", botModelIdleTimeout)
+}
+
+func newBotModelHTTPClient(headerTimeout time.Duration) *http.Client {
+	var tr *http.Transport
+	if base, ok := http.DefaultTransport.(*http.Transport); ok && base != nil {
+		tr = base.Clone()
+	} else {
+		tr = &http.Transport{}
+	}
+	tr.ResponseHeaderTimeout = headerTimeout
+	// Never impose a total request timeout; long streaming turns stay alive as long as data flows.
+	return &http.Client{Transport: tr, Timeout: 0}
+}
+
+type idleTimeoutReadCloser struct {
+	rc       io.ReadCloser
+	timeout  time.Duration
+	cancel   context.CancelFunc
+	timedOut atomic.Bool
+}
+
+func (r *idleTimeoutReadCloser) Read(p []byte) (int, error) {
+	timer := time.AfterFunc(r.timeout, func() {
+		r.timedOut.Store(true)
+		r.cancel()
+	})
+	n, err := r.rc.Read(p)
+	timer.Stop()
+	if r.timedOut.Load() {
+		return n, fmt.Errorf("模型响应超时：超过 %s 未收到新数据", formatBotTimeout(r.timeout))
+	}
+	return n, err
+}
+
+func (r *idleTimeoutReadCloser) Close() error {
+	return r.rc.Close()
+}
+
+func formatBotTimeout(d time.Duration) string {
+	if d%time.Minute == 0 {
+		return fmt.Sprintf("%d 分钟", int(d/time.Minute))
+	}
+	if d >= time.Second && d%time.Second == 0 {
+		return fmt.Sprintf("%d 秒", int(d/time.Second))
+	}
+	return d.String()
+}
+
+func doBotModelRequest(ctx context.Context, req *http.Request) (*http.Response, io.ReadCloser, context.CancelFunc, error) {
+	headerTimeout := getBotModelHeaderTimeout()
+	idleTimeout := getBotModelIdleTimeout()
+	reqCtx, cancel := context.WithCancel(ctx)
+	req = req.WithContext(reqCtx)
+	client := newBotModelHTTPClient(headerTimeout)
+	resp, err := client.Do(req)
+	if err != nil {
+		cancel()
+		if ctx.Err() == nil && (errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "timeout awaiting response headers")) {
+			return nil, nil, func() {}, fmt.Errorf("模型请求超时：超过 %s 未收到响应头", formatBotTimeout(headerTimeout))
+		}
+		return nil, nil, func() {}, err
+	}
+	wrapped := &idleTimeoutReadCloser{
+		rc:      resp.Body,
+		timeout: idleTimeout,
+		cancel:  cancel,
+	}
+	return resp, wrapped, cancel, nil
+}
 
 type llmToolCall struct {
 	ID            string `json:"id"`
@@ -168,13 +271,14 @@ func callAnthropicStep(ctx context.Context, selection *botModelSelection, messag
 	req.Header.Set("content-type", "application/json")
 	req.Header.Set("x-api-key", selection.Provider.APIKey)
 	req.Header.Set("anthropic-version", "2023-06-01")
-	resp, err := http.DefaultClient.Do(req)
+	resp, bodyRC, cancelReq, err := doBotModelRequest(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer cancelReq()
+	defer bodyRC.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		body, _ := io.ReadAll(io.LimitReader(bodyRC, 1024))
 		return nil, fmt.Errorf("model provider returned %d: %s", resp.StatusCode, string(body))
 	}
 	var out struct {
@@ -191,7 +295,7 @@ func callAnthropicStep(ctx context.Context, selection *botModelSelection, messag
 			OutputTokens int `json:"output_tokens"`
 		} `json:"usage"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := json.NewDecoder(bodyRC).Decode(&out); err != nil {
 		return nil, err
 	}
 	result := &llmStepResult{InputTokens: out.Usage.InputTokens, OutputTokens: out.Usage.OutputTokens}
@@ -244,19 +348,20 @@ func streamOpenAIStep(ctx context.Context, selection *botModelSelection, message
 	if selection.Provider.APIKey != "" {
 		req.Header.Set("authorization", "Bearer "+selection.Provider.APIKey)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, bodyRC, cancelReq, err := doBotModelRequest(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer cancelReq()
+	defer bodyRC.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		body, _ := io.ReadAll(io.LimitReader(bodyRC, 1024))
 		return nil, fmt.Errorf("model provider returned %d: %s", resp.StatusCode, string(body))
 	}
 	result := &llmStepResult{}
 	var answer, reasoning strings.Builder
 	toolMap := map[int]*llmToolCall{}
-	scanner := bufio.NewScanner(resp.Body)
+	scanner := bufio.NewScanner(bodyRC)
 	scanner.Buffer(make([]byte, 4096), 1024*1024)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -352,6 +457,9 @@ type botGenerationResult struct {
 	// HostSession is set by takeover turns that found no running host turn;
 	// it is the host-derived snapshot returned to the bot client.
 	HostSession *hostSessionSummary
+	// Usage carries token/cost accounting when — and only when — the
+	// executor or provider actually reported it. Never fabricated.
+	Usage botTurnUsage
 }
 
 func (s *Server) generateBotReplyWithTools(ctx context.Context, agentID, channelID, input string, threadRootID *string, messageID string, progress func(string, string)) (*botGenerationResult, error) {

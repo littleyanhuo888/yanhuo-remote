@@ -208,7 +208,7 @@ func (rt *Runtime) DebugSession(ctx context.Context, params protocol.SessionsDeb
 	rt.mu.Unlock()
 	live := proc != nil && !proc.dead.Load()
 
-	var pendingKeys []string
+	pendingKeys := map[string]json.RawMessage{}
 	if live {
 		result.Running = true
 		result.ProcessState = protocol.SessionProcessStateRunning
@@ -219,7 +219,7 @@ func (rt *Runtime) DebugSession(ctx context.Context, params protocol.SessionsDeb
 		result.ActiveTurnID = proc.currentTurnID()
 		proc.apprMu.Lock()
 		for key := range proc.pending {
-			pendingKeys = append(pendingKeys, key)
+			pendingKeys[key] = proc.pending[key]
 		}
 		proc.apprMu.Unlock()
 	}
@@ -244,6 +244,7 @@ func (rt *Runtime) DebugSession(ctx context.Context, params protocol.SessionsDeb
 	for _, ev := range scanned {
 		if ev.EventType == string(acp.EventPermissionRequest) {
 			var payload struct {
+				ApprovalID string
 				Permission struct {
 					RequestID   json.RawMessage             `json:"requestId"`
 					Title       string                      `json:"title"`
@@ -253,7 +254,7 @@ func (rt *Runtime) DebugSession(ctx context.Context, params protocol.SessionsDeb
 			}
 			if json.Unmarshal([]byte(ev.PayloadJSON), &payload) == nil && len(payload.Permission.RequestID) > 0 {
 				entry := protocol.SessionDebugPendingApproval{
-					ApprovalID:  mobileCanonicalJSON(payload.Permission.RequestID),
+					ApprovalID:  payload.ApprovalID,
 					RequestID:   payload.Permission.RequestID,
 					SessionID:   sess.ID,
 					Title:       payload.Permission.Title,
@@ -265,7 +266,7 @@ func (rt *Runtime) DebugSession(ctx context.Context, params protocol.SessionsDeb
 				if entry.Options == nil {
 					entry.Options = []protocol.PermissionOption{}
 				}
-				approvalByKey[mobileCanonicalJSON(payload.Permission.RequestID)] = entry
+				approvalByKey[entry.ApprovalID] = entry
 			}
 		}
 		switch {
@@ -307,16 +308,14 @@ func (rt *Runtime) DebugSession(ctx context.Context, params protocol.SessionsDeb
 			}
 		}
 	}
-	for _, key := range pendingKeys {
-		canonical := mobileCanonicalJSON(json.RawMessage(key))
-		entry, ok := approvalByKey[canonical]
+	for approvalID, raw := range pendingKeys {
+		entry, ok := approvalByKey[approvalID]
 		if !ok {
 			// The journal detail scrolled beyond the scan budget; the
 			// approval is still real and pending, so expose it with the
 			// identifiers a client needs to cancel it.
-			raw := json.RawMessage(key)
 			entry = protocol.SessionDebugPendingApproval{
-				ApprovalID: canonical,
+				ApprovalID: approvalID,
 				RequestID:  raw,
 				SessionID:  sess.ID,
 				Options:    []protocol.PermissionOption{},
@@ -651,8 +650,6 @@ func (rt *Runtime) CancelApproval(ctx context.Context, params protocol.Approvals
 		if err := rt.subagents.RespondApproval(sess.ID, id, "deny"); err != nil {
 			return nil, err
 		}
-		// Echo both identifier forms so clients correlating older journal
-		// events (which only carry requestId) can match either way.
 		result.ApprovalID = fmt.Sprint(id)
 		if hasRequestID {
 			result.RequestID = params.RequestID
@@ -661,6 +658,9 @@ func (rt *Runtime) CancelApproval(ctx context.Context, params protocol.Approvals
 		}
 		rt.appendEvent(sess.ID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "approvalId": fmt.Sprint(id), "raw": map[string]any{"requestId": id, "approvalId": fmt.Sprint(id), "reason": reason}})
 		return result, nil
+	}
+	if hasRequestID {
+		return nil, errors.New("approval_not_found")
 	}
 
 	rt.mu.Lock()
@@ -672,49 +672,20 @@ func (rt *Runtime) CancelApproval(ctx context.Context, params protocol.Approvals
 		return nil, errors.New("approval_not_found")
 	}
 
-	var raw json.RawMessage
-	if hasApprovalID {
-		// approvalId is the canonical JSON encoding of the raw request id, as
-		// emitted by sessions.debug; it round-trips byte-identically.
-		raw = json.RawMessage(params.ApprovalID)
-	} else {
-		raw = params.RequestID
-	}
-	// Pending keys are the raw wire tokens while the journal and approvalId
-	// use their canonical re-encoding; the two can differ for string ids with
-	// HTML-special characters, so compare every entry in canonical form. The
-	// table is tiny — one handful of entries at most — so the scan is cheap.
-	want := mobileCanonicalJSON(raw)
+	foundKey := params.ApprovalID
 	proc.apprMu.Lock()
-	var stored json.RawMessage
-	foundKey := ""
-	for key, value := range proc.pending {
-		if mobileCanonicalJSON(json.RawMessage(key)) == want {
-			stored = value
-			foundKey = key
-			break
-		}
-	}
-	if foundKey != "" {
-		delete(proc.pending, foundKey)
-	}
+	stored, found := proc.pending[foundKey]
+	delete(proc.pending, foundKey)
 	proc.apprMu.Unlock()
-	if foundKey == "" {
+	if !found {
 		return nil, errors.New("approval_not_found")
 	}
 	_ = proc.client.CancelPermission(stored)
-	// Echo both identifier forms: approvalId is always the canonical encoding
-	// of the raw request id sessions.debug exposes, and requestId round-trips
-	// whatever the client sent (or the stored raw token otherwise).
-	result.ApprovalID = mobileCanonicalJSON(stored)
-	if hasRequestID {
-		result.RequestID = params.RequestID
-	} else {
-		result.RequestID = append(json.RawMessage(nil), stored...)
-	}
+	result.ApprovalID = foundKey
+	result.RequestID = append(json.RawMessage(nil), stored...)
 	var id any
 	_ = json.Unmarshal(stored, &id)
-	rt.appendEvent(sess.ID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "raw": map[string]any{"requestId": id, "reason": reason}})
+	rt.appendEvent(sess.ID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "approvalId": foundKey, "raw": map[string]any{"requestId": id, "reason": reason}})
 	return result, nil
 }
 

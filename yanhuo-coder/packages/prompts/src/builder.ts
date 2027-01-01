@@ -371,11 +371,17 @@ async function loadSkillsCatalog(input: PromptBuilderInput, options: ResolvedPro
 }
 
 function environmentText(input: PromptBuilderInput): string {
-  return [
+  const lines = [
     `workspace cwd: ${JSON.stringify(path.resolve(input.cwd))}`,
     `user configuration home: ${JSON.stringify(path.resolve(input.homeDir))}`,
     `platform: ${process.platform}`,
-  ].join("\n");
+  ];
+  if (process.platform === "win32") {
+    lines.push(
+      "shell guidance: Running on Windows. Prefer PowerShell 5.1 syntax (avoid bash-only '&&', '||', 'rm -rf', 'grep', 'head', 'tail'; use ';' and check '$LASTEXITCODE' or '$?', use PowerShell cmdlets, and quote paths containing spaces or non-ASCII characters).",
+    );
+  }
+  return lines.join("\n");
 }
 
 export class PromptBuilder {

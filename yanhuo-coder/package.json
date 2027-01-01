@@ -1,11 +1,15 @@
 {
   "name": "yanhuo-coder",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Yanhuo Coder independent coding agent CLI with native ACP support",
   "type": "module",
   "private": true,
+  "files": [
+    "dist/bundle/",
+    "README.md"
+  ],
   "bin": {
-    "yanhuo": "./apps/cli/src/main.ts"
+    "yanhuo": "./dist/bundle/yanhuo.mjs"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -24,6 +28,8 @@
     "build:windows": "bun scripts/build.ts windows-x64",
     "build:linux": "bun scripts/build.ts linux-x64",
     "build:linux-arm64": "bun scripts/build.ts linux-arm64",
+    "build:macos-arm64": "bun scripts/build.ts darwin-arm64",
+    "build:macos-x64": "bun scripts/build.ts darwin-x64",
     "doctor": "bun apps/cli/src/main.ts doctor",
     "benchmark:performance": "bun scripts/benchmark.ts",
     "acceptance": "bun scripts/acceptance.ts",

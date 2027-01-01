@@ -170,7 +170,8 @@ export function useAppUpdater(enabled: boolean): {
       const forced = Boolean(
         apk &&
           native > 0 &&
-          (apk.mandatory || (apk.minSupportedVersionCode > 0 && native < apk.minSupportedVersionCode)),
+          ((apk.mandatory && native < apk.versionCode) ||
+            (apk.minSupportedVersionCode > 0 && native < apk.minSupportedVersionCode)),
       );
       const webUpdate = current !== '' && release.webVersion !== '' && release.webVersion !== current;
       const key = `${release.webVersion}:${apk?.versionCode ?? 0}:${forced ? 1 : 0}`;

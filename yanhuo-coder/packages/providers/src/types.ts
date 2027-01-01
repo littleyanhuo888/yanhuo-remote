@@ -19,6 +19,16 @@ export interface StreamModelStepOptions {
 	/** Called whenever the provider stream receives SSE bytes, including heartbeats. */
 	onActivity?: () => void;
 	maxOutputTokens?: number;
+	/**
+	 * Real agent session id used only as hash input for OpenAI Responses
+	 * `prompt_cache_key`. The raw id is never sent to the provider. If an
+	 * embedding cannot supply a session id, no cache key is fabricated.
+	 */
+	sessionId?: string;
+	/** Set to false to disable provider prompt caching for this call. */
+	promptCache?: boolean;
+	/** Reads a session-local image blob at request-encode time. Never journaled. */
+	readImageBlob?: (blobRef: string) => Buffer;
 }
 
 export type FetchLike = typeof fetch;

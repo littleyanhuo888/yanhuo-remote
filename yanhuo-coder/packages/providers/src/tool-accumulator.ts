@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { ToolCall } from "../../shared/src/types";
 
 interface MutableToolCall {
@@ -18,6 +19,7 @@ function appendIncremental(existing: string, incoming: string): string {
  */
 export class ToolCallAccumulator {
 	private readonly calls = new Map<string, MutableToolCall>();
+	private readonly fallbackNonce = crypto.randomBytes(4).toString("hex");
 	private sequence = 0;
 
 	private entry(key: string): MutableToolCall {
@@ -61,7 +63,7 @@ export class ToolCallAccumulator {
 			.sort((left, right) => left.order - right.order)
 			.filter((call) => call.name.length > 0)
 			.map((call, index) => ({
-				id: call.id || `${fallbackPrefix}_${index}`,
+				id: call.id || `${fallbackPrefix}_${this.fallbackNonce}_${index}`,
 				name: call.name,
 				argumentsJson: call.argumentsJson || "{}",
 			}));

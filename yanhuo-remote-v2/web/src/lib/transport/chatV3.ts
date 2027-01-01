@@ -3,6 +3,7 @@ import type {
   ChatViewModel,
   ConfigOption,
   PlanStep,
+  QueuedPromptView,
   StreamItem,
   ToolItem,
 } from '../viewModels';
@@ -184,6 +185,8 @@ export class ChatV3Projection {
     });
     const pending: ApprovalItem[] = [];
 
+    const queuedPrompts: QueuedPromptView[] = [];
+
     for (const id of sortedIds) {
       const item = this.items.get(id);
       if (!item) {
@@ -193,11 +196,55 @@ export class ChatV3Projection {
       switch (item.kind) {
         case 'user_message': {
           const message = item as CloudUserMessage;
-          const text = (message.content ?? [])
+          // discarded prompts never reached the agent — the user removed them
+          // from the queue before send. Rendering them as normal bubbles would
+          // misrepresent the conversation, so they leave the timeline entirely
+          // (mirrors the desktop's deriveTimeline exclusion).
+          if (message.discarded) {
+            break;
+          }
+          const textParts = (message.content ?? [])
             .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
-            .map((part) => part.text)
+            .map((part) => part.text);
+          // 契约分离(viewModels.ts 明确约束 QueuedPromptView.text「附件不计入」):
+          // 时间线展示用含 📎 伪行的 text(纯展示);队列条用 pureText——
+          // 编辑草稿以它为源,📎 伪行不会被当成用户输入写回 host。
+          const pureText = textParts.join('\n');
+          const text = textParts
             .concat((message.content??[]).filter(part=>part.type==='attachment').map(part=>'📎 '+part.name)).join('\n');
-          items.push({ type: 'user_message', key: `u:${item.id}`, messageId: item.id, text, ts });
+          items.push({
+            type: 'user_message',
+            key: `u:${item.id}`,
+            messageId: item.id,
+            text,
+            ts,
+            ...(message.queued ? { queued: true } : {}),
+          });
+          // Queued prompts additionally project into the queue-bar list. They
+          // stay in the flat timeline as well so the user keeps seeing what
+          // they typed before W3's PromptQueueBar ships; the lead decides the
+          // final rendering split at integration time.
+          if (message.queued) {
+            queuedPrompts.push({
+              itemId: item.id,
+              ...(message.clientId ? { clientId: message.clientId } : {}),
+              text: pureText,
+              content: (message.content ?? [])
+                .filter((part) => part.type === 'text' || part.type === 'attachment')
+                .map((part) =>
+                  part.type === 'text'
+                    ? { type: 'text' as const, text: part.text ?? '' }
+                    : {
+                        type: 'attachment' as const,
+                        name: part.name,
+                        mimeType: part.mimeType,
+                        ...(part.attachmentId ? { attachmentId: part.attachmentId } : {}),
+                        ...(part.fileId ? { fileId: part.fileId } : {}),
+                      },
+                ),
+              queuedAtMs: ts,
+            });
+          }
           break;
         }
         case 'agent_message': {
@@ -209,6 +256,7 @@ export class ChatV3Projection {
             text: message.text ?? '',
             streaming: !message.completedAtMs,
             ts,
+            ...(item.parentItemId ? { parentItemId: item.parentItemId } : {}),
           });
           break;
         }
@@ -221,6 +269,7 @@ export class ChatV3Projection {
             text: reasoning.text ?? '',
             streaming: !item.completedAtMs,
             ts,
+            ...(item.parentItemId ? { parentItemId: item.parentItemId } : {}),
           });
           break;
         }
@@ -239,6 +288,12 @@ export class ChatV3Projection {
             ...(tool.bodyOmitted ? {hasBlob:true} : {}),
             contentLines: toolContentLines(tool),
             ts,
+            ...(tool.subagent ? { subagent: true } : {}),
+            ...(tool.subagentStatus ? { subagentStatus: tool.subagentStatus } : {}),
+            ...(tool.canSteer ? { canSteer: true } : {}),
+            ...(tool.canStop ? { canStop: true } : {}),
+            ...(tool.canBackground ? { canBackground: true } : {}),
+            ...(item.parentItemId ? { parentItemId: item.parentItemId } : {}),
           } satisfies ToolItem);
           break;
         }
@@ -273,6 +328,13 @@ export class ChatV3Projection {
             state: approval.status === 'answered' ? 'answered' : approval.status === 'stale' ? 'stale' : 'pending',
             chosen,
             ts,
+            // elicitation approvals carry a form instead of options; the form
+            // data rides the same approval item so deep-links/pending counts
+            // stay correct, and W3's ElicitationCard can render it in place.
+            ...(approval.form ? { form: approval.form } : {}),
+            ...(approval.decision ? { decision: approval.decision } : {}),
+            ...(approval.targetItemId ? { targetItemId: approval.targetItemId } : {}),
+            ...(item.parentItemId ? { parentItemId: item.parentItemId } : {}),
           };
           items.push(view);
           if (view.state === 'pending') {
@@ -329,6 +391,19 @@ export class ChatV3Projection {
       pendingApprovals: pending,
       pendingApproval: pending[0] ?? null,
       turnActive: state?.status === 'running' || state?.status === 'starting' || this.turn?.status === 'running',
+      // ── chat-v3 additive projection: everything below is straight host
+      // state (no derivation); absent keys mean the host did not report them.
+      ...(queuedPrompts.length > 0 ? { queuedPrompts } : {}),
+      ...(state?.queuePaused !== undefined ? { queuePaused: state.queuePaused } : {}),
+      ...(state?.queueControls !== undefined ? { queueControls: state.queueControls } : {}),
+      ...(state?.usageLimit ? { usageLimit: { ...state.usageLimit } } : {}),
+      ...(state?.queuePausedByLimit !== undefined ? { queuePausedByLimit: state.queuePausedByLimit } : {}),
+      ...(state?.queuePausedByShutdown !== undefined ? { queuePausedByShutdown: state.queuePausedByShutdown } : {}),
+      ...(state?.backgroundTasks?.length ? { backgroundTasks: state.backgroundTasks.map((task) => ({ ...task })) } : {}),
+      ...(state?.awaitingBackground !== undefined ? { awaitingBackground: state.awaitingBackground } : {}),
+      ...(state?.status ? { sessionStatus: state.status } : {}),
+      ...(this.turn ? { turnStatus: this.turn.status } : {}),
+      ...(this.turn?.error ? { turnError: { ...this.turn.error } } : {}),
     };
   }
 }

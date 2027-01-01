@@ -1,0 +1,343 @@
+/* ═══════════════════════════════════════════════════════════════════
+ * AttentionInboxView — 类名前缀 ainbox-
+ * 跨 host 注意力收件箱:暗/亮主题全靠 tokens.css 变量,375px 窄屏优先,
+ * safe-area-inset 适配,命中目标 ≥44px,动画仅 transform/opacity 且
+ * reduced-motion 下降级。
+ * ═══════════════════════════════════════════════════════════════════ */
+
+.ainbox-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+/* ── 头部:返回 + 标题 + 刷新,与 hosts/sessions 头部同节奏 ── */
+.ainbox-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(8px + var(--safe-area-top)) calc(12px + var(--safe-area-right)) 8px calc(12px + var(--safe-area-left));
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.ainbox-back,
+.ainbox-refresh {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -6px 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ainbox-back:active,
+.ainbox-refresh:active {
+  background: var(--secondary);
+}
+
+.ainbox-refresh:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ainbox-refresh-busy svg {
+  animation: ainbox-spin 900ms linear infinite;
+}
+
+@keyframes ainbox-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ainbox-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* ── 滚动容器 ── */
+.ainbox-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px calc(12px + var(--safe-area-right)) calc(24px + var(--safe-area-bottom)) calc(12px + var(--safe-area-left));
+}
+
+.ainbox-pull {
+  padding: 6px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ── 降级/覆盖范围提示条 ── */
+.ainbox-problems {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 10px;
+}
+
+.ainbox-problem,
+.ainbox-offline {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ainbox-offline {
+  margin: 0 0 10px;
+}
+
+/* ── 全局扫描失败 ── */
+.ainbox-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--failed);
+  background: var(--card);
+}
+
+.ainbox-error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--fg);
+}
+
+.ainbox-error-retry {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--elev);
+  color: var(--fg);
+  font-size: 13px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ainbox-error-retry:active {
+  background: var(--secondary);
+}
+
+/* ── 骨架与空态 ── */
+.ainbox-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.ainbox-skeleton-row {
+  height: 64px;
+  border-radius: 10px;
+  background: var(--card);
+  animation: ainbox-skeleton 1.4s ease-in-out infinite;
+}
+
+@keyframes ainbox-skeleton {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.ainbox-empty {
+  padding: 48px 16px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* ── 分区 ── */
+.ainbox-section {
+  margin-top: 14px;
+}
+
+.ainbox-section:first-of-type {
+  margin-top: 4px;
+}
+
+.ainbox-section-title {
+  margin: 0 0 6px;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.ainbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ── 行:主体整行可点(深链),动作按钮同级不嵌套 ── */
+.ainbox-row {
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.ainbox-row-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ainbox-row-main:active {
+  background: var(--secondary);
+}
+
+.ainbox-row-dot {
+  flex: 0 0 auto;
+  width: 16px;
+  padding-top: 4px;
+  display: inline-flex;
+  justify-content: center;
+}
+
+.ainbox-row-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ainbox-row-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.ainbox-row-meta {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.ainbox-row-detail {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ainbox-row-chev {
+  flex: 0 0 auto;
+  align-self: center;
+  color: var(--muted);
+  display: inline-flex;
+}
+
+/* ── 行内审批动作:2×2 网格,≥44px 命中 ── */
+.ainbox-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.ainbox-action {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--elev);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.3;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ainbox-action:active {
+  background: var(--secondary);
+}
+
+.ainbox-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ainbox-action-reject {
+  color: var(--failed);
+}
+
+.ainbox-row-error {
+  margin: 0 12px 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--failed);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--fg);
+}
+
+/* ── 键盘可达:focus-visible 统一琥珀描边 ── */
+.ainbox-back:focus-visible,
+.ainbox-refresh:focus-visible,
+.ainbox-row-main:focus-visible,
+.ainbox-action:focus-visible,
+.ainbox-error-retry:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+/* ── reduced-motion:停掉所有动画 ── */
+@media (prefers-reduced-motion: reduce) {
+  .ainbox-refresh-busy svg,
+  .ainbox-skeleton-row {
+    animation: none;
+  }
+}

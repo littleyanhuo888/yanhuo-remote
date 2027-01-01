@@ -1,0 +1,231 @@
+/* ═══════════════════════════════════════════════════════════════════
+ * elicitation 表单卡(聊天流内嵌)——类名前缀 elc-
+ * 复用 ap-card 底板/三态视觉;本文件只补表单控件。全部可点目标 ≥44px,
+ * 文本输入 16px 防止 iOS 聚焦放大,颜色仅引用 tokens。
+ * ═══════════════════════════════════════════════════════════════════ */
+
+.elc-message {
+  margin: 0;
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.elc-detail {
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.elc-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.elc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.elc-field-head {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.elc-required {
+  color: var(--amber);
+  font-weight: 700;
+}
+
+.elc-field-desc {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.elc-text-input,
+.elc-textarea {
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  padding: 11px 13px;
+  font-size: 16px;
+  line-height: 1.45;
+  outline: none;
+}
+
+.elc-textarea {
+  min-height: 78px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.elc-text-input:focus,
+.elc-textarea:focus {
+  border-color: color-mix(in srgb, var(--fg) 34%, transparent);
+}
+
+.elc-text-input[aria-invalid='true'],
+.elc-textarea[aria-invalid='true'] {
+  border-color: var(--destructive);
+}
+
+.elc-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.elc-choice {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  padding: 8px 10px;
+  color: var(--fg);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.elc-choice:active {
+  background: var(--secondary);
+}
+
+.elc-choice input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--fg);
+}
+
+.elc-choice-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.elc-choice-label {
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.elc-choice-desc {
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.elc-choice:has(input:checked) {
+  border-color: color-mix(in srgb, var(--fg) 34%, transparent);
+  background: var(--secondary);
+}
+
+.elc-choice:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.elc-boolean-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--secondary);
+}
+
+.elc-boolean-option {
+  min-height: 44px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+  touch-action: manipulation;
+}
+
+.elc-boolean-option[aria-pressed='true'] {
+  background: var(--elev);
+  color: var(--fg);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--bg-deep) 30%, transparent);
+}
+
+.elc-error {
+  margin: 0;
+  color: var(--destructive);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.elc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.elc-secondary-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.elc-decline {
+  color: var(--failed);
+}
+
+.elc-cancel {
+  color: var(--muted);
+}
+
+.elc-submitting {
+  opacity: 0.55;
+}
+
+.elc-answered-values {
+  margin: 6px 0 0;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: var(--bg-deep);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .elc-choice,
+  .elc-boolean-option {
+    transition: none;
+  }
+}

@@ -4,24 +4,10 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CloudApp } from './views/CloudApp';
-import { consumeCloudOAuthCallback, detectCloudDeployment, loadCloudSession } from './lib/transport/cloud';
+import { resolveSurface } from './lib/surface';
+import { consumeCloudOAuthCallback } from './lib/transport/cloud';
 import './styles/tokens.css';
 import './app.css';
-
-async function resolveSurface(): Promise<'cloud' | 'relay'> {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('relay') === '1') {
-      return 'relay';
-    }
-  } catch {
-    // ignore
-  }
-  if (await detectCloudDeployment()) {
-    return 'cloud';
-  }
-  return loadCloudSession() ? 'cloud' : 'relay';
-}
 
 async function bootstrap(): Promise<void> {
   initTheme();
@@ -34,7 +20,20 @@ async function bootstrap(): Promise<void> {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ErrorBoundary>
-        {surface === 'cloud' ? <CloudApp initialError={initialError} /> : <App />}
+        {surface === 'cloud' ? (
+          <CloudApp initialError={initialError} />
+        ) : surface === 'relay' ? (
+          <App />
+        ) : (
+          <div className="app-frame">
+            <div className="cloud-login">
+              <div className="cloud-login-card">
+                <div className="cloud-login-title">烟火远程</div>
+                <div className="pair-tip">这是旧版入口，请改用云端地址</div>
+              </div>
+            </div>
+          </div>
+        )}
       </ErrorBoundary>
     </StrictMode>,
   );

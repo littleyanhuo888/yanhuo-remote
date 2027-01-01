@@ -39,7 +39,9 @@ function uniquePush(list: string[], value: string, max = 100): string[] {
 }
 
 export function projectKey(cwd: string): string {
-  return crypto.createHash("sha256").update(cwd).digest("hex").slice(0, 24);
+  const resolved = path.resolve(cwd);
+  const normalized = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  return crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 24);
 }
 
 export class MemoryStore {

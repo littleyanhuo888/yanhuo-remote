@@ -23,14 +23,30 @@ import (
 // userNotifyStore keeps each tenant's notification provider configuration
 // encrypted at rest in control.db. The cloud never stores chat bodies, diffs,
 // prompts or attachments; only the provider secrets a user voluntarily saves.
+const userNotifyTestCooldown = 10 * time.Second
+
 type userNotifyStore struct {
-	auth *AuthStore
-	mu   sync.Mutex
-	key  []byte
+	auth     *AuthStore
+	mu       sync.Mutex
+	key      []byte
+	lastTest map[string]time.Time
 }
 
 func newUserNotifyStore(auth *AuthStore) *userNotifyStore {
-	return &userNotifyStore{auth: auth}
+	return &userNotifyStore{auth: auth, lastTest: make(map[string]time.Time)}
+}
+
+func (n *userNotifyStore) allowTest(userID string, now time.Time) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.lastTest == nil {
+		n.lastTest = make(map[string]time.Time)
+	}
+	if prev, ok := n.lastTest[userID]; ok && now.Sub(prev) < userNotifyTestCooldown {
+		return false
+	}
+	n.lastTest[userID] = now
+	return true
 }
 
 func (n *userNotifyStore) encryptionKey() ([]byte, error) {
@@ -176,51 +192,54 @@ func (s *Server) handleUserNotifyConfig(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if !found {
-			writeJSON(w, 200, map[string]any{"enabled": false, "configured": false, "events": defaultNotifyEvents()})
+			def := notify.DefaultConfig()
+			def.PublicBaseURL = s.issuer
+			writeJSON(w, 200, notify.RedactedConfigFor(def))
 			return
 		}
 		writeJSON(w, 200, notify.RedactedConfigFor(cfg))
 	case http.MethodPut:
-		var body struct {
-			Enabled           *bool          `json:"enabled"`
-			Provider          string         `json:"provider"`
-			WebhookURL        string         `json:"webhookUrl"`
-			SigningSecret     string         `json:"signingSecret"`
-			BotToken          string         `json:"botToken"`
-			ChatID            string         `json:"chatId"`
-			WebPushEndpoint   string         `json:"webPushEndpoint"`
-			WebPushAuth       string         `json:"webPushAuth"`
-			WebPushP256DH     string         `json:"webPushP256dh"`
-			Events            *notify.Events `json:"events"`
-			MinTurnDurationMs int64          `json:"minTurnDurationMs"`
-			IncludePreview    bool           `json:"includePreview"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
+		var patch notify.ConfigPatch
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&patch); err != nil {
 			writeJSON(w, 400, map[string]any{"error": "invalid json"})
 			return
 		}
-		cfg := notify.Config{
-			Enabled:           body.Enabled != nil && *body.Enabled,
-			Provider:          notify.Provider(strings.TrimSpace(body.Provider)),
-			WebhookURL:        strings.TrimSpace(body.WebhookURL),
-			SigningSecret:     body.SigningSecret,
-			BotToken:          body.BotToken,
-			ChatID:            body.ChatID,
-			WebPushEndpoint:   body.WebPushEndpoint,
-			WebPushAuth:       body.WebPushAuth,
-			WebPushP256DH:     body.WebPushP256DH,
-			PublicBaseURL:     s.issuer,
-			Events:            defaultNotifyEvents(),
-			MinTurnDurationMs: body.MinTurnDurationMs,
-			IncludePreview:    body.IncludePreview,
+		if patch.Provider != nil && *patch.Provider == notify.ProviderWebPush {
+			writeJSON(w, 400, map[string]any{"error": "webpush is not supported in cloud mode"})
+			return
 		}
-		if body.Events != nil {
-			cfg.Events = *body.Events
+		base, found, loadErr := s.notify.load(user.ID)
+		if loadErr != nil {
+			writeJSON(w, 500, map[string]any{"error": "could not load notification config"})
+			return
 		}
-		if err := notify.Validate(cfg, cfg.Enabled); err != nil {
+		if !found {
+			base = notify.DefaultConfig()
+			base.PublicBaseURL = s.issuer
+		}
+		cfg, patchErr := notify.ApplyConfigPatch(base, patch)
+		if patchErr != nil {
+			writeJSON(w, 400, map[string]any{"error": patchErr.Error()})
+			return
+		}
+		if cfg.PublicBaseURL == "" {
+			cfg.PublicBaseURL = s.issuer
+		}
+		enabling := patch.Enabled != nil && *patch.Enabled
+		if err := notify.Validate(cfg, enabling || cfg.Enabled); err != nil {
 			writeJSON(w, 400, map[string]any{"error": err.Error()})
 			return
 		}
+		if s.mode == ModeCloud && cfg.WebhookURL != "" {
+			checkCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			urlErr := notify.ValidatePublicWebhookURL(checkCtx, cfg.WebhookURL)
+			cancel()
+			if urlErr != nil {
+				writeJSON(w, 400, map[string]any{"error": "webhook URL cannot point to loopback, private, or link-local addresses"})
+				return
+			}
+		}
+		cfg.UpdatedAt = nowMillis()
 		if err := s.notify.save(user.ID, cfg); err != nil {
 			writeJSON(w, 500, map[string]any{"error": "could not save notification config"})
 			return
@@ -229,6 +248,68 @@ func (s *Server) handleUserNotifyConfig(w http.ResponseWriter, r *http.Request) 
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (s *Server) handleUserNotifyTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	_, user, err := s.session(r)
+	if err != nil {
+		writeJSON(w, 401, map[string]any{"error": "UNAUTHORIZED"})
+		return
+	}
+	if s.notify == nil {
+		writeJSON(w, 503, map[string]any{"error": "notifications are unavailable"})
+		return
+	}
+	now := time.Now()
+	if !s.notify.allowTest(user.ID, now) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "测试通知过于频繁，请 10 秒后重试"})
+		return
+	}
+	cfg, found, loadErr := s.notify.load(user.ID)
+	if loadErr != nil {
+		writeJSON(w, 500, map[string]any{"error": "could not load notification config"})
+		return
+	}
+	if !found || !cfg.Configured() {
+		writeJSON(w, 400, map[string]any{"error": "请先配置并保存通知渠道"})
+		return
+	}
+	if cfg.PublicBaseURL == "" {
+		cfg.PublicBaseURL = s.issuer
+	}
+	msg := notify.Message{
+		Title:     "烟火远程测试通知",
+		Body:      "如果你收到了这条消息，说明云端推送渠道已配置成功。",
+		URL:       cfg.PublicBaseURL,
+		EventType: notify.EventHostReconnected,
+	}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	sendErr := notify.DeliverWithOptions(ctx, cfg, msg, notify.DeliverOptions{
+		BlockPrivateNetworks: s.mode == ModeCloud,
+	})
+	latency := time.Since(start).Milliseconds()
+	result := notify.TestResult{
+		OK:        sendErr == nil,
+		Provider:  cfg.Provider,
+		SentAt:    now.UnixMilli(),
+		LatencyMs: latency,
+	}
+	cfg.LastTestAt = result.SentAt
+	cfg.LastTestOK = result.OK
+	if sendErr != nil {
+		result.Error = notify.RedactError(sendErr, cfg)
+		cfg.LastTestError = result.Error
+	} else {
+		cfg.LastTestError = ""
+	}
+	_ = s.notify.save(user.ID, cfg)
+	writeJSON(w, 200, result)
 }
 
 type publishedSessionEvent struct {
@@ -245,7 +326,13 @@ type publishedSessionEvent struct {
 func (s *Server) hasForegroundUser(userID string) bool {
 	s.realtime.mu.Lock()
 	defer s.realtime.mu.Unlock()
-	return len(s.realtime.users[userID]) > 0
+	now := s.realtime.now()
+	for c := range s.realtime.users[userID] {
+		if c.visible && now.Sub(c.lastSeen) < 40*time.Second {
+			return true
+		}
+	}
+	return false
 }
 
 func notificationEventType(kind string) (notify.EventType, bool) {
@@ -264,7 +351,47 @@ func notificationEventType(kind string) (notify.EventType, bool) {
 // dispatchUserNotification runs asynchronously: a slow Bark/Telegram/Webhook
 // endpoint must never hold the publishing host's HTTP request open.
 func (s *Server) dispatchUserNotification(userID string, event publishedSessionEvent) {
-	if s.notify == nil || s.hasForegroundUser(userID) {
+	if s.notify == nil {
+		return
+	}
+	if event.EventKind == "approval.requested" && event.ApprovalID != "" && event.SessionID != "" {
+		org, machine, ok := strings.Cut(event.HostID, ":")
+		if ok {
+			s.scheduleReminder(userID, event, func() bool {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				owns, err := s.auth.UserOwnsHost(ctx, userID, org, machine)
+				if err != nil || !owns {
+					return false
+				}
+				state, err := s.newHostAgentClient(org, machine, userID).approvalState(ctx, event.SessionID, event.ApprovalID)
+				return err == nil && state != nil && state.Status == "pending"
+			}, func() { s.sendUserNotification(userID, event) })
+		}
+	}
+	s.sendUserNotification(userID, event)
+}
+
+func (s *Server) scheduleReminder(user string, event publishedSessionEvent, pending func() bool, send func()) {
+	key := [4]string{user, event.HostID, event.SessionID, event.ApprovalID}
+	r := s.realtime
+	r.mu.Lock()
+	if r.reminders[key] {
+		r.mu.Unlock()
+		return
+	}
+	r.reminders[key] = true
+	r.mu.Unlock()
+	r.after(2*time.Minute, func() {
+		defer func() { r.mu.Lock(); delete(r.reminders, key); r.mu.Unlock() }()
+		if !s.hasForegroundUser(user) && pending() {
+			send()
+		}
+	})
+}
+
+func (s *Server) sendUserNotification(userID string, event publishedSessionEvent) {
+	if s.hasForegroundUser(userID) {
 		return
 	}
 	eventType, ok := notificationEventType(event.EventKind)
@@ -286,7 +413,7 @@ func (s *Server) dispatchUserNotification(userID string, event publishedSessionE
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if err := notify.Deliver(ctx, cfg, msg); err != nil {
+		if err := notify.DeliverWithOptions(ctx, cfg, msg, notify.DeliverOptions{BlockPrivateNetworks: s.mode == ModeCloud}); err != nil {
 			logRequest("user notification failed user=%s event=%s", userID, event.EventKind)
 		}
 	}()

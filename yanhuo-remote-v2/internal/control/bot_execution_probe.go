@@ -41,9 +41,14 @@ func botToolLoopState(protocol string) string {
 }
 
 func hostHarnessPresetID(harness string) string {
+	if configID := parseCustomAcpHarness(harness); configID != "" {
+		return configID
+	}
 	switch harness {
 	case "claude-code":
 		return "claude"
+	case "codex":
+		return "codex"
 	case "yanhuo-coder-acp":
 		return "yanhuo-coder"
 	case "claude-acp":
@@ -109,10 +114,10 @@ func hostCatalogHasEffort(catalog *hostAgentModelCatalog, modelID, effortID stri
 }
 
 func validateHostWorkspaceCatalogSelection(ctx context.Context, client *hostAgentClient, target botExecutionTarget) (*hostAgentModelCatalog, string, error) {
-	catalogAgentID := target.AgentConfigID
-	if catalogAgentID == "" {
-		catalogAgentID = hostHarnessPresetID(target.Harness)
+	if err := applyCustomAcpHarnessTarget(&target); err != nil {
+		return nil, target.AgentConfigID, err
 	}
+	catalogAgentID := hostCatalogAgentID(target)
 	catalog, err := client.agentModels(ctx, catalogAgentID, target.WorkspaceID, target.ProjectID)
 	if err != nil {
 		return nil, catalogAgentID, fmt.Errorf("read host agent model catalog for %q: %w", catalogAgentID, err)
@@ -127,10 +132,13 @@ func validateHostWorkspaceCatalogSelection(ctx context.Context, client *hostAgen
 }
 
 func validateHostWorkspaceAgentRuntime(ctx context.Context, client *hostAgentClient, target botExecutionTarget) (map[string]any, error) {
-	catalogAgentID := target.AgentConfigID
-	if catalogAgentID == "" {
-		catalogAgentID = hostHarnessPresetID(target.Harness)
+	if err := applyCustomAcpHarnessTarget(&target); err != nil {
+		return map[string]any{
+			"harness":       target.Harness,
+			"agentConfigId": target.AgentConfigID,
+		}, err
 	}
+	catalogAgentID := hostCatalogAgentID(target)
 	validation := map[string]any{
 		"harness":        target.Harness,
 		"agentConfigId":  target.AgentConfigID,

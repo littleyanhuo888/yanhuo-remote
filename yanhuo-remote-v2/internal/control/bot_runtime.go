@@ -47,6 +47,9 @@ type botRuntimeConfig struct {
 	EnableTools     bool                `json:"enableTools"`
 	AllowUnsafeExec bool                `json:"allowUnsafeExec"`
 	Target          *botExecutionTarget `json:"target,omitempty"`
+	// ApprovalTimeoutPolicy selects what happens when a DM/channel approval
+	// times out: "reject_and_continue" (RFC default) or "cancel_turn".
+	ApprovalTimeoutPolicy string `json:"approvalTimeoutPolicy,omitempty"`
 }
 
 type botSSHHost struct {
@@ -108,12 +111,13 @@ func loadBotRuntimeConfig(agentID string) botRuntimeConfig {
 	if data, readErr := os.ReadFile(filepath.Join(home, ".yanhuo", "providers.json")); readErr == nil {
 		var providersDisk struct {
 			DefaultRuntime *struct {
-				RuntimeMode     string              `json:"runtimeMode"`
-				SSHHostID       *string             `json:"sshHostId"`
-				Workdir         *string             `json:"workdir"`
-				EnableTools     *bool               `json:"enableTools"`
-				AllowUnsafeExec *bool               `json:"allowUnsafeExec"`
-				Target          *botExecutionTarget `json:"target"`
+				RuntimeMode           string              `json:"runtimeMode"`
+				SSHHostID             *string             `json:"sshHostId"`
+				Workdir               *string             `json:"workdir"`
+				EnableTools           *bool               `json:"enableTools"`
+				AllowUnsafeExec       *bool               `json:"allowUnsafeExec"`
+				Target                *botExecutionTarget `json:"target"`
+				ApprovalTimeoutPolicy *string             `json:"approvalTimeoutPolicy"`
 			} `json:"defaultRuntime"`
 		}
 		if json.Unmarshal(data, &providersDisk) == nil && providersDisk.DefaultRuntime != nil {
@@ -136,6 +140,9 @@ func loadBotRuntimeConfig(agentID string) botRuntimeConfig {
 				target := *providersDisk.DefaultRuntime.Target
 				cfg.Target = &target
 			}
+			if providersDisk.DefaultRuntime.ApprovalTimeoutPolicy != nil {
+				cfg.ApprovalTimeoutPolicy = *providersDisk.DefaultRuntime.ApprovalTimeoutPolicy
+			}
 		}
 	}
 	data, err := os.ReadFile(filepath.Join(home, ".yanhuo", "bot-configs.json"))
@@ -144,15 +151,16 @@ func loadBotRuntimeConfig(agentID string) botRuntimeConfig {
 	}
 	var disk struct {
 		Bots map[string]struct {
-			ProviderID      *string             `json:"providerId"`
-			Model           *string             `json:"model"`
-			ReasoningEffort *string             `json:"reasoningEffort"`
-			RuntimeMode     string              `json:"runtimeMode"`
-			SSHHostID       *string             `json:"sshHostId"`
-			Workdir         *string             `json:"workdir"`
-			EnableTools     *bool               `json:"enableTools"`
-			AllowUnsafeExec *bool               `json:"allowUnsafeExec"`
-			Target          *botExecutionTarget `json:"target"`
+			ProviderID            *string             `json:"providerId"`
+			Model                 *string             `json:"model"`
+			ReasoningEffort       *string             `json:"reasoningEffort"`
+			RuntimeMode           string              `json:"runtimeMode"`
+			SSHHostID             *string             `json:"sshHostId"`
+			Workdir               *string             `json:"workdir"`
+			EnableTools           *bool               `json:"enableTools"`
+			AllowUnsafeExec       *bool               `json:"allowUnsafeExec"`
+			Target                *botExecutionTarget `json:"target"`
+			ApprovalTimeoutPolicy *string             `json:"approvalTimeoutPolicy"`
 		} `json:"bots"`
 	}
 	if json.Unmarshal(data, &disk) != nil {
@@ -189,6 +197,9 @@ func loadBotRuntimeConfig(agentID string) botRuntimeConfig {
 	if item.Target != nil {
 		target := *item.Target
 		cfg.Target = &target
+	}
+	if item.ApprovalTimeoutPolicy != nil {
+		cfg.ApprovalTimeoutPolicy = *item.ApprovalTimeoutPolicy
 	}
 	return cfg
 }
@@ -288,6 +299,9 @@ func normalizedBotExecutionTarget(cfg botRuntimeConfig) botExecutionTarget {
 	if target.Kind == botExecutionTargetHostWorkspace && target.Harness == "" {
 		target.Harness = defaultHostWorkspaceHarness
 	}
+	if target.Kind == botExecutionTargetHostWorkspace {
+		_ = applyCustomAcpHarnessTarget(&target)
+	}
 	return target
 }
 
@@ -303,6 +317,12 @@ func validateHostWorkspaceTarget(target botExecutionTarget) error {
 	}
 	if target.Harness == "" {
 		return errors.New("host-workspace bot target requires a harness")
+	}
+	if err := validateHostWorkspaceHarness(target.Harness); err != nil {
+		return err
+	}
+	if err := applyCustomAcpHarnessTarget(&target); err != nil {
+		return err
 	}
 	return nil
 }

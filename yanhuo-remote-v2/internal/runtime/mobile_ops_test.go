@@ -945,10 +945,12 @@ func TestMobileCancelApproval(t *testing.T) {
 		t.Fatalf("both identifiers must be bad_params, got %v", err)
 	}
 
-	// Cancel through the legacy raw request id first.
-	res, err := rt.CancelApproval(ctx, protocol.ApprovalsCancelParams{SessionID: sess.ID, RequestID: rawID, Reason: "user_withdrew"})
+	if _, err := rt.CancelApproval(ctx, protocol.ApprovalsCancelParams{SessionID: sess.ID, RequestID: rawID}); err == nil || err.Error() != "approval_not_found" {
+		t.Fatalf("raw cancel must fail, got %v", err)
+	}
+	res, err := rt.CancelApproval(ctx, protocol.ApprovalsCancelParams{SessionID: sess.ID, ApprovalID: approvalID, Reason: "user_withdrew"})
 	if err != nil {
-		t.Fatalf("cancel by requestId: %v", err)
+		t.Fatalf("cancel by approvalId: %v", err)
 	}
 	if !res.OK || len(res.RequestID) == 0 {
 		t.Fatalf("cancel result must echo the request id: %+v", res)
@@ -968,7 +970,7 @@ func TestMobileCancelApproval(t *testing.T) {
 
 	// Second cancel converges to approval_not_found — the documented
 	// idempotent end state shared with approvals.respond and turns.cancel.
-	if _, err := rt.CancelApproval(ctx, protocol.ApprovalsCancelParams{SessionID: sess.ID, RequestID: rawID}); err == nil || err.Error() != "approval_not_found" {
+	if _, err := rt.CancelApproval(ctx, protocol.ApprovalsCancelParams{SessionID: sess.ID, ApprovalID: approvalID}); err == nil || err.Error() != "approval_not_found" {
 		t.Fatalf("second cancel must be approval_not_found, got %v", err)
 	}
 

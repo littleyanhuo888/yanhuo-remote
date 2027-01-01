@@ -1,8 +1,8 @@
-import { spawn, type ChildProcessByStdio } from "node:child_process";
+import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import crypto from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
-import type { Readable } from "node:stream";
-import { shellInvocation, stopProcessTree, type CommandShell } from "./command";
+import type { Readable, Writable } from "node:stream";
+import { buildCommandSpawnSpec, buildWindowsParentDeathWatcherSpec, filterCommandEnvironment, invalidateProcessRowCache, mergeRememberedProcessRows, shellInvocation, snapshotProcessRows, stopProcessTree, type CommandResourceLimits, type CommandShell, type ProcessRow } from "./command";
 
 export type BackgroundTaskStatus = "running" | "stopping" | "completed" | "failed" | "timed_out" | "cancelled" | "spawn_failed";
 
@@ -27,6 +27,9 @@ export interface BackgroundTaskSnapshot {
   stdoutTruncated: boolean;
   stderrTruncated: boolean;
   spawnError?: string;
+  processTreeCleanupVerified?: boolean;
+  processTreeSurvivingPids?: number[];
+  processTreeCleanupErrors?: string[];
 }
 
 interface StartBackgroundTaskInput {
@@ -37,42 +40,65 @@ interface StartBackgroundTaskInput {
   maxOutputChars?: number;
   sessionId?: string;
   label?: string;
+  resourceLimits?: CommandResourceLimits;
+  filterSensitiveEnv?: boolean;
+  sensitiveEnvAllowlist?: string[];
+  allowLegacyProcessExecution?: boolean;
+  windowsParentDeathWatcher?: boolean;
 }
 
 class CappedOutput {
   private head = "";
   private tail = "";
+  private totalChars = 0;
   private readonly headChars: number;
   private readonly tailChars: number;
   truncated = false;
 
-  constructor(maxChars: number) {
+  constructor(private readonly maxChars: number) {
     this.headChars = Math.max(512, Math.floor(maxChars * 0.55));
     this.tailChars = Math.max(512, maxChars - this.headChars);
   }
 
   append(text: string): void {
     if (!text) return;
+    this.totalChars += text.length;
+    let offset = 0;
     const remainingHead = this.headChars - this.head.length;
-    if (remainingHead > 0) this.head += text.slice(0, remainingHead);
-    this.tail = `${this.tail}${text}`.slice(-this.tailChars);
-    if (this.head.length >= this.headChars || text.length > remainingHead) this.truncated = true;
+    if (remainingHead > 0) {
+      const headTake = Math.min(remainingHead, text.length);
+      this.head += text.slice(0, headTake);
+      offset = headTake;
+    }
+    if (offset < text.length) {
+      this.tail = `${this.tail}${text.slice(offset)}`.slice(-this.tailChars);
+    }
+    // Until total output exceeds the exact head+tail budget, those two windows
+    // are adjacent rather than overlapping. Once it does exceed the budget the
+    // middle marker is honest and no bytes are duplicated in the snapshot.
+    if (this.totalChars > this.maxChars) this.truncated = true;
   }
 
   text(): string {
-    if (!this.truncated) return this.tail;
+    if (!this.truncated) return `${this.head}${this.tail}`;
     return `${this.head}\n… [middle output omitted] …\n${this.tail}`;
   }
 }
 
 interface InternalTask {
   snapshot: BackgroundTaskSnapshot;
-  child?: ChildProcessByStdio<null, Readable, Readable>;
+  child?: ChildProcessByStdio<Writable | null, Readable, Readable>;
+  parentDeathWatcher?: ChildProcess;
+  rememberedRows?: ProcessRow[] | null;
+  snapshotTimer?: NodeJS.Timeout;
+  snapshotInFlight?: boolean;
+  treeStopPromise?: Promise<Awaited<ReturnType<typeof stopProcessTree>>>;
   stdout: CappedOutput;
   stderr: CappedOutput;
   closePromise: Promise<void>;
   timer?: NodeJS.Timeout;
   stopReason?: string;
+  forceFinishSoon?: () => void;
 }
 
 function nowIso(): string {
@@ -86,6 +112,25 @@ function clampInteger(value: number | undefined, min: number, max: number, fallb
 
 function taskError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+const CLEANUP_PENDING_NOTE = "process tree cleanup verification was still in progress when stop returned";
+
+function recordProcessTreeReport(snapshot: BackgroundTaskSnapshot, report: Awaited<ReturnType<typeof stopProcessTree>>): void {
+  snapshot.processTreeCleanupVerified = report.verified;
+  if (report.survivingPids.length) snapshot.processTreeSurvivingPids = report.survivingPids;
+  else delete snapshot.processTreeSurvivingPids;
+  const withoutPendingNote = (snapshot.processTreeCleanupErrors ?? []).filter((error) => error !== CLEANUP_PENDING_NOTE);
+  const errors = [...withoutPendingNote, ...report.errors];
+  if (errors.length) snapshot.processTreeCleanupErrors = errors;
+  else delete snapshot.processTreeCleanupErrors;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+  });
 }
 
 export class BackgroundTaskManager {
@@ -120,16 +165,35 @@ export class BackgroundTaskManager {
       stderrTruncated: false,
     };
 
-    let child: ChildProcessByStdio<null, Readable, Readable>;
+    const spawnSpec = buildCommandSpawnSpec(invocation, {
+      ...(input.resourceLimits ? { resourceLimits: input.resourceLimits } : {}),
+      ...(input.allowLegacyProcessExecution !== undefined ? { allowLegacyProcessExecution: input.allowLegacyProcessExecution } : {}),
+    });
+    const commandEnvironment = filterCommandEnvironment(process.env, {}, {
+      ...(input.filterSensitiveEnv !== undefined ? { filterSensitive: input.filterSensitiveEnv } : {}),
+      ...(input.sensitiveEnvAllowlist ? { allowlist: input.sensitiveEnvAllowlist } : {}),
+    });
+    let child: ChildProcessByStdio<Writable | null, Readable, Readable>;
+    let spawnedChildForCleanup: ChildProcessByStdio<Writable | null, Readable, Readable> | undefined;
     try {
-      child = spawn(invocation.executable, invocation.args, {
+      if (spawnSpec.sandboxError) throw new Error(spawnSpec.sandboxError);
+      child = spawn(spawnSpec.executable, spawnSpec.args, {
         cwd: input.cwd,
-        env: process.env,
+        env: commandEnvironment.env,
         windowsHide: true,
         detached: process.platform !== "win32",
-        stdio: ["ignore", "pipe", "pipe"],
-      }) as ChildProcessByStdio<null, Readable, Readable>;
+        stdio: [spawnSpec.requiresStdinSentinel ? "pipe" : "ignore", "pipe", "pipe"],
+      }) as ChildProcessByStdio<Writable | null, Readable, Readable>;
+      spawnedChildForCleanup = child;
+      if (spawnSpec.requiresStdinSentinel && child.stdin) {
+        child.stdin.on("error", () => undefined);
+        child.stdin.write("go\n");
+      }
     } catch (error) {
+      if (spawnedChildForCleanup?.pid) {
+        try { spawnedChildForCleanup.stdin?.destroy(); } catch {}
+        void stopProcessTree(spawnedChildForCleanup.pid).catch(() => undefined);
+      }
       snapshot.status = "spawn_failed";
       snapshot.spawnError = taskError(error);
       snapshot.endedAt = nowIso();
@@ -147,11 +211,43 @@ export class BackgroundTaskManager {
       stdout,
       stderr,
       closePromise: Promise.resolve(),
+      rememberedRows: null,
     };
+    const captureTreeSnapshot = () => {
+      if (internal.snapshotInFlight) return;
+      internal.snapshotInFlight = true;
+      void snapshotProcessRows().then((rows) => {
+        if (rows) internal.rememberedRows = mergeRememberedProcessRows(internal.rememberedRows ?? null, rows);
+      }).catch(() => undefined).finally(() => {
+        internal.snapshotInFlight = false;
+      });
+    };
+    captureTreeSnapshot();
+    internal.snapshotTimer = setInterval(captureTreeSnapshot, 200);
+    internal.snapshotTimer.unref?.();
+    if (process.platform === "win32" && input.windowsParentDeathWatcher === true && typeof child.pid === "number") {
+      const watcherSpec = buildWindowsParentDeathWatcherSpec(child.pid, process.pid);
+      try {
+        internal.parentDeathWatcher = spawn(watcherSpec.executable, watcherSpec.args, {
+          env: commandEnvironment.env,
+          windowsHide: true,
+          stdio: "ignore",
+        });
+        internal.parentDeathWatcher.unref();
+        internal.parentDeathWatcher.once("error", (error) => {
+          snapshot.spawnError = `Windows parent-death watcher failed to start: ${error.message}`;
+          void stopProcessTree(child.pid);
+        });
+      } catch (error) {
+        snapshot.spawnError = `Windows parent-death watcher failed to start: ${taskError(error)}`;
+        void stopProcessTree(child.pid);
+      }
+    }
     const startedMs = Date.now();
     let settled = false;
     let exitFallbackTimer: NodeJS.Timeout | undefined;
     let stdioDestroyTimer: NodeJS.Timeout | undefined;
+    let forceSettleTimer: NodeJS.Timeout | undefined;
 
     const attach = (stream: Readable, output: CappedOutput): (() => void) => {
       const decoder = new StringDecoder("utf8");
@@ -166,8 +262,14 @@ export class BackgroundTaskManager {
         if (settled) return;
         settled = true;
         if (internal.timer) clearTimeout(internal.timer);
+        if (internal.snapshotTimer) clearInterval(internal.snapshotTimer);
         if (exitFallbackTimer) clearTimeout(exitFallbackTimer);
         if (stdioDestroyTimer) clearTimeout(stdioDestroyTimer);
+        if (forceSettleTimer) clearTimeout(forceSettleTimer);
+        child.stdin?.destroy();
+        if (internal.parentDeathWatcher) {
+          try { internal.parentDeathWatcher.kill(); } catch {}
+        }
         flushStdout();
         flushStderr();
         snapshot.exitCode = exitCode;
@@ -180,16 +282,56 @@ export class BackgroundTaskManager {
           else if (exitCode === 0) snapshot.status = "completed";
           else snapshot.status = "failed";
         }
-        this.refresh(internal);
-        this.prune(sessionId);
-        resolve();
+        const finishAfterCleanup = (report?: Awaited<ReturnType<typeof stopProcessTree>>) => {
+          if (report) recordProcessTreeReport(snapshot, report);
+          this.refresh(internal);
+          this.prune(sessionId);
+          resolve();
+        };
+        if (child.pid) {
+          const cleanup = internal.treeStopPromise ?? Promise.resolve().then(async () => {
+            invalidateProcessRowCache();
+            const rows = await snapshotProcessRows().catch(() => null);
+            if (rows) internal.rememberedRows = mergeRememberedProcessRows(internal.rememberedRows ?? null, rows);
+            return stopProcessTree(child.pid, internal.rememberedRows ?? null);
+          });
+          internal.treeStopPromise = cleanup;
+          void cleanup.then(
+            (report) => finishAfterCleanup(report),
+            (error) => {
+              snapshot.processTreeCleanupErrors = [taskError(error)];
+              finishAfterCleanup();
+            },
+          );
+        } else {
+          finishAfterCleanup();
+        }
+      };
+
+      internal.forceFinishSoon = () => {
+        if (forceSettleTimer || settled) return;
+        forceSettleTimer = setTimeout(() => {
+          child.stdout.destroy();
+          child.stderr.destroy();
+          // Even an unkillable/unreapable leader must not leave the public
+          // background-task state stuck in "stopping" forever. Null exit state
+          // plus cleanup metadata truthfully reflects the uncertainty.
+          finish(null);
+        }, 1500);
+        forceSettleTimer.unref?.();
       };
 
       internal.timer = setTimeout(() => {
         snapshot.timedOut = true;
         snapshot.status = "stopping";
-        void stopProcessTree(child.pid);
+        child.stdin?.destroy();
+        internal.treeStopPromise ??= stopProcessTree(child.pid, internal.rememberedRows ?? null);
+        void internal.treeStopPromise.then(
+          (report) => recordProcessTreeReport(snapshot, report),
+          (error) => { snapshot.processTreeCleanupErrors = [taskError(error)]; },
+        );
         this.destroyPipesSoon(internal);
+        internal.forceFinishSoon?.();
       }, timeoutMs);
       if (internal.timer.unref) internal.timer.unref();
 
@@ -233,8 +375,35 @@ export class BackgroundTaskManager {
       task.snapshot.status = "stopping";
       task.stopReason = "stopped by user or agent";
       if (task.child) {
-        await stopProcessTree(task.child.pid);
+        task.child.stdin?.destroy();
+        let cleanupFinished = false;
+        task.treeStopPromise ??= stopProcessTree(task.child.pid, task.rememberedRows ?? null);
+        const stopPromise = task.treeStopPromise;
+        const cleanupObserver = stopPromise.then(
+          (report) => {
+            cleanupFinished = true;
+            recordProcessTreeReport(task.snapshot, report);
+          },
+          (error) => {
+            cleanupFinished = true;
+            task.snapshot.processTreeCleanupErrors = [taskError(error)];
+          },
+        );
+        void cleanupObserver;
         this.destroyPipesSoon(task);
+        task.forceFinishSoon?.();
+        // The caller-visible timeout must bound tree enumeration as well as the
+        // child close wait. Give cleanup most of the deadline (normally enough
+        // for the two WMI snapshots), but return truthfully with a pending note
+        // rather than hanging stop() behind a slow or broken OS enumerator.
+        const cleanupWaitMs = Math.max(250, timeoutMs - 2000);
+        await Promise.race([cleanupObserver, delay(cleanupWaitMs)]);
+        if (!cleanupFinished) {
+          const errors = task.snapshot.processTreeCleanupErrors ?? [];
+          if (!errors.includes(CLEANUP_PENDING_NOTE)) {
+            task.snapshot.processTreeCleanupErrors = [...errors, CLEANUP_PENDING_NOTE];
+          }
+        }
       }
       let fallbackTimer: NodeJS.Timeout | undefined;
       const fallback = new Promise<void>((resolve) => {

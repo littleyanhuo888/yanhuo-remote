@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -123,7 +124,8 @@ func (f *fakeACPCommand) serve(r io.Reader, w io.WriteCloser) {
 
 func TestRuntimePromptApprovalConfigAndIdempotency(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
+	dbPath := filepath.Join(t.TempDir(), "state.db")
+	st, err := store.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,6 +180,7 @@ func TestRuntimePromptApprovalConfigAndIdempotency(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	var permission struct {
+		ApprovalID string
 		Permission struct {
 			RequestID json.RawMessage `json:"requestId"`
 		} `json:"permission"`
@@ -193,9 +196,86 @@ func TestRuntimePromptApprovalConfigAndIdempotency(t *testing.T) {
 			t.Fatalf("missing %s in %#v", kind, events)
 		}
 	}
-	var rawID any
-	_ = json.Unmarshal(permission.Permission.RequestID, &rawID)
-	req, _ := json.Marshal(map[string]any{"sessionId": sess.ID, "requestId": rawID, "optionId": "allow"})
+	if permission.ApprovalID == "77" || permission.ApprovalID == "" {
+		t.Error("approval reused RPC id")
+	}
+	stale, _ := json.Marshal(map[string]any{"sessionId": sess.ID, "approvalId": "77", "optionId": "allow"})
+	if resp := call("approvals.respond", string(stale)); resp.Error == nil || resp.Error.Code != "approval_not_found" {
+		t.Fatal("legacy approval accepted")
+	}
+	t.Run("crash snapshot", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "state.db")
+		for _, ext := range []string{"", "-wal", "-shm"} {
+			data, err := os.ReadFile(dbPath + ext)
+			if ext != "" && os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path+ext, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		restarted, err := store.Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer restarted.Close()
+		for range 2 {
+			if _, err := restarted.MarkInterruptedTurns(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		log, err := restarted.JournalSince(ctx, sess.ID, 0, 200)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cancelled, failed := 0, 0
+		for _, e := range log {
+			if e.EventType == "permission_cancelled" && strings.Contains(e.PayloadJSON, permission.ApprovalID) && strings.Contains(e.PayloadJSON, "host_restart") {
+				cancelled++
+			}
+			if e.EventType == "turn_failed" {
+				failed++
+			}
+		}
+		if cancelled != 1 || failed != 1 {
+			t.Fatalf("restart events: %+v", log)
+		}
+		next := NewServiceWithOptions(restarted, "test", ServiceOptions{BlobDir: t.TempDir(), Factory: factory, AgentLister: lister})
+		defer next.Shutdown()
+		rpc := func(method string, params map[string]any) protocol.RPCResponse {
+			params["sessionId"] = sess.ID
+			data, _ := json.Marshal(params)
+			return next.HandleRPC(ctx, protocol.RPCRequest{ID: method, Method: method, Params: data})
+		}
+		if res := rpc("sessions.prompt", map[string]any{"prompt": "next"}); res.Error != nil {
+			t.Fatal(res.Error)
+		}
+		var id string
+		mobileWaitFor(t, 2*time.Second, func() bool {
+			dbg, err := next.rt.DebugSession(ctx, protocol.SessionsDebugParams{SessionID: sess.ID})
+			if err != nil || len(dbg.PendingApprovals) != 1 {
+				return false
+			}
+			id = dbg.PendingApprovals[0].ApprovalID
+			return id != "" && string(dbg.PendingApprovals[0].RequestID) == "77"
+		}, "new approval")
+		if id == permission.ApprovalID {
+			t.Fatal("approval id reused")
+		}
+		for _, old := range []string{"77", permission.ApprovalID} {
+			res := rpc("approvals.respond", map[string]any{"approvalId": old, "optionId": "allow"})
+			if res.Error == nil || res.Error.Code != "approval_not_found" {
+				t.Fatalf("stale approval: %+v", res)
+			}
+		}
+		if res := rpc("approvals.respond", map[string]any{"approvalId": id, "optionId": "allow"}); res.Error != nil {
+			t.Fatal(res.Error)
+		}
+	})
+	req, _ := json.Marshal(map[string]any{"sessionId": sess.ID, "approvalId": permission.ApprovalID, "optionId": "allow"})
 	if resp := call("approvals.respond", string(req)); resp.Error != nil {
 		t.Fatalf("approval: %+v", resp.Error)
 	}
@@ -422,6 +502,7 @@ func TestProcessSurvivesRPCContextCancellation(t *testing.T) {
 	// the turn can finish; then verify turn_completed lands in the journal.
 	deadline := time.Now().Add(3 * time.Second)
 	var events []store.JournalEvent
+	var approvalID string
 	var permissionRaw json.RawMessage
 	for time.Now().Before(deadline) {
 		resp := svc.HandleRPC(ctx, protocol.RPCRequest{ID: "j", Method: "journal.since", Params: json.RawMessage(`{"sessionId":"` + sessID + `","sinceSeq":0,"limit":200}`)})
@@ -429,11 +510,13 @@ func TestProcessSurvivesRPCContextCancellation(t *testing.T) {
 		for _, ev := range events {
 			if ev.EventType == "permission_request" {
 				var payload struct {
+					ApprovalID string
 					Permission struct {
 						RequestID json.RawMessage `json:"requestId"`
 					} `json:"permission"`
 				}
 				if json.Unmarshal([]byte(ev.PayloadJSON), &payload) == nil {
+					approvalID = payload.ApprovalID
 					permissionRaw = payload.Permission.RequestID
 				}
 			}
@@ -449,6 +532,10 @@ func TestProcessSurvivesRPCContextCancellation(t *testing.T) {
 	var rawID any
 	_ = json.Unmarshal(permissionRaw, &rawID)
 	answer, _ := json.Marshal(map[string]any{"sessionId": sessID, "requestId": rawID, "optionId": "allow"})
+	if resp := svc.HandleRPC(ctx, protocol.RPCRequest{ID: "raw", Method: "approvals.respond", Params: answer}); resp.Error == nil || resp.Error.Code != "approval_not_found" {
+		t.Fatalf("raw approval must fail: %+v", resp.Error)
+	}
+	answer, _ = json.Marshal(map[string]any{"sessionId": sessID, "approvalId": approvalID, "optionId": "allow"})
 	if resp := svc.HandleRPC(ctx, protocol.RPCRequest{ID: "a", Method: "approvals.respond", Params: answer}); resp.Error != nil {
 		t.Fatalf("approval after cancel: %+v", resp.Error)
 	}

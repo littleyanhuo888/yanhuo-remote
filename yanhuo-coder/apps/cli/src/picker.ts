@@ -12,7 +12,9 @@ import {
   detectTerminalCapabilities,
   formatTokenCount,
   glyphsFor,
+  padEndToWidth,
   sanitizeTerminalOutput,
+  stringWidth,
   truncateToWidth,
   type TerminalCapabilities,
 } from "./render";
@@ -176,25 +178,44 @@ export function renderPickerFrame<T>(
 ): { lines: string[]; scrollOffset: number } {
   const { capabilities, filtered, maxVisibleRows } = options;
   const width = Math.max(20, capabilities.width);
-  const style = createStyle(capabilities.color);
+  const style = createStyle(capabilities.color, capabilities.theme ?? "dark");
   const glyphs = glyphsFor(capabilities.unicode);
+  const useSelectionBg = style.level === "256" || style.level === "truecolor";
+  const innerWidth = Math.max(12, width - 4);
+  const borderV = style.border(glyphs.vline);
   const lines: string[] = [];
 
-  const titleHead = `${style.brand(glyphs.bullet)} ${style.bold(style.brand(options.title))}`;
-  const subtitle = options.subtitle ? style.dim(` ${glyphs.dot} ${options.subtitle}`) : "";
-  lines.push(truncateToWidth(`${titleHead}${subtitle}`, width, glyphs.ellipsis));
+  const frameLine = (content: string, selectedBg = false): string => {
+    const fitted = truncateToWidth(content, innerWidth, glyphs.ellipsis);
+    const padded = padEndToWidth(fitted, innerWidth);
+    const body = selectedBg && useSelectionBg ? style.bgSelection(` ${padded} `) : ` ${padded} `;
+    return `${borderV}${body}${borderV}`;
+  };
 
+  // Top rounded border with embedded title
+  const titleHead = `${glyphs.boxTopLeft}${glyphs.hline} `;
+  const maxTitleWidth = Math.max(4, width - 6);
+  const titleStyled = options.subtitle
+    ? `${style.brand(glyphs.bullet)} ${style.bold(style.brand(options.title))}${style.dim(` ${glyphs.dot} ${sanitizeTerminalOutput(options.subtitle)}`)}`
+    : `${style.brand(glyphs.bullet)} ${style.bold(style.brand(options.title))}`;
+  const clampedTitle = truncateToWidth(titleStyled, maxTitleWidth, glyphs.ellipsis);
+  const titleFill = Math.max(1, width - stringWidth(titleHead) - stringWidth(clampedTitle) - 2);
+  lines.push(
+    `${style.border(titleHead)}${clampedTitle}${style.border(` ${glyphs.hline.repeat(titleFill)}${glyphs.boxTopRight}`)}`,
+  );
+
+  // Query row
   const queryDisplay = options.query
     ? sanitizeTerminalOutput(options.query)
     : style.dim(options.placeholder ?? "输入关键词筛选");
-  lines.push(truncateToWidth(`  ${style.dim("筛选:")} ${queryDisplay}`, width, glyphs.ellipsis));
-  lines.push(style.dim(glyphs.hline.repeat(Math.min(width, 72))));
+  lines.push(frameLine(`${style.dim("筛选:")} ${queryDisplay}`));
+  lines.push(style.border(`${glyphs.boxTeeLeft}${glyphs.hline.repeat(Math.max(2, width - 2))}${glyphs.boxTeeRight}`));
 
   const rows = buildDisplayRows(filtered);
   let scrollOffset = Math.max(0, options.scrollOffset);
 
   if (!filtered.length) {
-    lines.push(truncateToWidth(`  ${style.dim(options.emptyMessage ?? "没有匹配项")}`, width, glyphs.ellipsis));
+    lines.push(frameLine(style.dim(options.emptyMessage ?? "没有匹配项")));
   } else {
     const selectedRowIndex = rows.findIndex((row) => row.kind === "item" && row.itemIndex === options.selectedIndex);
     const targetRow = selectedRowIndex >= 0 ? selectedRowIndex : 0;
@@ -215,13 +236,13 @@ export function renderPickerFrame<T>(
 
     if (hiddenAbove > 0) {
       const up = capabilities.unicode ? "↑" : "^";
-      lines.push(truncateToWidth(`  ${style.dim(`${up} 上方还有 ${hiddenAbove} 行`)}`, width, glyphs.ellipsis));
+      lines.push(frameLine(style.dim(`${up} 上方还有 ${hiddenAbove} 行`)));
     }
 
     for (const row of visible) {
       if (row.kind === "group") {
         const badge = row.groupBadge ? ` ${style.brand(row.groupBadge)}` : "";
-        lines.push(truncateToWidth(`  ${style.dim(row.group ?? "")}${badge}`, width, glyphs.ellipsis));
+        lines.push(frameLine(`${style.dim(row.group ?? "")}${badge}`));
         continue;
       }
       const item = row.item!;
@@ -230,20 +251,23 @@ export function renderPickerFrame<T>(
       const activeMark = item.active ? style.green(capabilities.unicode ? "●" : "*") : " ";
       const label = isSelected ? style.bold(style.brand(sanitizeTerminalOutput(item.label))) : sanitizeTerminalOutput(item.label);
       const detail = item.detail ? style.dim(` ${glyphs.dot} ${sanitizeTerminalOutput(item.detail)}`) : "";
-      lines.push(truncateToWidth(`  ${pointer} ${activeMark} ${label}${detail}`, width, glyphs.ellipsis));
+      lines.push(frameLine(`${pointer} ${activeMark} ${label}${detail}`, isSelected));
     }
 
     if (hiddenBelow > 0) {
       const down = capabilities.unicode ? "↓" : "v";
-      lines.push(truncateToWidth(`  ${style.dim(`${down} 下方还有 ${hiddenBelow} 行`)}`, width, glyphs.ellipsis));
+      lines.push(frameLine(style.dim(`${down} 下方还有 ${hiddenBelow} 行`)));
     }
   }
 
-  const arrows = capabilities.unicode ? "↑/↓" : "Up/Down";
+  // Footer divider + fixed key hint bar + bottom border
+  lines.push(style.border(`${glyphs.boxTeeLeft}${glyphs.hline.repeat(Math.max(2, width - 2))}${glyphs.boxTeeRight}`));
+  const arrows = capabilities.unicode ? "↑↓" : "Up/Down";
   const countText = `${filtered.length}/${options.allCount}`;
   const loadingSuffix = options.loadingNote ? ` ${glyphs.dot} ${options.loadingNote}` : "";
-  const footer = `  ${countText} ${glyphs.dot} ${arrows} 选择 ${glyphs.dot} Enter 确认 ${glyphs.dot} Esc 取消${loadingSuffix}`;
-  lines.push(truncateToWidth(style.dim(footer), width, glyphs.ellipsis));
+  const footer = `${countText} ${glyphs.dot} ${arrows} 移动 ${glyphs.dot} Enter 确认 ${glyphs.dot} Esc 取消${loadingSuffix}`;
+  lines.push(frameLine(style.dim(footer)));
+  lines.push(style.border(`${glyphs.boxBottomLeft}${glyphs.hline.repeat(Math.max(2, width - 2))}${glyphs.boxBottomRight}`));
 
   return { lines, scrollOffset };
 }
@@ -1013,6 +1037,9 @@ export const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { name: "sessions", usage: "/sessions", description: "列出当前工作区的所有历史会话", category: "会话与上下文" },
   { name: "resume", usage: "/resume <id>", description: "恢复历史会话（支持唯一 ID 前缀）", category: "会话与上下文" },
   { name: "fork", usage: "/fork [message-id]", description: "从当前会话或指定助手消息分叉新会话", category: "会话与上下文" },
+  { name: "steer", usage: "/steer <instruction>", description: "在下一安全步骤边界注入回合中转向指令", category: "会话与上下文" },
+  { name: "checkpoints", usage: "/checkpoints", description: "列出当前会话的回合级工作区检查点", category: "工作区与工具" },
+  { name: "undo", usage: "/undo [turn-id] [--yes]", description: "将文件回滚到指定/最近回合开始前检查点", category: "工作区与工具" },
   { name: "diff", usage: "/diff [--staged] [path]", description: "查看工作区 Git 变更与未跟踪文件摘要", category: "工作区与工具" },
   { name: "memory", usage: "/memory", description: "查看当前工作区关联的记忆文件与条目", category: "工作区与工具" },
   { name: "skills", usage: "/skills", description: "列出工作区与用户目录发现的技能", category: "工作区与工具" },
@@ -1021,6 +1048,7 @@ export const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { name: "tasks", usage: "/tasks", description: "查看子代理运行与后台命令任务列表", category: "工作区与工具" },
   { name: "init", usage: "/init", description: "在工作区创建最小化 AGENTS.md 指南文件", category: "工作区与工具" },
   { name: "doctor", usage: "/doctor", description: "查看本地运行时、配置与模型诊断信息", category: "工作区与工具" },
+  { name: "theme", usage: "/theme [system|dark|light]", description: "查看或切换终端配色主题 (system/dark/light)", category: "基础" },
   { name: "exit", usage: "/exit", description: "退出交互式终端 (别名 /quit)", category: "基础", aliases: ["quit"] },
 ];
 
@@ -1043,22 +1071,22 @@ export function matchSlashCommands(query: string): SlashCommandSpec[] {
 
 export function formatSlashHelp(capabilities?: TerminalCapabilities): string {
   const caps = capabilities ?? detectTerminalCapabilities(process.stdout, process.env);
-  const style = createStyle(caps.color);
+  const style = createStyle(caps.color, caps.theme ?? "dark");
   const lines: string[] = [style.bold(style.brand("交互命令 (Interactive commands):"))];
   for (const spec of SLASH_COMMANDS) {
     lines.push(`  ${style.brand(spec.usage.padEnd(28))} ${spec.description}`);
   }
   lines.push("");
   lines.push(style.dim("提示:"));
-  lines.push("  输入 / 打开交互式命令菜单；Tab 自动补全命令或 @工作区文件路径。");
-  lines.push("  行尾输入 \\ 可续行；支持 @\"含空格 路径/中文.txt\" 引用工作区文件。");
+  lines.push("  输入 / 触发命令联想或菜单；Tab 补全命令或 @工作区文件路径。");
+  lines.push("  Ctrl+J / Alt+Enter 或行尾 \\ 可换行；多行粘贴自动防误发。");
   lines.push("  Ctrl+C 取消当前回合或清空未提交输入；空行按 Ctrl+C 或 Ctrl+D 退出。");
   return lines.join("\n");
 }
 
 export function formatCompactSlashMenu(capabilities?: TerminalCapabilities): string {
   const caps = capabilities ?? detectTerminalCapabilities(process.stdout, process.env);
-  const style = createStyle(caps.color);
+  const style = createStyle(caps.color, caps.theme ?? "dark");
   const lines: string[] = [style.bold(style.brand("可用命令 (输入 /help 查看完整说明):"))];
   for (const spec of SLASH_COMMANDS) {
     lines.push(`  ${style.brand(`/${spec.name}`.padEnd(15))} ${style.dim(spec.description)}`);

@@ -1081,14 +1081,10 @@ export default function App() {
         optionId,
         commandId: createCommandId(),
       };
-      // 与 approvals.cancel 同一契约:approvalId 与 requestId 必须且只能提供一个;
-      // approvalId 是主关联标识,requestId 仅用于无 approvalId 的 legacy 事件。
       if (item.hasExplicitApprovalId && item.approvalId) {
         params.approvalId = item.approvalId;
-      } else if (item.requestId !== undefined) {
-        params.requestId = item.requestId;
       } else {
-        notify('该审批缺少可响应标识。');
+        notify('该审批已失效，请刷新');
         return;
       }
       setResponding(true);
@@ -1161,7 +1157,7 @@ export default function App() {
     });
   }, []);
 
-  /* ═══════ 取消审批(SA-26):approvalId 优先,requestId 仅 legacy 回退 ═══════ */
+  /* 取消审批 */
   const handleCancelApproval = useCallback(
     (item: ApprovalItem) => {
       if (mode === 'demo') {
@@ -1175,13 +1171,10 @@ export default function App() {
         sessionId: chatSessionId,
         commandId: createCommandId(),
       };
-      // 契约:approvalId 与 requestId 必须且只能提供一个;approvalId 是主关联标识。
       if (item.hasExplicitApprovalId && item.approvalId) {
         params.approvalId = item.approvalId;
-      } else if (item.requestId !== undefined) {
-        params.requestId = item.requestId;
       } else {
-        notify('该审批缺少可取消标识。');
+        notify('该审批已失效，请刷新');
         return;
       }
       void (async () => {

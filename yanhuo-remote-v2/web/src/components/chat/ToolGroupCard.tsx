@@ -1,5 +1,6 @@
 import { memo, useState } from 'react';
 import type { ToolGroupItem, ToolItem } from '../../lib/viewModels';
+import { ThoughtCard } from './ThoughtCard';
 import { ToolCard } from './ToolCard';
 import './ToolGroupCard.css';
 
@@ -160,7 +161,9 @@ function ToolGroupCardInner({ item, onLoadBlob }: ToolGroupCardProps) {
       <div className="toolgrp-body">
         <div className="toolgrp-clip">
           <div className="toolgrp-items">
-            {item.tools.map((tool) => (
+            {(item.steps ?? item.tools).map((tool) => tool.type === 'thought' ? (
+              <ThoughtCard key={tool.key} item={tool} />
+            ) : (
               <ToolCard key={tool.key} item={tool} onLoadBlob={onLoadBlob} />
             ))}
           </div>

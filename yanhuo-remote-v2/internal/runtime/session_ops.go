@@ -189,11 +189,11 @@ func (rt *Runtime) promptWorker(proc *sessionProc, state *turnState, content []a
 	pending := proc.pending
 	proc.pending = map[string]json.RawMessage{}
 	proc.apprMu.Unlock()
-	for _, requestID := range pending {
+	for approval, requestID := range pending {
 		_ = proc.client.CancelPermission(requestID)
 		var id any
 		_ = json.Unmarshal(requestID, &id)
-		rt.appendEvent(proc.sessionID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "raw": map[string]any{"requestId": id, "reason": "turn_finished"}})
+		rt.appendEvent(proc.sessionID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "approvalId": approval, "raw": map[string]any{"requestId": id, "reason": "turn_finished"}})
 	}
 }
 
@@ -226,11 +226,11 @@ func (rt *Runtime) CancelTurn(ctx context.Context, sessionID string) (map[string
 	pending := proc.pending
 	proc.pending = map[string]json.RawMessage{}
 	proc.apprMu.Unlock()
-	for _, raw := range pending {
+	for approval, raw := range pending {
 		_ = proc.client.CancelPermission(raw)
 		var id any
 		_ = json.Unmarshal(raw, &id)
-		rt.appendEvent(sessionID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "raw": map[string]any{"requestId": id, "reason": "cancelled"}})
+		rt.appendEvent(sessionID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "approvalId": approval, "raw": map[string]any{"requestId": id, "reason": "cancelled"}})
 	}
 	out := map[string]any{"ok": true}
 	if active != nil {
@@ -247,29 +247,30 @@ func (rt *Runtime) RespondApproval(ctx context.Context, sessionID string, reques
 		if rt.subagents == nil {
 			return errors.New("subagent_unavailable")
 		}
+		if id, ok := requestID.(opaqueApprovalID); ok {
+			requestID = string(id)
+		}
 		return rt.subagents.RespondApproval(sessionID, requestID, optionID)
 	}
 	rt.mu.Lock()
 	proc := rt.procs[sessionID]
 	rt.mu.Unlock()
-	if proc == nil {
-		return errors.New("session_not_running")
+	id, opaque := requestID.(opaqueApprovalID)
+	if !opaque || proc == nil {
+		return errors.New("approval_not_found")
 	}
-	raw := decodeAnyJSON(requestID)
-	key := string(raw)
 	proc.apprMu.Lock()
+	defer proc.apprMu.Unlock()
+	key := string(id)
 	pending, ok := proc.pending[key]
-	proc.apprMu.Unlock()
 	if !ok {
 		return errors.New("approval_not_found")
 	}
 	if err := proc.client.RespondPermission(pending, optionID); err != nil {
 		return fmt.Errorf("agent_error: %w", err)
 	}
-	proc.apprMu.Lock()
 	delete(proc.pending, key)
-	proc.apprMu.Unlock()
-	rt.appendEvent(sessionID, "", "permission_resolved", map[string]any{"kind": "permission_resolved", "raw": map[string]any{"requestId": requestID, "optionId": optionID}})
+	rt.appendEvent(sessionID, "", "permission_resolved", map[string]any{"kind": "permission_resolved", "approvalId": key, "raw": map[string]any{"requestId": pending, "optionId": optionID}})
 	return nil
 }
 

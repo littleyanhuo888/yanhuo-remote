@@ -333,25 +333,9 @@ func decodeJSONPreserveNumbers(data []byte) (any, error) {
 	return value, nil
 }
 
-func approvalPayloadRequestID(root map[string]any) (any, bool) {
-	for _, objectKey := range []string{"permission", "raw"} {
-		if nested, ok := root[objectKey].(map[string]any); ok {
-			if value, exists := nested["requestId"]; exists && value != nil {
-				return value, true
-			}
-		}
-	}
-	if value, exists := root["requestId"]; exists && value != nil {
-		return value, true
-	}
-	return nil, false
-}
-
 // normalizeApprovalEventPayload adds the contract-level approvalId correlation
-// field without removing any legacy requestId data. ACP approval ids are the
-// canonical JSON encoding of the raw JSON-RPC id; subagent approval ids must
-// remain the plain opaque strings understood by the subagent engine.
-func (rt *Runtime) normalizeApprovalEventPayload(sessionID, eventType string, payload any) any {
+// field without removing any legacy requestId data. Live ACP events carry a host-generated ID.
+func (rt *Runtime) normalizeApprovalEventPayload(eventType string, payload any) any {
 	switch eventType {
 	case "permission_request", "permission_resolved", "permission_cancelled":
 	default:
@@ -372,42 +356,7 @@ func (rt *Runtime) normalizeApprovalEventPayload(sessionID, eventType string, pa
 
 	approvalID, _ := root["approvalId"].(string)
 	if approvalID == "" {
-		rawID, ok := approvalPayloadRequestID(root)
-		if !ok {
-			return payload
-		}
-		isSubagent := false
-		if rt != nil && rt.store != nil {
-			// Approval events are rare, so one session lookup is an acceptable
-			// price for keeping the two engine families' incompatible id rules
-			// straight without pushing session knowledge into every producer.
-			if sess, sessErr := rt.store.GetSession(context.Background(), sessionID); sessErr == nil {
-				isSubagent = mobileIsSubagent(sess)
-			}
-		}
-		switch value := rawID.(type) {
-		case string:
-			if isSubagent {
-				approvalID = value
-			} else if encoded, marshalErr := json.Marshal(value); marshalErr == nil {
-				approvalID = string(encoded)
-			}
-		case json.Number:
-			if isSubagent {
-				approvalID = value.String()
-			} else if encoded, marshalErr := json.Marshal(value); marshalErr == nil {
-				approvalID = string(encoded)
-			}
-		default:
-			// Legacy request ids outside string/number are invalid under the
-			// mobile contract; leave the legacy payload untouched rather than
-			// inventing a correlation identifier.
-			return payload
-		}
-		if approvalID == "" {
-			return payload
-		}
-		root["approvalId"] = approvalID
+		return payload
 	}
 	// Mirror the winning identifier into existing compatibility objects. This
 	// is additive only: requestId stays in place for old clients and for the
@@ -428,7 +377,7 @@ func (rt *Runtime) appendEvent(sessionID, turnID, eventType string, payload any)
 	// at the same instant.
 	rt.journalMu.Lock()
 	defer rt.journalMu.Unlock()
-	payload = rt.normalizeApprovalEventPayload(sessionID, eventType, payload)
+	payload = rt.normalizeApprovalEventPayload(eventType, payload)
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return
@@ -457,8 +406,6 @@ func (rt *Runtime) appendEvent(sessionID, turnID, eventType string, payload any)
 	_, _ = rt.store.AppendJournalEvent(context.Background(), in)
 }
 
-func rawKey(raw json.RawMessage) string { return string(raw) }
-
 func (rt *Runtime) pumpEvents(proc *sessionProc) {
 	defer close(proc.eventsDone)
 	for ev := range proc.client.Events() {
@@ -480,12 +427,21 @@ func (rt *Runtime) pumpEvents(proc *sessionProc) {
 		case acp.EventPermissionRequest:
 			if ev.Permission != nil {
 				proc.apprMu.Lock()
-				proc.pending[rawKey(ev.Permission.RequestID)] = ev.Permission.RequestID
+				id := "ap_" + rand.Text()
+				proc.pending[id] = ev.Permission.RequestID
+				decoded.(map[string]any)["approvalId"] = id
 				proc.apprMu.Unlock()
 			}
 		case acp.EventServerRequestCancelled:
 			proc.apprMu.Lock()
-			delete(proc.pending, rawKey(ev.CancelledRequestID))
+			for id, raw := range proc.pending {
+				if mobileCanonicalJSON(raw) == mobileCanonicalJSON(ev.CancelledRequestID) {
+					delete(proc.pending, id)
+					decoded.(map[string]any)["approvalId"] = id
+					rt.appendEvent(proc.sessionID, turnID, "permission_cancelled", map[string]any{"kind": "permission_cancelled", "approvalId": id, "raw": map[string]any{"requestId": raw, "reason": "agent_cancelled"}})
+					break
+				}
+			}
 			proc.apprMu.Unlock()
 		}
 		rt.appendEvent(proc.sessionID, turnID, string(ev.Kind), decoded)
@@ -507,9 +463,9 @@ func (rt *Runtime) pumpEvents(proc *sessionProc) {
 	pending := proc.pending
 	proc.pending = map[string]json.RawMessage{}
 	proc.apprMu.Unlock()
-	for _, raw := range pending {
+	for approval, raw := range pending {
 		id, _ := decodeJSONPreserveNumbers(raw)
-		rt.appendEvent(proc.sessionID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "raw": map[string]any{"requestId": id, "reason": "process_exit"}})
+		rt.appendEvent(proc.sessionID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "approvalId": approval, "raw": map[string]any{"requestId": id, "reason": "process_exit"}})
 	}
 	rt.appendEvent(proc.sessionID, "", "process_exit", map[string]any{"kind": "process_exit", "raw": map[string]any{"pid": proc.client.PID(), "stderrTail": proc.client.StderrTail()}})
 }

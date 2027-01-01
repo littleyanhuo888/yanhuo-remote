@@ -228,12 +228,41 @@ function publicModelMeta(model: ModelMeta): ModelMeta {
 	return out;
 }
 
+const SENSITIVE_QUERY_PARAM = /^(api[-_]?key|key|token|access[-_]?token|secret|password|authorization|auth|signature|sig|credential)$/i;
+
+function redactUrlCredentials(value: string): string {
+	try {
+		const url = new URL(value);
+		const hadCredentials = Boolean(url.username || url.password);
+		let mutated = hadCredentials;
+		url.username = "";
+		url.password = "";
+		for (const name of [...url.searchParams.keys()]) {
+			const values = url.searchParams.getAll(name);
+			if (values.some((item) => SENSITIVE_QUERY_PARAM.test(name) || /^sk-[A-Za-z0-9_-]{8,}/.test(item))) {
+				url.searchParams.set(name, "[redacted]");
+				mutated = true;
+			}
+		}
+		return mutated ? url.toString() : value;
+	} catch {
+		const stripped = value
+			.replace(/\/\/[^\s/@]+@/, "//")
+			.replace(
+				/([?&](?:api[-_]?key|key|token|access[-_]?token|secret|password|authorization|auth|signature|sig|credential)=)[^&\s]+/gi,
+				"$1[redacted]",
+			);
+		const redacted = redactSecrets(stripped);
+		return typeof redacted === "string" ? redacted : stripped;
+	}
+}
+
 function publicProviderConfig(provider: ProviderConfig): PublicProviderConfig {
 	const out: PublicProviderConfig = {
 		id: provider.id,
 		name: provider.name,
 		protocol: provider.protocol,
-		baseUrl: provider.baseUrl,
+		baseUrl: redactUrlCredentials(provider.baseUrl),
 		models: provider.models.map(publicModelMeta),
 		hasKey: Boolean(provider.apiKey),
 	};
@@ -255,6 +284,7 @@ function publicProviderConfig(provider: ProviderConfig): PublicProviderConfig {
 export class ConfigManager {
 	readonly homeDir: string;
 	private readonly env: Record<string, string | undefined>;
+	private lastLegacyProviderPath: string | null = null;
 
 	constructor(homeDirOrOptions?: string | ConfigManagerOptions) {
 		const options: ConfigManagerOptions =
@@ -263,6 +293,10 @@ export class ConfigManager {
 				: (homeDirOrOptions ?? {});
 		this.homeDir = path.resolve(options.homeDir?.trim() || resolveHomeDir());
 		this.env = options.env ?? process.env;
+	}
+
+	get legacyProviderSource(): string | null {
+		return this.lastLegacyProviderPath;
 	}
 
 	get paths(): ConfigPaths {
@@ -385,6 +419,7 @@ export class ConfigManager {
 		// and surface its error rather than silently activating unrelated old keys.
 		const rawConfig = readJsonFileStrict<unknown>(this.paths.configFile);
 
+		this.lastLegacyProviderPath = null;
 		const injected = this.parseEnvProvidersState(
 			YANHUO_CODER_PROVIDERS_ENV,
 			YANHUO_CODER_PROVIDERS_PATH_ENV,
@@ -411,13 +446,22 @@ export class ConfigManager {
 		}
 
 		const legacyProviders = loadLegacyProvidersState();
-		if (legacyProviders) return legacyProviders;
+		if (legacyProviders) {
+			this.lastLegacyProviderPath = path.join(resolveLegacyHomeDir(), "providers.json");
+			return legacyProviders;
+		}
 
 		const legacyLlm = loadLegacyLlmState();
-		if (legacyLlm) return legacyLlm;
+		if (legacyLlm) {
+			this.lastLegacyProviderPath = path.join(resolveLegacyHomeDir(), "llm.json");
+			return legacyLlm;
+		}
 
 		const zcode = zcodeProvidersState();
-		if (zcode) return zcode;
+		if (zcode) {
+			this.lastLegacyProviderPath = path.join(path.dirname(resolveLegacyHomeDir()), ".zcode", "v2");
+			return zcode;
+		}
 
 		return emptyProvidersState();
 	}

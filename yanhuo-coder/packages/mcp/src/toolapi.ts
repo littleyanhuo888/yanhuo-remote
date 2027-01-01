@@ -31,25 +31,28 @@ export function normalizeMcpTool(raw: unknown): McpTool | null {
   } as McpTool;
 }
 
-export function parseMcpInitializeResult(raw: unknown, serverName: string, fallbackProtocolVersion: string): McpInitializeResult {
-  if (!isRecord(raw)) {
+export function parseMcpInitializeResult(raw: unknown, serverName: string, _fallbackProtocolVersion: string): McpInitializeResult {
+  if (
+    !isRecord(raw) ||
+    typeof raw.protocolVersion !== "string" ||
+    !raw.protocolVersion.trim() ||
+    !isRecord(raw.capabilities) ||
+    !isRecord(raw.serverInfo) ||
+    typeof raw.serverInfo.name !== "string" ||
+    !raw.serverInfo.name.trim() ||
+    typeof raw.serverInfo.version !== "string" ||
+    !raw.serverInfo.version.trim()
+  ) {
     throw new McpError("protocol_error", `MCP server ${serverName} returned a malformed initialize result`);
   }
-  const capabilities = isRecord(raw.capabilities) ? raw.capabilities : {};
-  const serverInfoRaw = isRecord(raw.serverInfo) ? raw.serverInfo : null;
-  const serverInfoName = typeof serverInfoRaw?.name === "string" ? serverInfoRaw.name : undefined;
-  const serverVersion = typeof serverInfoRaw?.version === "string" ? serverInfoRaw.version : undefined;
+  const serverInfo = raw.serverInfo;
   return {
-    protocolVersion: typeof raw.protocolVersion === "string" ? raw.protocolVersion : fallbackProtocolVersion,
-    capabilities,
-    ...(serverInfoName
-      ? {
-          serverInfo: {
-            name: serverInfoName,
-            ...(serverVersion ? { version: serverVersion } : {}),
-          },
-        }
-      : {}),
+    protocolVersion: raw.protocolVersion,
+    capabilities: raw.capabilities,
+    serverInfo: {
+      name: serverInfo.name as string,
+      version: serverInfo.version as string,
+    },
     ...(typeof raw.instructions === "string" ? { instructions: raw.instructions } : {}),
     raw,
   };
@@ -62,10 +65,14 @@ export async function listMcpToolsPage(
   options: McpRequestOptions = {},
 ): Promise<McpToolsListPage> {
   const raw = await requestFn<unknown>("tools/list", cursor ? { cursor } : {}, options);
-  if (!isRecord(raw)) throw new McpError("protocol_error", `MCP server ${serverName} returned malformed tools/list result`);
-  const tools = Array.isArray(raw.tools)
-    ? raw.tools.map((item) => normalizeMcpTool(item)).filter((item): item is McpTool => Boolean(item))
-    : [];
+  if (!isRecord(raw) || !Array.isArray(raw.tools)) {
+    throw new McpError("protocol_error", `MCP server ${serverName} returned malformed tools/list result`);
+  }
+  const normalizedTools = raw.tools.map((item) => normalizeMcpTool(item));
+  if (normalizedTools.some((item) => !item)) {
+    throw new McpError("protocol_error", `MCP server ${serverName} returned malformed tool entries`);
+  }
+  const tools = normalizedTools as McpTool[];
   return {
     tools,
     ...(typeof raw.nextCursor === "string" && raw.nextCursor ? { nextCursor: raw.nextCursor } : {}),

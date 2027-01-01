@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
 	createAgentRuntime,
 	type AgentRuntime,
@@ -5,10 +6,12 @@ import {
 import {
 	YANHUO_VERSION,
 	errorMessage,
+	resolveHomeDir,
 	type PermissionMode,
 	type ReasoningEffort,
 	type SessionRecord,
 } from "../../../packages/shared/src/index";
+import { connectOrStartDaemon, createDaemonAcpRuntimeAdapter } from "./daemonRuntime";
 import { AcpServer, type AcpModelGroup, type AcpRuntimeAdapter } from "./server";
 
 export interface AcpStdioOptions {
@@ -72,6 +75,7 @@ export function createAcpRuntimeAdapter(
 	let preparePromise: Promise<void> | null = null;
 	return {
 		core: runtime.core,
+		sessionDir: (sessionId) => runtime.store.sessionDir(sessionId),
 		...(defaultCwd ? { defaultCwd } : {}),
 		createSession: ({ cwd }) => runtime.createSession({
 			cwd,
@@ -136,6 +140,52 @@ export function runAcpStdio(options: AcpStdioOptions = {}): { runtime: AgentRunt
 	}));
 	server.start();
 	return { runtime, server };
+}
+
+export async function runAcpStdioDaemon(options: AcpStdioOptions = {}): Promise<{ server: AcpServer; adapter: AcpRuntimeAdapter }> {
+	if (options.maxSteps !== undefined || options.maxTotalTokens !== undefined) {
+		throw new Error("--max-steps and --max-total-tokens are runtime-scoped and are not supported by yanhuo acp --daemon; use direct ACP mode for those limits");
+	}
+	let server: AcpServer | null = null;
+	const homeDir = path.resolve(options.homeDir ?? resolveHomeDir());
+	const cwd = path.resolve(options.cwd ?? process.cwd());
+	const client = await connectOrStartDaemon({
+		homeDir,
+		cwd,
+		clientName: "yanhuo-acp",
+	});
+	const adapter = createDaemonAcpRuntimeAdapter({
+		homeDir,
+		defaultCwd: cwd,
+		agentVersion: options.agentVersion ?? YANHUO_VERSION,
+		client,
+		sessionDefaults: {
+			...(options.model ? { model: options.model } : {}),
+			...(options.providerId ? { providerId: options.providerId } : {}),
+			...(options.effort ? { effort: options.effort } : {}),
+			...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
+		},
+	});
+	adapter.setPermissionHandler(async (session, request) => {
+		if (!server) return { allowed: false, scope: "rejected" };
+		return server.requestPermission(session, {
+			toolName: request.toolName,
+			input: request.input,
+			action: request.action,
+			...(request.toolCallId ? { toolCallId: request.toolCallId } : {}),
+			...(request.path ? { path: request.path } : {}),
+			...(request.command ? { command: request.command } : {}),
+			title: request.title,
+			description: request.description,
+		});
+	});
+	adapter.setInputHandler(async (session, question, schema) => {
+		if (!server) throw new Error("ACP server is not ready");
+		return server.askUser(session, question, schema);
+	});
+	server = new AcpServer(adapter);
+	server.start();
+	return { server, adapter };
 }
 
 function parseDirectAcpArgs(argv: string[]): AcpStdioOptions {

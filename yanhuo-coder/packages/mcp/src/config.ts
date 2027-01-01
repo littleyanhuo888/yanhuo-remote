@@ -1,7 +1,7 @@
 import { McpError } from "./errors";
 import type { McpServerConfig } from "./types";
 
-export type McpResolvedTransport = "stdio" | "http";
+export type McpResolvedTransport = "stdio" | "http" | "sse";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -16,13 +16,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export function resolveMcpTransport(config: McpServerConfig): McpResolvedTransport {
   if (config.type === "http" || config.type === "streamable-http") return "http";
+  if (config.type === "sse") return "sse";
   if (config.type === "stdio") return "stdio";
   if (typeof config.command === "string" && config.command.trim()) return "stdio";
   if (typeof config.url === "string" && config.url.trim()) return "http";
   return "stdio";
 }
 
-const KNOWN_TRANSPORT_TYPES = new Set(["stdio", "http", "streamable-http"]);
+const KNOWN_TRANSPORT_TYPES = new Set(["stdio", "http", "streamable-http", "sse"]);
 
 /**
  * Validate an MCP server config for either transport. Throws `config_error`
@@ -34,12 +35,9 @@ export function validateMcpServerConfig(config: McpServerConfig): void {
 
   if (config.type !== undefined) {
     if (typeof config.type !== "string" || !KNOWN_TRANSPORT_TYPES.has(config.type)) {
-      const hint = (config.type as string) === "sse"
-        ? " (the deprecated 2024-11-05 HTTP+SSE transport is not supported; use 'http' for the Streamable HTTP transport)"
-        : "";
       throw new McpError(
         "config_error",
-        `MCP server ${config.name} has unsupported transport type ${JSON.stringify(config.type)}; supported types: stdio, http, streamable-http${hint}`,
+        `MCP server ${config.name} has unsupported transport type ${JSON.stringify(config.type)}; supported types: stdio, http, streamable-http, sse`,
       );
     }
   }
@@ -56,6 +54,20 @@ export function validateMcpServerConfig(config: McpServerConfig): void {
     if (!isRecord(config.headers) || Object.values(config.headers).some((value) => typeof value !== "string")) {
       throw new McpError("config_error", `MCP server ${config.name} headers values must be strings`);
     }
+    for (const [key, value] of Object.entries(config.headers)) {
+      if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key)) {
+        throw new McpError("config_error", `MCP server ${config.name} has an invalid HTTP header name`);
+      }
+      if (/[\r\n\0]/.test(value)) {
+        throw new McpError("config_error", `MCP server ${config.name} header values must not contain CR/LF/NUL`);
+      }
+    }
+  }
+  for (const key of ["connectTimeoutMs", "requestTimeoutMs", "reconnectBaseDelayMs", "reconnectMaxDelayMs"] as const) {
+    const value = config[key];
+    if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+      throw new McpError("config_error", `MCP server ${config.name} ${key} must be a non-negative finite number`);
+    }
   }
 
   const transport = resolveMcpTransport(config);
@@ -63,11 +75,17 @@ export function validateMcpServerConfig(config: McpServerConfig): void {
     if (typeof config.command !== "string" || !config.command.trim()) {
       throw new McpError("config_error", `MCP server ${config.name} has an empty command`);
     }
+    if (/[\r\n\0]/.test(config.command)) {
+      throw new McpError("config_error", `MCP server ${config.name} command must not contain control characters (CR/LF/NUL)`);
+    }
+    if (config.args?.some((arg) => /[\r\n\0]/.test(arg))) {
+      throw new McpError("config_error", `MCP server ${config.name} args must not contain control characters (CR/LF/NUL)`);
+    }
     return;
   }
 
   if (typeof config.url !== "string" || !config.url.trim()) {
-    throw new McpError("config_error", `MCP server ${config.name} uses the HTTP transport but has an empty url`);
+    throw new McpError("config_error", `MCP server ${config.name} uses the ${transport === "sse" ? "legacy SSE" : "HTTP"} transport but has an empty url`);
   }
   let parsed: URL;
   try {

@@ -184,7 +184,7 @@ func TestRelayChatV3EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	badRes.Body.Close()
-	if badRes.StatusCode != http.StatusUnauthorized {
+	if badRes.StatusCode != http.StatusForbidden {
 		t.Errorf("other tenant must not read the desktop chat, got %d", badRes.StatusCode)
 	}
 	badStreamURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/hosts/" + hostID + "/chat-v3/sessions/session-1/stream?token=" + url.QueryEscape(otherJWT)

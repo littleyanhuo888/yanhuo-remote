@@ -74,6 +74,45 @@ describe("context management", () => {
 		expect(validateToolMessagePairing(result!.messages).ok).toBe(true);
 	});
 
+	test("returns null without a paid summarize call when even the minimum compaction replacement cannot shrink the context", async () => {
+		const manager = new ContextManager();
+		const messages: ConversationMessage[] = [];
+		for (let index = 0; index < 15; index++) {
+			messages.push({ role: index % 2 === 0 ? "user" : "assistant", content: `s${index}` });
+		}
+		let summarizeCalls = 0;
+		const result = await manager.compact({
+			messages,
+			contextWindow: 200,
+			keepRecentMessages: 14,
+			summarize: async () => {
+				summarizeCalls += 1;
+				return "summary";
+			},
+		});
+		expect(result).toBeNull();
+		expect(summarizeCalls).toBe(0);
+	});
+
+	test("discards a paid compaction result when the realized replacement makes zero or negative token progress", async () => {
+		const manager = new ContextManager();
+		const messages: ConversationMessage[] = [];
+		for (let index = 0; index < 15; index++) {
+			messages.push({ role: index % 2 === 0 ? "user" : "assistant", content: `s${index} ${"detail ".repeat(40)}` });
+		}
+		let summarizeCalls = 0;
+		const result = await manager.compact({
+			messages,
+			keepRecentMessages: 14,
+			summarize: async () => {
+				summarizeCalls += 1;
+				return "verbose summary that costs far more than the removed context ".repeat(80);
+			},
+		});
+		expect(result).toBeNull();
+		expect(summarizeCalls).toBe(1);
+	});
+
 	test("auto-compacts inside AgentCore, records observable token changes, and does not execute tools while compacting", async () => {
 		const root = tempDir("yc-context-store-");
 		const cwd = tempDir("yc-context-work-");
@@ -93,7 +132,7 @@ describe("context management", () => {
 			async streamStep(options) {
 				const first = options.messages[0];
 				const serialized = JSON.stringify(options.messages);
-				if (first?.role === "user" && first.content.includes("Summarize this coding conversation")) {
+				if (first?.role === "user" && typeof first.content === "string" && first.content.includes("Summarize this coding conversation")) {
 					sawSummaryRequest = true;
 					expect(serialized).toContain("Original critical goal");
 					return { text: "summary preserving the original goal and completed file read", reasoning: "", toolCalls: [], usage: { inputTokens: 500, outputTokens: 20 } };
@@ -157,9 +196,15 @@ describe("context management", () => {
 	test("folds very large preserved tool outputs so compaction converges", async () => {
 		const manager = new ContextManager();
 		const messages = longMessages();
+		// Use token-dense structured output rather than a repeated single letter:
+		// long runs of one character compress extremely well in real BPE tokenizers
+		// and therefore should not force context folding by themselves.
+		const denseOutput = Array.from({ length: 1500 }, (_, index) =>
+			`{"id":${index},"key":"value-${index % 19}","flags":[true,false,null],"checksum":"${(index * 2654435761).toString(36)}"}`,
+		).join("\n");
 		messages.push(
 			{ role: "assistant", content: "", toolCalls: [{ id: "huge-read", name: "read_file", argumentsJson: JSON.stringify({ path: "huge.log" }) }] },
-			{ role: "tool", toolCallId: "huge-read", name: "read_file", content: `head\n${"x".repeat(50000)}\ntail` },
+			{ role: "tool", toolCallId: "huge-read", name: "read_file", content: `head\n${denseOutput}\ntail` },
 		);
 		const before = messages.reduce((total, message) => total + message.content.length, 0);
 		const result = await manager.compact({
@@ -192,9 +237,16 @@ describe("context management", () => {
 				efforts: ["off", "medium"],
 			}),
 			async streamStep(options) {
-				const taskState = options.messages.find((message) => message.metadata?.taskState === true);
+				// The ephemeral state reaches the model inside the trailing user
+				// message (merged wire format): either as a separate taskState-marked
+				// message when the tail is a tool result, or merged into the trailing
+				// user message's content at step 0. Either way the marker text and the
+				// current todo content must be visible to the model.
 				const serialized = JSON.stringify(options.messages);
-				if (taskState && serialized.includes("finish the parser") && serialized.includes("run the focused tests")) sawTaskState = true;
+				const taskStateVisible = options.messages.some((message) =>
+					message.metadata?.taskState === true
+					|| (message.role === "user" && typeof message.content === "string" && message.content.includes("[Yanhuo task state")));
+				if (taskStateVisible && serialized.includes("finish the parser") && serialized.includes("run the focused tests")) sawTaskState = true;
 				return { text: "done", reasoning: "", toolCalls: [], usage: { inputTokens: 10, outputTokens: 2 } };
 			},
 		};

@@ -57,15 +57,24 @@ function normalizePathKey(filePath: string): string {
 
 function candidatePaths(input: Record<string, unknown>): { paths: string[]; invalidPatch: boolean } {
   const directKeys = ["path", "file_path", "filePath", "target_path", "targetPath"];
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  const addPath = (value: string) => {
+    if (!value || seen.has(value)) return;
+    seen.add(value);
+    paths.push(value);
+  };
   for (const key of directKeys) {
     const value = input[key];
-    if (typeof value === "string" && value) return { paths: [value], invalidPatch: false };
+    if (typeof value === "string" && value) addPath(value);
   }
+  let invalidPatch = false;
   if (typeof input.patch === "string") {
     const inspected = inspectUnifiedPatch(input.patch);
-    return { paths: inspected.paths, invalidPatch: inspected.invalid };
+    for (const patchPath of inspected.paths) addPath(patchPath);
+    invalidPatch = inspected.invalid;
   }
-  return { paths: [], invalidPatch: false };
+  return { paths, invalidPatch };
 }
 
 function commandGrantKey(context: CommandGrantContext): string {

@@ -34,6 +34,17 @@ export function mcpErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Redact common credential shapes before server/proxy text is retained in diagnostics. */
+export function redactMcpDiagnosticSecrets(text: string): string {
+  return text
+    .replace(/bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replace(
+      /((?:api[-_]?key|access[-_]?token|refresh[-_]?token|authorization|token|secret|password)\s*[=:]\s*)[^\s&,"']+/gi,
+      "$1[redacted]",
+    )
+    .replace(/(sk-[A-Za-z0-9_\-]{8})[A-Za-z0-9_\-]+/g, "$1…[redacted]");
+}
+
 function isRecordValue(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }

@@ -277,12 +277,12 @@ function unsupportedMcpServerErrors(config: YanhuoCoderConfig): Array<{ serverNa
 	const errors: Array<{ serverName: string; error: string }> = [];
 	for (const [serverName, server] of Object.entries(config.mcpServers)) {
 		if (server.enabled === false) continue;
-		if (server.type === "sse") {
-			errors.push({ serverName, error: "MCP transport 'sse' is the deprecated 2024-11-05 HTTP+SSE transport and is not supported; use streamable HTTP or stdio" });
-			continue;
-		}
 		const hasCommand = typeof server.command === "string" && Boolean(server.command.trim());
 		const hasUrl = typeof server.url === "string" && Boolean(server.url.trim());
+		if (server.type === "sse") {
+			if (!hasUrl) errors.push({ serverName, error: "MCP server uses the legacy HTTP+SSE transport but is missing a url" });
+			continue;
+		}
 		if (!hasCommand && !hasUrl) errors.push({ serverName, error: "MCP server is missing a stdio command or streamable HTTP url" });
 	}
 	return errors;
@@ -291,9 +291,21 @@ function unsupportedMcpServerErrors(config: YanhuoCoderConfig): Array<{ serverNa
 function mcpClientConfigs(config: YanhuoCoderConfig): McpClientServerConfig[] {
 	const servers: McpClientServerConfig[] = [];
 	for (const [name, server] of Object.entries(config.mcpServers)) {
-		if (server.enabled === false || server.type === "sse") continue;
+		if (server.enabled === false) continue;
 		const hasCommand = typeof server.command === "string" && Boolean(server.command.trim());
 		const hasUrl = typeof server.url === "string" && Boolean(server.url.trim());
+		if (server.type === "sse") {
+			if (!hasUrl) continue;
+			servers.push({
+				name,
+				type: "sse",
+				url: server.url!,
+				...(server.headers ? { headers: { ...server.headers } } : {}),
+				...(server.timeoutMs ? { requestTimeoutMs: server.timeoutMs } : {}),
+				clientInfo: { name: "yanhuo-coder", version: YANHUO_VERSION },
+			});
+			continue;
+		}
 		const useHttp = server.type === "http" || server.type === "streamable-http" || (!server.type && !hasCommand && hasUrl);
 		if (useHttp) {
 			if (!hasUrl) continue;
@@ -512,6 +524,8 @@ class RuntimeProviderAdapter implements CoreProviderAdapter {
 			...(options.onDelta ? { onDelta: options.onDelta } : {}),
 			...(onActivity ? { onActivity } : {}),
 			...(options.maxOutputTokens !== undefined ? { maxOutputTokens: options.maxOutputTokens } : {}),
+			...(options.sessionId ? { sessionId: options.sessionId } : {}),
+			...(options.readImageBlob ? { readImageBlob: options.readImageBlob } : {}),
 		};
 		return this.streamer.streamModelStep(streamOptions);
 	}

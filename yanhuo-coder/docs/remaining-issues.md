@@ -1,34 +1,33 @@
-# Remaining Issues & Risk Register (v0.2.0)
+# Remaining Issues & Risk Register (v0.3.0)
 
-Updated: `2026-12-19`
-Version: `0.2.0`
+Updated: `2027-01-01`
+Version: `0.3.0`
 
-> Items fixed and regression-tested in v0.2.0 (including the 3 P0 issues from `docs/yanhuo-coder-independent-check-20261219.md`, `TERM=dumb` rendering failures, Task G placeholder, performance benchmark ACP v2 bug, late-session context constraint eviction, Skills collision precedence inversion, Windows ConPTY `readline` listener leak, and `paradev-build` dual-engine wiring) are closed and recorded in `docs/v0.2.0-changelog.md`.
+> v0.3.0 已落地 daemon、daemon-backed ACP、mid-turn steering、incremental resume、SSE MCP + circuit breaker、turn checkpoints，以及 ACP 图片输入。下列条目是当前仍真实存在的边界，不是过期的 v0.2.0 叙述。
 
-## 1. Blocker-Severity (Must Complete Before Making Standalone CLI the Default Engine)
+## 1. Blocker-Severity (Must Complete Before Claiming Real-Model / Full Desktop Readiness)
 
 | Severity | Issue | Current Status | Notes |
 |---|---|---|---|
-| **Blocker (P0)** | **Live real-model verification not yet executed** | `NOT TESTED` | User explicitly declined real paid-model execution this round. All mock/protocol tests and P0 harness fixes pass, but real OpenAI Chat, OpenAI Responses, and Anthropic endpoints + autonomous coding benchmark A–G (`--mode real`) must be run after quota authorization before claiming real-model coding readiness. |
-| **Blocker (P1)** | **Live packaged Electron desktop IDE & cloud Host end-to-end verification** | `NOT TESTED` | Host Service dual-engine, `AcpAdapter`, `probeYanhuoCoderCli`, tRPC, React settings UI, and 18-locale i18n all pass automated tests, and `linux-x64` binary passed 7/7 live Ubuntu 22.04 runtime tests, but a live packaged Electron app launch (outside production `%LOCALAPPDATA%\Programs\YanhuoRemote`) and real cloud Host (`hostd`/`relayd` + mobile/web approval) have not been tested end-to-end. |
-| **Medium** | **Linux arm64 (`aarch64`) real kernel execution not yet verified** | `NOT TESTED` | `linux-x64` passed 7/7 live Ubuntu 22.04.5 LTS runtime checks (`EXIT=0`), while `linux-arm64` is cross-compiled and ELF64/SHA-256 verified only (no arm64 host available this round). |
+| **Blocker (P0)** | **Live real-model verification not yet executed** | `NOT TESTED` | Real paid-model execution stays locked behind explicit `--yes`. Mock/protocol tests cover OpenAI Chat, OpenAI Responses, Anthropic, and image payload mapping, but live endpoints are not claimed. |
+| **Blocker (P1)** | **Live packaged Electron desktop IDE & cloud Host end-to-end verification** | `NOT TESTED` | This coder tree does not modify desktop/host/control-plane code. Protocol and mock ACP paths are covered here; packaged Electron UI and real cloud takeover remain outside this round's coder ownership. |
+| **Medium** | **Linux arm64 (`aarch64`) real kernel execution not yet verified** | `NOT TESTED` | If the build host has no arm64 kernel, `linux-arm64` is cross-compiled and ELF64/SHA-256 verified only. |
 
 ## 2. Medium-Severity Functional & Engineering Limitations
 
 | Severity | Issue | Status / Mitigation |
 |---|---|---|
-| **Medium** | No OS-level command sandbox (`applicationLayerOnly: true`) | Permissions enforce application-layer allow/deny/ask and exact-command grants, but approved shell commands run with user OS privileges. True isolation requires container/JobObject/seccomp sandboxing in a future release. |
-| **Medium** | Heuristic token estimation without model-specific tokenizer | When upstream APIs omit `usage`, context compaction and token-budget triggers rely on serialized-length estimates, which can drift on dense CJK or JSON tool outputs. |
-| **Medium** | Writer lock uses PID + instance token rather than OS `flock` | Handles same-process, cross-process live lock, junction paths, and dead-PID recovery; PID reuse edge cases remain theoretically possible until upgraded to native file locks or a daemon coordinator. |
-| **Medium** | ACP `session/resume` / `session/load` replays full history rather than incremental cursor | `SessionStore` provides snapshot+tail fast opens (`37.1 ms` for 2,000 messages) and `readEventsSince`/`lastSeq`, but ACP replay still emits full session history on resume; incremental cursor wiring is a future optimization. |
-| **Medium** | Steering & AIR async tasks not yet implemented | Explicitly advertised as `_meta.steering.supported: false`; queued v2 prompts execute sequentially without mid-turn steering. |
-| **Medium** | Real third-party MCP servers & SSE MCP transport | Independent real local stdio MCP server (`tests/helpers/localMcpServer.ts`) and Streamable HTTP MCP are verified; third-party MCP servers (e.g. filesystem/git/github servers) and legacy SSE transport are not yet verified/implemented. |
-| **Medium** | Unrelated pre-existing TypeScript test errors in `paradev-build/apps/desktop` | 4 pre-existing errors in files touched by other agents (`hostLiveQuery.hook.test.tsx:77`, `useDiffStats.test.tsx:103`, `useGitStatus.test.tsx:92`, `StoredChatTranscript.test.tsx:111`); 0 errors in all Yanhuo Coder dual-engine files. |
+| **Medium** | No OS-level command sandbox (`applicationLayerOnly: true`) | Permissions enforce application-layer allow/deny/ask. Windows/POSIX cleanup uses process-tree kill and post-exit descendant reaping, not Job Object/seccomp containers. |
+| **Medium** | Heuristic token estimation without model-specific tokenizer | Text uses the layered estimator; each image uses `85 + 170 * ceil(w/512)*ceil(h/512)` or 1024 when dimensions are unknown. Estimates can still drift versus provider tokenizers. |
+| **Medium** | Writer lock uses PID + instance token rather than OS `flock` | Daemon ownership reduces multi-writer races, but PID reuse edge cases remain theoretically possible. |
+| **Medium** | Image input does not fetch remote URLs | Only inline base64 / data-URL / in-tree `file:` URIs are accepted. Audio remains unsupported (`promptCapabilities.audio:false`). |
+| **Medium** | Daemon prompt frames stay metadata-only for images | ACP `--daemon` writes blobs beside the session journal, then sends contentParts without base64 so the 1 MiB daemon frame budget is preserved. A client that talks to the daemon protocol directly must persist blobs itself. |
+| **Medium** | Real third-party MCP servers | Local stdio, Streamable HTTP, and legacy SSE MCP are implemented and tested with local mocks. Arbitrary third-party MCP servers are not exhaustively certified. |
 
 ## 3. Low-Severity / Operational Notes
 
 | Severity | Issue | Notes |
 |---|---|---|
-| **Low** | Independent Git repository management for `yanhuo-coder/` | `yanhuo-coder/` is currently an untracked directory inside the outer workspace and does not yet have its own `.git` repository (per redlines, no `git init`/`commit`/`push` was executed). `.gitignore` has been hardened (excluding `dist/`, `node_modules/`, `.venv*/`, `.tmp*/`, local configs, credentials, logs, and temp benchmark/evidence dirs). Recommended next step when authorized: initialize an independent repo or dedicated submodule for `yanhuo-coder/` cleanly after verifying `git status`. |
-| **Low** | Disk-full / power-loss multi-file atomicity (`meta.json` + `snapshot.json` + journal) | Torn-tail repair, corrupt snapshot fallback/healing, and write-failure `seq` integrity are covered; full simulated ENOSPC/power-loss fault injection is not yet tested. |
-| **Low** | Manual visual inspection across Windows Terminal / PowerShell / CMD | Automated 6-scenario real ConPTY acceptance passes on compiled `yanhuo.exe` v0.2.0 (`6/6`, 7.74s); human visual sign-off across terminal emulators remains helpful before promoting CLI out of Beta. |
+| **Low** | Disk-full / power-loss multi-file atomicity (`meta.json` + `snapshot.json` + journal + blobs) | Torn-tail repair and snapshot healing are covered; full ENOSPC/power-loss injection across blob+journal is not yet tested. |
+| **Low** | Manual visual inspection across Windows Terminal / PowerShell / CMD | Automated ConPTY acceptance exists; human visual sign-off remains helpful. |
+| **Low** | Image dimension probing is best-effort | PNG/JPEG/GIF/WebP headers are parsed when present; unknown dimensions fall back to the 1024-token estimate. |

@@ -82,8 +82,8 @@ function logicalUnit(type: string, key: string): string {
 
 function appendLogicalUnits(item: StreamItem, out: string[]): void {
   if (item.type === 'tool_group' && item.tools.length > 0) {
-    for (const tool of item.tools) {
-      out.push(logicalUnit('tool', tool.key));
+    for (const step of item.steps ?? item.tools) {
+      out.push(logicalUnit(step.type, step.key));
     }
     return;
   }

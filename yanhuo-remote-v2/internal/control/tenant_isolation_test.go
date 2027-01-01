@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/google/uuid"
 )
 
 type isolationFixture struct {
@@ -115,7 +116,7 @@ func TestTenantIsolationHostsAndPublish(t *testing.T) {
 	}
 
 	res, _ = controlRequest(t, f, http.MethodGet, "/hosts/"+f.hostID+"/api/health", f.jwtB, "")
-	if res.StatusCode != http.StatusUnauthorized {
+	if res.StatusCode != http.StatusForbidden {
 		t.Errorf("user B must not proxy to A's host, got %d", res.StatusCode)
 	}
 	res, data = controlRequest(t, f, http.MethodGet, "/presence?hostIds="+url.QueryEscape(f.hostID), f.jwtB, "")
@@ -136,8 +137,8 @@ func TestTenantIsolationHostsAndPublish(t *testing.T) {
 
 	res, data = controlRequest(t, f, http.MethodGet,
 		"/api/trpc/host.list?input="+url.QueryEscape(fmt.Sprintf(`{"organizationId":%q}`, f.orgA)), f.jwtB, "")
-	if res.StatusCode != 200 {
-		t.Fatalf("tRPC batch status: %d", res.StatusCode)
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-tenant tRPC error status: %d", res.StatusCode)
 	}
 	var single map[string]any
 	if err := json.Unmarshal(data, &single); err != nil {
@@ -521,13 +522,29 @@ func TestCloudModeBlocksContentWrites(t *testing.T) {
 	blocked := []string{
 		"channelMessage.send", "channel.create", "agent.create", "agent.promptSession",
 		"githubUser.connect", "integration.github.disconnect",
+		"chatHistory.push",
+		"automation.create", "automation.update", "automation.setGroup", "automation.setPrompt",
+		"automation.archive", "automation.unarchive", "automation.delete", "automation.deleteArchived", "automation.setEnabled",
+		"automation.runNow", "automation.rotateWebhookSecret", "automation.setTriggerSecret", "automation.versions.restore",
+		"agentRoutine.update", "agentRoutine.delete", "agentRoutine.runNow",
 	}
 	for _, procedure := range blocked {
 		status, body := call(procedure)
-		if status != http.StatusForbidden && !strings.Contains(body, "云端中继模式不存储") {
+		if status != http.StatusForbidden || !strings.Contains(body, "云端中继模式不存储") {
 			t.Errorf("%s must be forbidden in cloud mode, got %d: %s", procedure, status, body)
 		}
 	}
+	webhookReq, _ := http.NewRequest(http.MethodPost, server.URL+"/api/automations/webhook/"+uuid.NewString(), strings.NewReader(`{"title":"secret-bearing payload"}`))
+	webhookRes, err := http.DefaultClient.Do(webhookReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	webhookBody, _ := io.ReadAll(webhookRes.Body)
+	webhookRes.Body.Close()
+	if webhookRes.StatusCode != http.StatusForbidden || !strings.Contains(string(webhookBody), "云端中继模式") {
+		t.Fatalf("cloud webhook status=%d body=%s", webhookRes.StatusCode, webhookBody)
+	}
+
 	// Reads still answer so the desktop UI degrades to empty lists.
 	for _, procedure := range []string{"channel.list", "agent.list", "organization.list"} {
 		status, body := call(procedure)

@@ -172,7 +172,7 @@ export function isUnsupportedParameterError(error: unknown, parameterPattern: Re
 	const text = error.message;
 	return (
 		parameterPattern.test(text) &&
-		/unknown|unsupported|unrecognized|not supported|invalid|unexpected|extra|additional|must not|cannot|not permitted/i.test(
+		/unknown|unsupported|unrecognized|not supported|unexpected|extra|additional|must not|cannot|not permitted/i.test(
 			text,
 		)
 	);

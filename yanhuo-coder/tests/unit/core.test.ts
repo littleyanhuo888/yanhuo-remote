@@ -255,7 +255,8 @@ describe("AgentCore", () => {
     const providers: CoreProviderAdapter = {
       resolveModel: resolvedModel,
       async streamStep(options) {
-        const last = options.messages.at(-1)?.content ?? "";
+        const lastContent = options.messages.at(-1)?.content ?? "";
+        const last = typeof lastContent === "string" ? lastContent : "";
         const isSummary = last.includes("Summarize this coding conversation");
         callKinds.push(isSummary ? "summary" : "prompt");
         if (!isSummary) await new Promise((resolve) => setTimeout(resolve, 40));
@@ -269,8 +270,16 @@ describe("AgentCore", () => {
     };
     const core = createCore(store, providers, toolExecutor());
     const session = core.createSession({ cwd });
-    for (let index = 0; index < 18; index++) {
-      store.appendMessage(session, { role: index % 2 === 0 ? "user" : "assistant", content: `history ${index}` });
+    // The history must be large enough for compaction to be economically
+    // profitable: compact() refuses conversations whose smallest possible
+    // replacement cannot shrink the input, and a handful of one-line messages
+    // is exactly that case. Long assistant outputs with short user lines keep
+    // the deterministic digest small while removal of the aged outputs pays.
+    for (let index = 0; index < 29; index++) {
+      const content = index % 2 === 0
+        ? `history ${index}`
+        : `history ${index} ${"detailed migration implementation output with diagnostics ".repeat(8)}`;
+      store.appendMessage(session, { role: index % 2 === 0 ? "user" : "assistant", content });
     }
     const prompt = core.prompt(session.id, "finish the current task");
     await new Promise((resolve) => setTimeout(resolve, 5));

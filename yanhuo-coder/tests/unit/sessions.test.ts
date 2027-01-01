@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { SessionStore, type SessionStoreOptions } from "../../packages/sessions/src/index";
 import { readSnapshotFile } from "../../packages/sessions/src/snapshot";
-import { readEventsFileFromOffset, repairTornTail } from "../../packages/sessions/src/journal";
+import { readEventsFile, readEventsFileFromOffset, repairTornTail } from "../../packages/sessions/src/journal";
 import { validateToolMessagePairing } from "../../packages/context/src/index";
 import type { ConversationMessage, SessionRecord } from "../../packages/shared/src/index";
 
@@ -407,6 +407,23 @@ describe("SessionStore torn tail and write failure hardening", () => {
     fs.writeFileSync(file, `${lines.join("\n")}\n`);
     expect(() => store(root, { snapshots: false }).open(session.id, { lock: false, recover: false })).toThrow(/corrupt session event log/);
   });
+
+  test("a cleanly deleted middle journal line is hard corruption during full recovery", () => {
+    const root = tempDir("yc-sess-gapcorrupt-");
+    const cwd = workspace();
+    const s = store(root, { snapshots: false });
+    const session = s.create({ cwd, model: "m" });
+    s.appendMessage(session, { role: "user", content: "one" });
+    s.appendMessage(session, { role: "user", content: "two" });
+    s.closeAll();
+    const file = s.eventsFile(session.id);
+    const lines = journalLines(file);
+    lines.splice(1, 1);
+    fs.writeFileSync(file, `${lines.join("\n")}\n`);
+    expect(() => store(root, { snapshots: false }).open(session.id, { lock: false, recover: false })).toThrow(/journal is not contiguous/);
+    const incremental = store(root, { snapshots: false }).readEventsSince(session.id, 0);
+    expect(incremental.contiguous).toBe(false);
+  });
 });
 
 describe("SessionStore large journal behaviour", () => {
@@ -722,6 +739,27 @@ describe("journal primitives", () => {
     expect(readEventsFileFromOffset(file, 0)!.length).toBe(2);
     // Offset exactly at end of file yields an empty tail.
     expect(readEventsFileFromOffset(file, Buffer.byteLength(`${event1}\n${event2}\n`))!.length).toBe(0);
+  });
+
+  test("valid JSON with a malformed event envelope is hard corruption even at the tail", () => {
+    const dir = tempDir("yc-journal-envelope-");
+    const file = path.join(dir, "events.jsonl");
+    fs.writeFileSync(file, `${JSON.stringify({ seq: 99, note: "complete json but not an event" })}\n`);
+    expect(() => readEventsFile(file)).toThrow(/invalid event envelope/);
+    const unterminated = path.join(dir, "unterminated.jsonl");
+    fs.writeFileSync(unterminated, JSON.stringify({ seq: 99, note: "complete json but not an event" }));
+    expect(() => repairTornTail(unterminated)).toThrow(/invalid final event envelope/);
+
+    const base = { seq: 1, id: "evt", sessionId: "session", kind: "session.created", at: new Date().toISOString(), data: {} };
+    for (const [name, mutation] of Object.entries({
+      zeroSeq: { seq: 0 },
+      emptyId: { id: "" },
+      arrayData: { data: [] },
+    })) {
+      const invalid = path.join(dir, `${name}.jsonl`);
+      fs.writeFileSync(invalid, `${JSON.stringify({ ...base, ...mutation })}\n`);
+      expect(() => readEventsFile(invalid)).toThrow(/invalid event envelope/);
+    }
   });
 
   test("repairTornTail truncates garbage, finalizes complete events, and leaves clean files untouched", () => {

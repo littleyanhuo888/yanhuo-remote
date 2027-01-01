@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApprovalCard } from '../components/approval/ApprovalCard';
+import {
+  ElicitationCard,
+  type ElicitationDecision,
+} from '../components/approval/ElicitationCard';
 import { PendingApprovalBanner } from '../components/attention/PendingApprovalBanner';
 import { ChatComposer } from '../components/composer/ChatComposer';
 import { ChatStream } from '../components/chat/ChatStream';
@@ -28,6 +32,10 @@ export interface ChatViewProps {
   onSetMode: (modeId: string) => void;
   onSetConfig: (optionId: string, valueId: string) => void;
   onRespond: (item: ApprovalItem, optionId: string) => void;
+  /** elicitation(带 form 的审批)回答回调;缺省时 form 审批降级走 ApprovalCard(多数选项不适用,但绝不丢卡)。 */
+  onRespondElicitation?: (item: ApprovalItem, decision: ElicitationDecision) => void;
+  /** 队列操作条(PromptQueueBar)渲染槽,由 App 构造后传入;渲染于 composer 正上方。 */
+  queueBar?: React.ReactNode;
   onNotify: (message: string) => void;
   /* ═══════ SA-26 接线:分页/blob/审批栈/工具入口 ═══════ */
   /** 时间线最旧 seq 之前是否还有更早历史(journal.before 翻页按钮依据)。 */
@@ -46,8 +54,20 @@ export interface ChatViewProps {
   deepLinkApprovalId?: string;
   /** 头部 Git Diff 入口;缺省时按钮不渲染(演示降级由 App 决定给提示或不传)。 */
   onOpenGitDiff?: () => void;
+  /** 头部终端入口(CloudTerminalSheet);缺省时按钮不渲染。 */
+  onOpenTerminal?: () => void;
+  /** 头部文件浏览入口(CloudFilesSheet);缺省时按钮不渲染。 */
+  onOpenFiles?: () => void;
+  /** 头部子代理检查器入口(SubagentInspectorSheet);缺省时按钮不渲染。 */
+  onOpenSubagents?: () => void;
+  /** 透传给 composer 的外部文本插入请求(文件 sheet 路径引用)。 */
+  composerInsertion?: { text: string; nonce: number };
+  /** 插入消费确认透传(composer 追加后上层应清除 composerInsertion,防 remount 重放)。 */
+  onInsertionConsumed?: () => void;
   /** 头部通知设置入口;同上。 */
   onOpenNotifySettings?: () => void;
+  /** 为 true 时(如展示本地缓存快照期间)禁用审批按钮与取消审批。 */
+  approvalsDisabled?: boolean;
 }
 
 /** 定位闪烁驻留:略长于 ApprovalCard 的 1.5s 驻留期,过期回落 false 以便再次触发。 */
@@ -87,6 +107,28 @@ const bellIcon = (
   </svg>
 );
 
+const terminalIcon = (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 17l6-5-6-5" />
+    <path d="M12 19h8" />
+  </svg>
+);
+
+const filesIcon = (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+  </svg>
+);
+
+const subagentsIcon = (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="5" r="2.5" />
+    <circle cx="5" cy="18" r="2.5" />
+    <circle cx="19" cy="18" r="2.5" />
+    <path d="M12 7.5v4l-5.5 4.5M12 11.5l5.5 4.5" />
+  </svg>
+);
+
 /** 聊天视图:顶栏 + 审批横幅 + 消息流 + turn 状态条 + 输入区(设计 §6.1 单栏结构)。 */
 export function ChatView(props: ChatViewProps) {
   const {
@@ -106,6 +148,8 @@ export function ChatView(props: ChatViewProps) {
     onSetMode,
     onSetConfig,
     onRespond,
+    onRespondElicitation,
+    queueBar,
     onNotify,
     hasEarlier = false,
     loadingEarlier = false,
@@ -115,7 +159,13 @@ export function ChatView(props: ChatViewProps) {
     onCancelApproval,
     deepLinkApprovalId,
     onOpenGitDiff,
+    onOpenTerminal,
+    onOpenFiles,
+    onOpenSubagents,
+    composerInsertion,
+    onInsertionConsumed,
     onOpenNotifySettings,
+    approvalsDisabled = false,
   } = props;
 
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -219,8 +269,18 @@ export function ChatView(props: ChatViewProps) {
   }, [onLoadEarlier]);
 
   const renderApproval = useCallback(
-    (item: ApprovalItem) => <ApprovalCard item={item} busy={responding} onRespond={onRespond} />,
-    [responding, onRespond],
+    (item: ApprovalItem) =>
+      item.form && onRespondElicitation ? (
+        <ElicitationCard
+          item={item}
+          disabled={responding || approvalsDisabled}
+          queueCount={vm.pendingApprovals.length > 1 ? vm.pendingApprovals.length : undefined}
+          onRespond={onRespondElicitation}
+        />
+      ) : (
+        <ApprovalCard item={item} busy={responding || approvalsDisabled} onRespond={onRespond} />
+      ),
+    [responding, approvalsDisabled, onRespond, onRespondElicitation, vm.pendingApprovals.length],
   );
 
   const pendingCount = vm.pendingApprovals.length;
@@ -244,6 +304,21 @@ export function ChatView(props: ChatViewProps) {
         {onOpenGitDiff ? (
           <button type="button" className="chat-head-btn" aria-label="Git 变更" title="Git 变更" onClick={onOpenGitDiff}>
             {gitIcon}
+          </button>
+        ) : null}
+        {onOpenTerminal ? (
+          <button type="button" className="chat-head-btn" aria-label="终端" title="终端" onClick={onOpenTerminal}>
+            {terminalIcon}
+          </button>
+        ) : null}
+        {onOpenFiles ? (
+          <button type="button" className="chat-head-btn" aria-label="文件" title="文件" onClick={onOpenFiles}>
+            {filesIcon}
+          </button>
+        ) : null}
+        {onOpenSubagents ? (
+          <button type="button" className="chat-head-btn" aria-label="子代理" title="子代理" onClick={onOpenSubagents}>
+            {subagentsIcon}
           </button>
         ) : null}
         {onOpenNotifySettings ? (
@@ -272,7 +347,7 @@ export function ChatView(props: ChatViewProps) {
         onRetryImage={onRetryImage}
         highlightedApprovalId={highlightedId}
         approvalQueueCount={pendingCount > 0 ? pendingCount : undefined}
-        onCancelApproval={onCancelApproval}
+        onCancelApproval={approvalsDisabled ? undefined : onCancelApproval}
       />
       <TurnStatusBar
         turnActive={vm.turnActive}
@@ -281,6 +356,7 @@ export function ChatView(props: ChatViewProps) {
         usage={vm.usage}
         interrupted={session.status === 'interrupted'}
       />
+      {queueBar}
       <ChatComposer
         sessionId={session.id}
         busy={vm.turnActive}
@@ -289,6 +365,8 @@ export function ChatView(props: ChatViewProps) {
         modes={modes}
         configOptions={configOptions ?? vm.configOptions}
         availableCommands={vm.availableCommands}
+        insertion={composerInsertion}
+        onInsertionConsumed={onInsertionConsumed}
         onSend={onSend}
         onStop={onStop}
         onSetMode={onSetMode}

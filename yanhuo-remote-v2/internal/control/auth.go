@@ -43,6 +43,7 @@ type User struct {
 	Email               string     `json:"email"`
 	EmailVerified       bool       `json:"emailVerified"`
 	Image               *string    `json:"image"`
+	Locale              *string    `json:"locale,omitempty"`
 	OnboardedAt         *time.Time `json:"onboardedAt"`
 	DeletionRequestedAt *time.Time `json:"deletionRequestedAt"`
 	CreatedAt           time.Time  `json:"createdAt"`
@@ -251,7 +252,61 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 	if err := s.ensureAgentSessionHostBindingColumn(ctx); err != nil {
 		return err
 	}
-	return s.ensureAgentSessionEventDedupeColumn(ctx)
+	if err := s.ensureUsersLocaleColumn(ctx); err != nil {
+		return err
+	}
+	if err := s.ensureAgentSessionEventDedupeColumn(ctx); err != nil {
+		return err
+	}
+	for _, migrate := range []func(context.Context, *sql.DB) error{
+		migrateChatHistory,
+		migrateAPIKeys,
+		migrateHostSharing,
+		migrateAutomations,
+		migrateOrganizationProcedures,
+		migrateBotInbox,
+		migrateBotTurnUsageColumns,
+	} {
+		if err := migrate(ctx, s.db); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *AuthStore) ensureUsersLocaleColumn(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(users)`)
+	if err != nil {
+		return err
+	}
+	hasLocale := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull int
+		var defaultValue any
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "locale" {
+			hasLocale = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if !hasLocale {
+		if _, err := s.db.ExecContext(ctx, `ALTER TABLE users ADD COLUMN locale TEXT`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *AuthStore) ensureAgentSessionHostBindingColumn(ctx context.Context) error {
@@ -488,29 +543,51 @@ func (s *AuthStore) DefaultUser(ctx context.Context) (*User, error) {
 
 func (s *AuthStore) UserByEmail(ctx context.Context, email string) (*User, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id,email,name,image,email_verified,onboarded_at,deletion_requested_at,created_at,updated_at FROM users WHERE email=?`, email)
+		`SELECT id,email,name,image,locale,email_verified,onboarded_at,deletion_requested_at,created_at,updated_at FROM users WHERE email=?`, email)
 	return scanUser(row)
 }
 
 func (s *AuthStore) UserByID(ctx context.Context, id string) (*User, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id,email,name,image,email_verified,onboarded_at,deletion_requested_at,created_at,updated_at FROM users WHERE id=?`, id)
+		`SELECT id,email,name,image,locale,email_verified,onboarded_at,deletion_requested_at,created_at,updated_at FROM users WHERE id=?`, id)
 	return scanUser(row)
+}
+
+func (s *AuthStore) UpdateUserName(ctx context.Context, userID, name string) (*User, error) {
+	if _, err := s.db.ExecContext(ctx, `UPDATE users SET name=?,updated_at=? WHERE id=?`, name, nowMillis(), userID); err != nil {
+		return nil, err
+	}
+	return s.UserByID(ctx, userID)
+}
+
+func (s *AuthStore) UpdateUserLocale(ctx context.Context, userID string, locale *string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET locale=?,updated_at=? WHERE id=?`, nullableString(locale), nowMillis(), userID)
+	return err
+}
+
+func (s *AuthStore) UpdateUserImage(ctx context.Context, userID, imageURL string) (*User, error) {
+	if _, err := s.db.ExecContext(ctx, `UPDATE users SET image=?,updated_at=? WHERE id=?`, imageURL, nowMillis(), userID); err != nil {
+		return nil, err
+	}
+	return s.UserByID(ctx, userID)
 }
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanUser(row rowScanner) (*User, error) {
 	var u User
-	var image sql.NullString
+	var image, locale sql.NullString
 	var emailVerified int
 	var onboarded, deletion sql.NullInt64
 	var created, updated int64
-	if err := row.Scan(&u.ID, &u.Email, &u.Name, &image, &emailVerified, &onboarded, &deletion, &created, &updated); err != nil {
+	if err := row.Scan(&u.ID, &u.Email, &u.Name, &image, &locale, &emailVerified, &onboarded, &deletion, &created, &updated); err != nil {
 		return nil, err
 	}
 	if image.Valid {
 		u.Image = &image.String
+	}
+	if locale.Valid {
+		u.Locale = &locale.String
 	}
 	u.EmailVerified = emailVerified != 0
 	u.OnboardedAt = timeFromMillis(onboarded)
@@ -583,7 +660,7 @@ func createAccount(ctx context.Context, tx *sql.Tx, id, email, name, hash string
 
 func (s *AuthStore) OrganizationsForUser(ctx context.Context, userID string) ([]Organization, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT o.id,o.name,o.slug,o.logo,o.task_tracker,o.created_at FROM organizations o JOIN organization_members m ON m.organization_id=o.id WHERE m.user_id=? ORDER BY o.created_at`, userID)
+		`SELECT o.id,o.name,o.slug,o.logo,o.task_tracker,o.created_at FROM organizations o JOIN organization_members m ON m.organization_id=o.id WHERE m.user_id=? ORDER BY o.name`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -638,6 +715,11 @@ func (s *AuthStore) CreateSession(ctx context.Context, userID, ip, userAgent str
 	return s.SessionByToken(ctx, session.Token)
 }
 
+const (
+	sessionLifetime       = 30 * 24 * time.Hour
+	sessionRenewThreshold = 15 * 24 * time.Hour
+)
+
 func (s *AuthStore) SessionByToken(ctx context.Context, token string) (*Session, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id,token,user_id,active_organization_id,active_team_id,expires_at,created_at,updated_at,coalesce(ip_address,''),coalesce(user_agent,'') FROM auth_sessions WHERE token=?`, token)
@@ -653,16 +735,37 @@ func (s *AuthStore) SessionByToken(ctx context.Context, token string) (*Session,
 	sess.ExpiresAt = isoTime(expires)
 	sess.CreatedAt = isoTime(created)
 	sess.UpdatedAt = isoTime(updated)
-	if time.Now().After(sess.ExpiresAt) {
+	now := time.Now().UTC()
+	if now.After(sess.ExpiresAt) {
 		return nil, errors.New("session expired")
+	}
+	if sess.ExpiresAt.Sub(now) < sessionRenewThreshold {
+		renewedAt := now.Truncate(time.Millisecond)
+		renewedExpiry := renewedAt.Add(sessionLifetime)
+		if _, err := s.db.ExecContext(ctx, `UPDATE auth_sessions SET expires_at=?,updated_at=? WHERE id=?`, renewedExpiry.UnixMilli(), renewedAt.UnixMilli(), sess.ID); err != nil {
+			return nil, err
+		}
+		sess.ExpiresAt = renewedExpiry
+		sess.UpdatedAt = renewedAt
 	}
 	orgs, err := s.OrganizationsForUser(ctx, sess.UserID)
 	if err != nil {
 		return nil, err
 	}
 	sess.OrganizationIDs = make([]string, 0, len(orgs))
+	activeValid := false
 	for _, org := range orgs {
 		sess.OrganizationIDs = append(sess.OrganizationIDs, org.ID)
+		if org.ID == sess.ActiveOrganizationID {
+			activeValid = true
+		}
+	}
+	if !activeValid {
+		if len(sess.OrganizationIDs) > 0 {
+			sess.ActiveOrganizationID = sess.OrganizationIDs[0]
+		} else {
+			sess.ActiveOrganizationID = ""
+		}
 	}
 	sess.Role = "owner"
 	sess.Plan = "pro"

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { createProviderStreamer, ProviderHttpClient } from "../../packages/providers/src/index";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { createProviderStreamer, isProviderRequestError, ProviderHttpClient } from "../../packages/providers/src/index";
 import type { ProviderConfig } from "../../packages/shared/src/index";
 
 const encoder = new TextEncoder();
@@ -163,6 +165,55 @@ describe("provider HTTP lifecycle and redirects", () => {
     expect(await response.text()).toBe("ok");
     expect(seen).toHaveLength(2);
     expect(seen[1]).toMatchObject({ url: "http://provider.invalid/v1/next", method: "POST", body: "payload", secret: "fake-key" });
+  });
+
+  test("caps an endless non-2xx error body instead of buffering it forever", async () => {
+    const sockets = new Set<import("node:net").Socket>();
+    const chunk = Buffer.alloc(64 * 1024, "x");
+    const server = http.createServer((_req, res) => {
+      res.writeHead(500, { "content-type": "text/event-stream" });
+      const writeMore = () => {
+        if (res.writableEnded || res.destroyed) return;
+        if (res.write(chunk)) setImmediate(writeMore);
+        else res.once("drain", writeMore);
+      };
+      writeMore();
+    });
+    server.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const client = new ProviderHttpClient({ maxRetries: 0, timeoutMs: 5000 });
+      const started = Date.now();
+      const error = await client.request({
+        provider: target("openai-chat"),
+        url: `http://127.0.0.1:${port}/v1/chat/completions`,
+        method: "POST",
+        headers: {},
+        body: "{}",
+      }).catch((caught) => caught);
+      expect(isProviderRequestError(error)).toBe(true);
+      if (!isProviderRequestError(error)) throw error;
+      expect(error.status).toBe(500);
+      // text/event-stream error responses clear the normal response-header
+      // timeout, so before the bounded read this test could only finish after
+      // the outer test timeout. A sub-second failure proves the stream was
+      // cancelled at the diagnostic cap rather than drained into memory.
+      expect(Date.now() - started).toBeLessThan(2500);
+      expect(error.message.length).toBeLessThan(1000);
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        setTimeout(() => resolve(), 500).unref();
+      });
+    }
   });
 
   test("completed response bodies release their abort listeners", async () => {

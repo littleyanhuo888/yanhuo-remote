@@ -38,6 +38,8 @@ export interface SessionsViewProps {
   onOpenSubagentSettings?: () => void;
   /** Wave 3 放宽:允许返回 Promise,下拉刷新指示器会等它 settle 后才复位。 */
   onRefresh: () => void | Promise<void>;
+  /** 主机诊断入口(HostDiagnosticsSheet);缺省时按钮不渲染。 */
+  onOpenDiagnostics?: () => void;
   onUpdateSession?: (sessionId: string, patch: { title?: string; pinned?: boolean; archived?: boolean }) => void | Promise<void>;
   onDeleteSession?: (sessionId: string) => void | Promise<void>;
 }
@@ -499,6 +501,7 @@ export function SessionsView({
   onNewSession,
   onOpenSubagentSettings,
   onRefresh,
+  onOpenDiagnostics,
   onUpdateSession,
   onDeleteSession,
 }: SessionsViewProps) {
@@ -1121,6 +1124,9 @@ export function SessionsView({
         </button>
         <div className="view-head">会话 · {host.name}</div>
         {onOpenSubagentSettings ? <button type="button" className="sess-subagent-btn" onClick={onOpenSubagentSettings}>子代理</button> : null}
+        {onOpenDiagnostics ? (
+          <button type="button" className="sess-subagent-btn" onClick={onOpenDiagnostics}>诊断</button>
+        ) : null}
         <button
           type="button"
           className={`sess-refresh${loading ? ' sess-refresh-loading' : ''}`}

@@ -1,28 +1,187 @@
 import type {ImageAttachment} from '../media';
 import type {CloudItem} from './types';
 import { createCommandId } from '../api';
+import type { NotifyConfig, NotifyConfigPatch, NotifyTestResult } from '../types';
+import { WebSocketReconnectSupervisor } from './reconnectSupervisor';
 import type {
+  CloudApprovalDecision,
+  CloudAttachmentPart,
   CloudCursor,
   CloudEnvelope,
+  CloudForkResult,
   CloudHost,
+  CloudOutlineResult,
   CloudPageResult,
+  CloudQueueState,
   CloudSession,
   CloudSessionRecord,
+  CloudTextPart,
+  CloudTurnChanges,
+  CloudTurnUndoResult,
+  CloudUsageLimitAction,
   CloudUserEvent,
+  CloudChatAgent,
   CloudWorkspace,
   RemoteTransport,
 } from './types';
 
 const CLOUD_SESSION_KEY = 'yanhuo-remote-v2.cloudSession.v1';
 const CLOUD_ENABLED_KEY = 'yanhuo-remote-v2.cloudEnabled.v1';
+const CLOUD_RETURN_TO_KEY = 'yanhuo-remote-v2.cloudReturnTo.v1';
 const OAUTH_TICKET_PARAM = 'oauth_ticket';
 const OAUTH_ERROR_PARAM = 'oauth_error';
+
+type CloudAuthExpiredListener = (reason: string) => void;
+const authExpiredListeners = new Set<CloudAuthExpiredListener>();
+
+type CloudHostForbiddenListener = (reason: string) => void;
+const hostForbiddenListeners = new Set<CloudHostForbiddenListener>();
+
+export const HOST_FORBIDDEN_MESSAGE = '主机已删除或没有权限';
+
+function safeSessionStorageGet(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSessionStorageSet(key: string, value: string): void {
+  try {
+    window.sessionStorage.setItem(key, value);
+  } catch {
+    // ignore
+  }
+}
+
+function safeSessionStorageRemove(key: string): void {
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+function isSafeRelativeReturnTo(value: string): boolean {
+  return value.startsWith('/') && !value.startsWith('//') && !value.includes('\\');
+}
+
+export function saveCloudReturnTo(raw?: string): void {
+  try {
+    const candidate = raw
+      ? new URL(raw, window.location.origin)
+      : new URL(window.location.href);
+    const cleaned = stripOAuthParams(candidate);
+    const withoutHash = cleaned.split('#')[0] || '/';
+    if (isSafeRelativeReturnTo(withoutHash)) {
+      safeSessionStorageSet(CLOUD_RETURN_TO_KEY, withoutHash);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function onCloudAuthExpired(listener: CloudAuthExpiredListener): () => void {
+  authExpiredListeners.add(listener);
+  return () => {
+    authExpiredListeners.delete(listener);
+  };
+}
+
+export function notifyCloudAuthExpired(reason = '登录已过期，请重新登录。'): void {
+  saveCloudReturnTo();
+  clearCloudSession();
+  for (const listener of authExpiredListeners) {
+    listener(reason);
+  }
+}
 
 export class CloudAuthError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'CloudAuthError';
   }
+}
+
+export function onCloudHostForbidden(listener: CloudHostForbiddenListener): () => void {
+  hostForbiddenListeners.add(listener);
+  return () => {
+    hostForbiddenListeners.delete(listener);
+  };
+}
+
+export function notifyCloudHostForbidden(reason = HOST_FORBIDDEN_MESSAGE): void {
+  for (const listener of hostForbiddenListeners) {
+    listener(reason);
+  }
+}
+
+export class CloudHostForbiddenError extends Error {
+  constructor(message = HOST_FORBIDDEN_MESSAGE) {
+    super(message);
+    this.name = 'CloudHostForbiddenError';
+  }
+}
+
+/**
+ * The connected host does not implement the requested chat-v3 procedure
+ * (old host build, or the whole chat-v3 endpoint missing). Feature surfaces
+ * must catch this and degrade honestly — never retry-loop it, because the
+ * procedure will not appear on retry.
+ */
+export class CloudProcedureMissingError extends Error {
+  readonly procedure?: string;
+  constructor(message: string, procedure?: string) {
+    super(message);
+    this.name = 'CloudProcedureMissingError';
+    this.procedure = procedure;
+  }
+}
+
+// Real tRPC servers word a missing procedure "No procedure found on path \"x\""
+// (older minors: "No \"query\"-procedure found on path \"x\""); the control
+// plane's own mirror reuses the same sentence with code NOT_IMPLEMENTED.
+const MISSING_PROCEDURE_MESSAGE = /no\s+.*procedure\s+found\s+on\s+path/i;
+
+interface TrpcErrorDetails {
+  message?: string;
+  code?: string;
+  path?: string;
+}
+
+// Reads a tRPC error object in either wire shape: flat (no transformer, the
+// chat-v3 style) or superjson-wrapped under .json (host-router style). Returns
+// null when the payload is not a tRPC error at all.
+function readTrpcError(error: unknown): TrpcErrorDetails | null {
+  if (!error || typeof error !== 'object') {
+    return null;
+  }
+  const wrapped = (error as { json?: unknown }).json;
+  const source = (wrapped && typeof wrapped === 'object' ? wrapped : error) as {
+    message?: unknown;
+    data?: { code?: unknown; path?: unknown };
+  };
+  const message = typeof source.message === 'string' ? source.message : undefined;
+  const code = typeof source.data?.code === 'string' ? source.data.code : undefined;
+  const path = typeof source.data?.path === 'string' ? source.data.path : undefined;
+  if (!message && !code) {
+    return null;
+  }
+  return { message, code, path };
+}
+
+function trpcErrorIsMissingProcedure(details: TrpcErrorDetails): boolean {
+  if (details.code === 'NOT_IMPLEMENTED') {
+    return true;
+  }
+  return details.code === 'NOT_FOUND' && typeof details.message === 'string' && MISSING_PROCEDURE_MESSAGE.test(details.message);
+}
+
+function missingProcedureError(details: TrpcErrorDetails | null, procedure: string, status: number): CloudProcedureMissingError {
+  const path = details?.path ?? procedure;
+  const reason = details?.message ?? `HTTP ${status}`;
+  return new CloudProcedureMissingError(`主机不支持该功能（${path}）：${reason}`, path);
 }
 
 function safeStorageGet(key: string): string | null {
@@ -94,8 +253,21 @@ export function requestCloudLogin(): void {
 }
 
 export function startCloudLogin(): void {
-  const target = `${window.location.pathname}${window.location.search}`.replace(/[?#].*$/, '');
-  window.location.assign(`/auth/yanhuo/start?redirect=${encodeURIComponent(target || '/')}`);
+  let target = '/';
+  const saved = safeSessionStorageGet(CLOUD_RETURN_TO_KEY);
+  if (saved && isSafeRelativeReturnTo(saved)) {
+    target = saved;
+  } else {
+    try {
+      const cleaned = stripOAuthParams(new URL(window.location.href)).split('#')[0] || '/';
+      if (isSafeRelativeReturnTo(cleaned)) {
+        target = cleaned;
+      }
+    } catch {
+      target = '/';
+    }
+  }
+  window.location.assign(`/auth/yanhuo/start?redirect=${encodeURIComponent(target)}`);
 }
 
 function stripOAuthParams(url: URL): string {
@@ -173,6 +345,13 @@ export async function consumeCloudOAuthCallback(): Promise<OAuthCallbackOutcome>
       user: payload.user,
     };
     saveCloudSession(session);
+    const savedReturnTo = safeSessionStorageGet(CLOUD_RETURN_TO_KEY);
+    if (savedReturnTo && isSafeRelativeReturnTo(savedReturnTo)) {
+      safeSessionStorageRemove(CLOUD_RETURN_TO_KEY);
+      if (`${window.location.pathname}${window.location.search}` !== savedReturnTo) {
+        window.history.replaceState(window.history.state, '', savedReturnTo);
+      }
+    }
     return { handled: true, session };
   } catch {
     return { handled: true, error: '无法连接云端控制面，请检查网络后重试。' };
@@ -214,15 +393,19 @@ export async function ensureFreshCloudJWT(): Promise<CloudSession | null> {
       });
       if (!response.ok) {
         if (response.status === 401) {
-          clearCloudSession();
+          notifyCloudAuthExpired('登录已过期，请重新登录。');
         }
         return null;
       }
-      const payload = (await response.json().catch(() => null)) as { token?: unknown } | null;
+      const payload = (await response.json().catch(() => null)) as { token?: unknown; expiresAt?: unknown } | null;
       if (!payload || typeof payload.token !== 'string') {
         return null;
       }
-      const refreshed: CloudSession = { ...session, jwt: payload.token };
+      const nextExpiresAt =
+        typeof payload.expiresAt === 'string' && !Number.isNaN(Date.parse(payload.expiresAt))
+          ? payload.expiresAt
+          : session.expiresAt;
+      const refreshed: CloudSession = { ...session, jwt: payload.token, expiresAt: nextExpiresAt };
       saveCloudSession(refreshed);
       return refreshed;
     } catch {
@@ -234,7 +417,35 @@ export async function ensureFreshCloudJWT(): Promise<CloudSession | null> {
   return refreshInflight;
 }
 
+async function verifySessionAndRefreshJWT(session: CloudSession): Promise<CloudSession> {
+  const response = await fetch('/api/auth/token', {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${session.token}` },
+    credentials: 'same-origin',
+  });
+  if (response.status === 401) {
+    const reason = '登录已过期，请重新登录。';
+    notifyCloudAuthExpired(reason);
+    throw new CloudAuthError(reason);
+  }
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const payload = (await response.json().catch(() => null)) as { token?: unknown; expiresAt?: unknown } | null;
+  if (!payload || typeof payload.token !== 'string') {
+    return session;
+  }
+  const nextExpiresAt =
+    typeof payload.expiresAt === 'string' && !Number.isNaN(Date.parse(payload.expiresAt))
+      ? payload.expiresAt
+      : session.expiresAt;
+  const refreshed: CloudSession = { ...session, jwt: payload.token, expiresAt: nextExpiresAt };
+  saveCloudSession(refreshed);
+  return refreshed;
+}
+
 async function cloudFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const isHostPath = path.startsWith('/hosts/');
   const session = await ensureFreshCloudJWT();
   const headers = new Headers(init.headers);
   if (session) {
@@ -251,17 +462,101 @@ async function cloudFetch(path: string, init: RequestInit = {}): Promise<Respons
     headers,
     credentials: 'same-origin',
   });
+  if (isHostPath && response.status === 403) {
+    notifyCloudHostForbidden(HOST_FORBIDDEN_MESSAGE);
+    throw new CloudHostForbiddenError(HOST_FORBIDDEN_MESSAGE);
+  }
   if (response.status === 401) {
-    clearCloudSession();
-    throw new CloudAuthError('登录已过期，请重新登录。');
+    if (isHostPath && session) {
+      const refreshed = await verifySessionAndRefreshJWT(session);
+      const retryHeaders = new Headers(headers);
+      retryHeaders.set('Authorization', `Bearer ${refreshed.jwt}`);
+      const retryResponse = await fetch(path, {
+        ...init,
+        headers: retryHeaders,
+        credentials: 'same-origin',
+      });
+      if (retryResponse.status === 401 || retryResponse.status === 403) {
+        notifyCloudHostForbidden(HOST_FORBIDDEN_MESSAGE);
+        throw new CloudHostForbiddenError(HOST_FORBIDDEN_MESSAGE);
+      }
+      return retryResponse;
+    }
+    const reason = '登录已过期，请重新登录。';
+    notifyCloudAuthExpired(reason);
+    throw new CloudAuthError(reason);
   }
   return response;
 }
 
 async function readError(response: Response): Promise<string> {
   const text = await response.text().catch(() => '');
+  return parseErrorBody(text, response.status);
+}
+
+function trpcData<T>(payload: unknown, procedure?: string): T {
+  const entry = Array.isArray(payload) ? payload[0] : payload;
+  const record = entry as { result?: { data?: unknown }; error?: { json?: { message?: string }; message?: string } } | undefined;
+  if (record?.error) {
+    const details = readTrpcError(record.error);
+    if (details && trpcErrorIsMissingProcedure(details)) {
+      throw missingProcedureError(details, procedure ?? details.path ?? '', 200);
+    }
+    throw new Error(details?.message ?? record.error.json?.message ?? record.error.message ?? '主机 RPC 调用失败。');
+  }
+  const data = record?.result?.data;
+  // host-service routers use the superjson transformer: payloads travel as
+  // { json: value, meta? }. Plain JSON values carry no meta, so unwrapping the
+  // envelope is enough — Date/Map values are not part of the mobile contract.
+  if (data && typeof data === 'object' && 'json' in data) {
+    return (data as { json: T }).json;
+  }
+  return data as T;
+}
+
+// hostTrpc is the single low-level primitive every host call flows through.
+// query/mutation classification is explicit at each call site because host-service
+// treats procedure type as wire contract: queries must travel as GET and mutations
+// as POST, or older hosts answer 405. Feature modules outside this file (git,
+// filesystem, terminal, diagnostics) call this directly — the typed RemoteTransport
+// methods are conveniences layered on top.
+export async function hostTrpc<T>(hostId: string, prefix: string, procedure: string, input: unknown, options: { query: boolean }): Promise<T> {
+  const path = `/hosts/${encodeURIComponent(hostId)}${prefix}/trpc/${procedure}?batch=1`;
+  const query = options.query;
+  const payload = JSON.stringify({ '0': prefix === '/chat-v3' ? input : { json: input } });
+  const response = query
+    ? await cloudFetch(path + '&input=' + encodeURIComponent(payload), { method: 'GET', cache: 'no-store' })
+    : await cloudFetch(path, { method: 'POST', body: payload });
+  if (!response.ok) {
+    // 404/501 need care: a tRPC-shaped body means the endpoint exists and the
+    // error is semantic (workspace/session not found — a real failure), while
+    // a non-tRPC body means the host build does not expose this procedure at
+    // all. Only the latter — and tRPC's own "No procedure found on path" —
+    // are CloudProcedureMissingError, so callers can fall back instead of
+    // retrying. The body is read once here and parsed for both branches.
+    const bodyText = await response.text().catch(() => '');
+    if (response.status === 404 || response.status === 501) {
+      let details: TrpcErrorDetails | null = null;
+      try {
+        const parsed = JSON.parse(bodyText) as unknown;
+        const entry = Array.isArray(parsed) ? parsed[0] : parsed;
+        details = readTrpcError((entry as { error?: unknown } | undefined)?.error);
+      } catch {
+        details = null;
+      }
+      if (!details || trpcErrorIsMissingProcedure(details)) {
+        throw missingProcedureError(details, procedure, response.status);
+      }
+      throw new Error(details.message ?? `HTTP ${response.status}`);
+    }
+    throw new Error(parseErrorBody(bodyText, response.status));
+  }
+  return trpcData<T>(await response.json(), procedure);
+}
+
+function parseErrorBody(text: string, status: number): string {
   if (!text) {
-    return `HTTP ${response.status}`;
+    return `HTTP ${status}`;
   }
   try {
     const parsed = JSON.parse(text) as { error?: unknown; message?: unknown };
@@ -277,37 +572,15 @@ async function readError(response: Response): Promise<string> {
   return text.slice(0, 200);
 }
 
-function trpcData<T>(payload: unknown): T {
-  const entry = Array.isArray(payload) ? payload[0] : payload;
-  const record = entry as { result?: { data?: unknown }; error?: { json?: { message?: string }; message?: string } } | undefined;
-  if (record?.error) {
-    throw new Error(record.error.json?.message ?? record.error.message ?? '主机 RPC 调用失败。');
-  }
-  const data = record?.result?.data;
-  // host-service routers use the superjson transformer: payloads travel as
-  // { json: value, meta? }. Plain JSON values carry no meta, so unwrapping the
-  // envelope is enough — Date/Map values are not part of the mobile contract.
-  if (data && typeof data === 'object' && 'json' in data) {
-    return (data as { json: T }).json;
-  }
-  return data as T;
-}
-
-async function hostTrpc<T>(hostId: string, prefix: string, procedure: string, input: unknown): Promise<T> {
-  const path = `/hosts/${encodeURIComponent(hostId)}${prefix}/trpc/${procedure}?batch=1`;
-  const query = ['listSessions', 'getSession', 'getItems', 'getItemBodies', 'git.getStatus', 'git.getDiff', 'workspace.list', 'agents.installedChatAgents'].includes(procedure);
-  const payload = JSON.stringify({ '0': prefix === '/chat-v3' ? input : { json: input } });
-  const response = query
-    ? await cloudFetch(path + '&input=' + encodeURIComponent(payload), { method: 'GET', cache: 'no-store' })
-    : await cloudFetch(path, { method: 'POST', body: payload });
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return trpcData<T>(await response.json());
-}
-
 export class ControlCloudTransport implements RemoteTransport {
   readonly kind = 'control-cloud' as const;
+  private streamSupervisors = new Set<WebSocketReconnectSupervisor>();
+
+  reconnectActiveStreams(): void {
+    for (const supervisor of this.streamSupervisors) {
+      supervisor.forceReconnect();
+    }
+  }
 
   async listHosts(): Promise<CloudHost[]> {
     const response = await cloudFetch('/api/mobile/hosts', { cache: 'no-store' });
@@ -319,12 +592,12 @@ export class ControlCloudTransport implements RemoteTransport {
   }
 
   async listSessions(hostId: string, limit = 100): Promise<CloudSessionRecord[]> {
-    const sessions = await hostTrpc<CloudSessionRecord[]>(hostId, '/chat-v3', 'listSessions', { limit });
+    const sessions = await hostTrpc<CloudSessionRecord[]>(hostId, '/chat-v3', 'listSessions', { limit }, { query: true });
     return Array.isArray(sessions) ? sessions : [];
   }
 
-  async getSession(hostId: string, sessionId: string): Promise<{ session: CloudSessionRecord | null; live: boolean; lastError?: string }> {
-    return hostTrpc(hostId, '/chat-v3', 'getSession', { sessionId });
+  async getSession(hostId: string, sessionId: string): Promise<{ session: CloudSessionRecord | null; cursor?: CloudCursor | null; live: boolean; lastError?: string }> {
+    return hostTrpc(hostId, '/chat-v3', 'getSession', { sessionId }, { query: true });
   }
 
   async getItems(hostId: string, sessionId: string, before?: CloudCursor): Promise<CloudPageResult> {
@@ -332,58 +605,59 @@ export class ControlCloudTransport implements RemoteTransport {
       sessionId,
       limit: 100, before,
       nestedSubagents: true,
-    });
+    }, { query: true });
   }
 
-  async listAgents(hostId: string): Promise<{id: string; label: string; harness: string}[]> {
-    const agents = await hostTrpc<{id: string; label: string; harness: string}[]>(hostId, '', 'agents.installedChatAgents', {});
+  async listAgents(hostId: string): Promise<CloudChatAgent[]> {
+    const agents = await hostTrpc<CloudChatAgent[]>(hostId, '', 'agents.installedChatAgents', {}, { query: true });
     if (!Array.isArray(agents)) throw new Error('代理目录格式错误');
     return agents;
   }
 
   async listWorkspaces(hostId: string): Promise<CloudWorkspace[]> {
-    const rows = await hostTrpc<CloudWorkspace[]>(hostId, '', 'workspace.list', {});
+    const rows = await hostTrpc<CloudWorkspace[]>(hostId, '', 'workspace.list', {}, { query: true });
     return Array.isArray(rows) ? rows : [];
   }
 
-  async createSession(hostId: string, workspaceId: string, harness = 'claude-code'): Promise<{ sessionId: string }> {
+  async createSession(hostId: string, workspaceId: string, harness = 'yanhuo-coder-acp', agentConfigId?: string): Promise<{ sessionId: string }> {
     return hostTrpc(hostId, '/chat-v3', 'createSession', {
       commandId: createCommandId(),
       workspaceId,
       harness,
-    });
+      ...(agentConfigId ? { agentConfigId } : {}),
+    }, { query: false });
   }
 
   async loadBody(hostId:string, sessionId:string, id:string) {
-    const page = await hostTrpc<{ok:boolean;items?:CloudItem[]}>(hostId,'/chat-v3','getItemBodies',{sessionId,itemIds:[id],nestedSubagents:true});
+    const page = await hostTrpc<{ok:boolean;items?:CloudItem[]}>(hostId,'/chat-v3','getItemBodies',{sessionId,itemIds:[id],nestedSubagents:true}, { query: true });
     const item = page.items?.find(row=>row.id===id);
     if(!page.ok || !item) throw new Error('无法读取完整输出');
     return item;
   }
 
   async gitStatus(hostId:string, workspaceId:string) {
-    return hostTrpc<Record<'staged'|'unstaged'|'untracked',{path:string}[]>>(hostId,'','git.getStatus',{workspaceId});
+    return hostTrpc<Record<'staged'|'unstaged'|'untracked',{path:string}[]>>(hostId,'','git.getStatus',{workspaceId}, { query: true });
   }
 
   async gitDiff(hostId:string,workspaceId:string,path:string,category:'staged'|'unstaged'){
-    return hostTrpc<{oldFile:{contents:string};newFile:{contents:string}}>(hostId,'','git.getDiff',{workspaceId,path,category});
+    return hostTrpc<{oldFile:{contents:string};newFile:{contents:string}}>(hostId,'','git.getDiff',{workspaceId,path,category}, { query: true });
   }
 
   async cancelApproval(hostId:string, sessionId:string, approvalId:string) {
-    await hostTrpc(hostId,'/chat-v3','respondToApproval',{commandId:createCommandId(),sessionId,approvalId,decision:{type:'cancel'}});
+    await hostTrpc(hostId,'/chat-v3','respondToApproval',{commandId:createCommandId(),sessionId,approvalId,decision:{type:'cancel'}}, { query: false });
   }
 
   async prompt(hostId: string, sessionId: string, text: string, images:ImageAttachment[]=[], clientId=createCommandId()): Promise<void> {
     const attachments = await Promise.all(images.map(async image=>{
       const {attachmentId}=await hostTrpc<{attachmentId:string}>(hostId,'','attachments.upload',{
         data:{kind:'base64',data:image.base64},mediaType:image.mimeType,originalFilename:image.name,
-      });
+      }, { query: false });
       return {type:'attachment',attachmentId,name:image.name,mimeType:image.mimeType,sizeBytes:image.size};
     }));
     await hostTrpc(hostId, '/chat-v3', 'prompt', {
       commandId:clientId, sessionId, clientId,
       content: [...(text ? [{type:'text',text}] : []), ...attachments],
-    });
+    }, { query: false });
   }
 
   async cancelTurn(hostId: string, sessionId: string, turnId: string): Promise<void> {
@@ -391,7 +665,7 @@ export class ControlCloudTransport implements RemoteTransport {
       commandId: createCommandId(),
       sessionId,
       turnId,
-    });
+    }, { query: false });
   }
 
   async respondToApproval(hostId: string, sessionId: string, approvalId: string, optionId: string, _optionKind?: string): Promise<void> {
@@ -403,7 +677,7 @@ export class ControlCloudTransport implements RemoteTransport {
       sessionId,
       approvalId,
       decision: { type: 'option', optionId },
-    });
+    }, { query: false });
   }
 
   async setMode(hostId: string, sessionId: string, modeId: string): Promise<void> {
@@ -411,7 +685,7 @@ export class ControlCloudTransport implements RemoteTransport {
       commandId: createCommandId(),
       sessionId,
       modeId,
-    });
+    }, { query: false });
   }
 
   async setConfigOption(hostId: string, sessionId: string, configId: string, value: string): Promise<void> {
@@ -421,14 +695,124 @@ export class ControlCloudTransport implements RemoteTransport {
       configId,
       value,
       confirm: true,
-    });
+    }, { query: false });
   }
 
   async closeSession(hostId: string, sessionId: string): Promise<void> {
     await hostTrpc(hostId, '/chat-v3', 'closeSession', {
       commandId: createCommandId(),
       sessionId,
-    });
+    }, { query: false });
+  }
+
+  // ── chat-v3 Wave 3 补全 ────────────────────────────────────────────────
+  // Every mutation accepts an optional commandId override: the offline outbox
+  // must replay the ORIGINAL commandId so the host's CommandDedupe (LRU-500
+  // per session) collapses duplicate deliveries instead of double-applying.
+
+  async getQueue(hostId: string, sessionId: string): Promise<CloudQueueState> {
+    return hostTrpc<CloudQueueState>(hostId, '/chat-v3', 'getQueue', { sessionId }, { query: true });
+  }
+
+  async removeQueuedPrompt(hostId: string, sessionId: string, itemId: string, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'removeQueuedPrompt', { commandId, sessionId, itemId }, { query: false });
+  }
+
+  async steerQueuedPrompt(hostId: string, sessionId: string, itemId: string, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'steerQueuedPrompt', { commandId, sessionId, itemId }, { query: false });
+  }
+
+  async updateQueuedPrompt(hostId: string, sessionId: string, itemId: string, content: Array<CloudTextPart | CloudAttachmentPart>, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'updateQueuedPrompt', { commandId, sessionId, itemId, content }, { query: false });
+  }
+
+  async resumeQueue(hostId: string, sessionId: string, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'resumeQueue', { commandId, sessionId }, { query: false });
+  }
+
+  async respondToUsageLimit(hostId: string, sessionId: string, action: CloudUsageLimitAction, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'respondToUsageLimit', { commandId, sessionId, action }, { query: false });
+  }
+
+  async stopBackgroundTask(hostId: string, sessionId: string, taskId: string, commandId = createCommandId()): Promise<boolean> {
+    return hostTrpc<boolean>(hostId, '/chat-v3', 'stopBackgroundTask', { commandId, sessionId, taskId }, { query: false });
+  }
+
+  async steerSubagent(hostId: string, sessionId: string, taskId: string, content: Array<CloudTextPart | CloudAttachmentPart>, commandId = createCommandId()): Promise<{ result: 'steered' | 'finished' }> {
+    return hostTrpc(hostId, '/chat-v3', 'steerSubagent', { commandId, sessionId, taskId, content }, { query: false });
+  }
+
+  async backgroundSubagent(hostId: string, sessionId: string, taskId: string, commandId = createCommandId()): Promise<{ result: 'moved' | 'refused' }> {
+    return hostTrpc(hostId, '/chat-v3', 'backgroundSubagent', { commandId, sessionId, taskId }, { query: false });
+  }
+
+  async respondToApprovalForm(hostId: string, sessionId: string, approvalId: string, values: Record<string, string | string[]>, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'respondToApproval', {
+      commandId,
+      sessionId,
+      approvalId,
+      decision: { type: 'form', values },
+    }, { query: false });
+  }
+
+  async respondToApprovalDecision(hostId: string, sessionId: string, approvalId: string, decision: CloudApprovalDecision, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'respondToApproval', {
+      commandId,
+      sessionId,
+      approvalId,
+      decision,
+    }, { query: false });
+  }
+
+  async forkSession(hostId: string, sessionId: string, workspaceId: string, options: { fromItemId?: string; harness?: string } = {}, commandId = createCommandId()): Promise<CloudForkResult | null> {
+    return hostTrpc(hostId, '/chat-v3', 'forkSession', {
+      commandId,
+      sessionId,
+      workspaceId,
+      ...(options.fromItemId ? { fromItemId: options.fromItemId } : {}),
+      ...(options.harness ? { harness: options.harness } : {}),
+    }, { query: false });
+  }
+
+  async rewindSession(hostId: string, sessionId: string, workspaceId: string, input: { itemId: string; prompt: string; handoffPrompt?: string; modeId?: string; modelId?: string }, commandId = createCommandId()): Promise<CloudForkResult> {
+    return hostTrpc(hostId, '/chat-v3', 'rewindSession', {
+      commandId,
+      sessionId,
+      workspaceId,
+      itemId: input.itemId,
+      prompt: input.prompt,
+      ...(input.handoffPrompt ? { handoffPrompt: input.handoffPrompt } : {}),
+      ...(input.modeId ? { modeId: input.modeId } : {}),
+      ...(input.modelId ? { modelId: input.modelId } : {}),
+    }, { query: false });
+  }
+
+  async undoTurnFiles(hostId: string, sessionId: string, workspaceId: string, turnId: string, paths: string[], options: { anchorItemIds?: string[] } = {}, commandId = createCommandId()): Promise<CloudTurnUndoResult> {
+    return hostTrpc(hostId, '/chat-v3', 'undoTurnFiles', {
+      commandId,
+      sessionId,
+      workspaceId,
+      turnId,
+      paths,
+      ...(options.anchorItemIds?.length ? { anchorItemIds: options.anchorItemIds } : {}),
+    }, { query: false });
+  }
+
+  async getTurnChanges(hostId: string, sessionId: string, workspaceId: string, turnId: string, options: { live?: boolean; anchorItemIds?: string[] } = {}): Promise<CloudTurnChanges | null> {
+    return hostTrpc(hostId, '/chat-v3', 'getTurnChanges', {
+      sessionId,
+      workspaceId,
+      turnId,
+      ...(options.live !== undefined ? { live: options.live } : {}),
+      ...(options.anchorItemIds?.length ? { anchorItemIds: options.anchorItemIds } : {}),
+    }, { query: true });
+  }
+
+  async getOutline(hostId: string, sessionId: string, options: { nestedSubagents?: boolean } = {}): Promise<CloudOutlineResult> {
+    return hostTrpc(hostId, '/chat-v3', 'getOutline', {
+      sessionId,
+      ...(options.nestedSubagents !== undefined ? { nestedSubagents: options.nestedSubagents } : {}),
+    }, { query: true });
   }
 
   async renameHost(hostId: string, name: string): Promise<void> {
@@ -448,19 +832,64 @@ export class ControlCloudTransport implements RemoteTransport {
     }
   }
 
+  async getNotifyConfig(): Promise<NotifyConfig> {
+    const response = await cloudFetch('/api/mobile/notify/config', { cache: 'no-store' });
+    if (!response.ok) {
+      throw new Error(await readError(response));
+    }
+    return (await response.json()) as NotifyConfig;
+  }
+
+  async saveNotifyConfig(patch: NotifyConfigPatch): Promise<NotifyConfig> {
+    const response = await cloudFetch('/api/mobile/notify/config', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+    if (!response.ok) {
+      throw new Error(await readError(response));
+    }
+    return (await response.json()) as NotifyConfig;
+  }
+
+  async testNotify(): Promise<NotifyTestResult> {
+    const response = await cloudFetch('/api/mobile/notify/test', {
+      method: 'POST',
+    });
+    if (!response.ok) {
+      throw new Error(await readError(response));
+    }
+    return (await response.json()) as NotifyTestResult;
+  }
+
+  private async requestWSTicket(): Promise<string> {
+    const response = await cloudFetch('/api/auth/ws-ticket', {
+      method: 'POST',
+    });
+    if (response.status === 401) {
+      throw new CloudAuthError('登录已过期，请重新登录。');
+    }
+    if (!response.ok) {
+      throw new Error('无法获取实时连接票据');
+    }
+    const payload = (await response.json().catch(() => null)) as { ticket?: unknown } | null;
+    if (!payload || typeof payload.ticket !== 'string' || !payload.ticket) {
+      throw new Error('无法获取实时连接票据');
+    }
+    return payload.ticket;
+  }
+
   openStream(
     hostId: string,
     sessionId: string,
     since: CloudCursor | null,
     onEnvelope: (envelope: CloudEnvelope) => void,
     onError?: (error: string) => void,
-    onConnected?:()=>void,
+    onConnected?: () => void,
   ): () => void {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    // Browser WebSocket handshakes cannot carry Authorization headers, and the
-    // session cookie holds the opaque session token while realtime/relay
-    // endpoints verify the RS256 control JWT. The JWT only lives for one hour,
-    // so it is refreshed and baked into the URL again on every reconnect.
+    // Browser WebSocket handshakes cannot carry Authorization headers. Fetch a
+    // short-lived, single-use WS ticket for every connect/reconnect so the
+    // control JWT never appears in WebSocket URLs or proxy logs.
     const buildUrl = async (): Promise<string> => {
       const params = new URLSearchParams({ deltas: 'text,tool_input', nestedSubagents: '1' });
       if (since) {
@@ -468,138 +897,85 @@ export class ControlCloudTransport implements RemoteTransport {
         // (chat-protocol parseCursor), not JSON.
         params.set('since', `${since.epoch}:${since.seq}`);
       }
-      const session = await ensureFreshCloudJWT();
-      if (session) {
-        params.set('token', session.jwt);
-      }
+      const ticket = await this.requestWSTicket();
+      params.set('ticket', ticket);
       return `${protocol}//${window.location.host}/hosts/${encodeURIComponent(hostId)}/chat-v3/sessions/${encodeURIComponent(sessionId)}/stream?${params.toString()}`;
     };
-    let closed = false;
-    let socket: WebSocket | null = null;
-    let retry = 0;
-    let timer: number | null = null;
 
-    const connect = (): void => {
-      if (closed) {
-        return;
-      }
-      void buildUrl().then((url) => {
-        if (closed) {
-          return;
-        }
-        socket = new WebSocket(url);
-      socket.addEventListener('open', () => {
-        if(!closed) onConnected?.();
-        retry = 0;
-      });
-      socket.addEventListener('message', (event) => {
-        if (typeof event.data !== 'string') {
-          return;
-        }
+    const supervisor = new WebSocketReconnectSupervisor({
+      buildUrl,
+      baseDelayMs: 1_000,
+      maxDelayMs: 15_000,
+      onOpen: () => {
+        onConnected?.();
+      },
+      onMessage: (data) => {
         try {
-          const envelope = JSON.parse(event.data) as CloudEnvelope;
-          if (!closed && envelope?.sessionId === sessionId) {
-            if (envelope.cursor) since=envelope.cursor;
+          const envelope = JSON.parse(data) as CloudEnvelope;
+          if (envelope?.sessionId === sessionId) {
+            if (envelope.cursor) {
+              since = envelope.cursor;
+            }
             onEnvelope(envelope);
           }
         } catch {
           // Ignore malformed frames; the stream reconnects on close.
         }
-      });
-      socket.addEventListener('error', () => {
+      },
+      onError: () => {
         onError?.('实时连接中断，正在重连…');
-      });
-      socket.addEventListener('close', () => {
-        if (closed) {
-          return;
-        }
-        onError?.('实时连接中断，正在重连…');
-        const delay = Math.min(1000 * 2 ** retry, 15_000);
-        retry += 1;
-        timer = window.setTimeout(connect, delay);
-      });
-      });
-    };
-    connect();
+      },
+    });
+    this.streamSupervisors.add(supervisor);
+    supervisor.start();
     return () => {
-      closed = true;
-      if (timer !== null) {
-        window.clearTimeout(timer);
-      }
-      socket?.close();
+      this.streamSupervisors.delete(supervisor);
+      supervisor.stop();
     };
   }
 
-  subscribeUserEvents(onEvent: (event: CloudUserEvent) => void): () => void {
+  subscribeUserEvents(onEvent: (event: CloudUserEvent) => void, onDisconnect?: () => void): () => void {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const buildUrl = async (): Promise<string> => {
-      const session = await ensureFreshCloudJWT();
-      const suffix = session ? `?token=${encodeURIComponent(session.jwt)}` : '';
-      return `${protocol}//${window.location.host}/v2/user/events${suffix}`;
+      const ticket = await this.requestWSTicket();
+      return `${protocol}//${window.location.host}/v2/user/events?ticket=${encodeURIComponent(ticket)}`;
     };
-    let closed = false;
-    let socket: WebSocket | null = null;
-    let retry = 0;
-    let reconnectTimer: number | null = null;
-    let pingTimer: number | null = null;
 
-    const connect = (): void => {
-      if (closed) {
-        return;
-      }
-      void buildUrl().then((url) => {
-        if (closed) {
-          return;
-        }
-        socket = new WebSocket(url);
-      socket.addEventListener('open', () => {
-        retry = 0;
-        if (pingTimer !== null) {
-          window.clearInterval(pingTimer);
-        }
-        pingTimer = window.setInterval(() => {
-          if (socket?.readyState === WebSocket.OPEN) {
-            socket.send('ping');
-          }
-        }, 25_000);
-      });
-      socket.addEventListener('message', (event) => {
-        if (typeof event.data !== 'string' || event.data === 'pong') {
-          return;
-        }
+    const sendVisibility = () => {
+      supervisor.send(JSON.stringify({ type: 'visibility', visible: document.visibilityState === 'visible' }));
+    };
+
+    const supervisor = new WebSocketReconnectSupervisor({
+      buildUrl,
+      baseDelayMs: 1_000,
+      maxDelayMs: 20_000,
+      heartbeat: {
+        intervalMs: 25_000,
+        timeoutMs: 8_000,
+        pingPayload: 'ping',
+        pongPayload: 'pong',
+      },
+      onOpen: sendVisibility,
+      onClose: () => {
+        onDisconnect?.();
+      },
+      onMessage: (data) => {
         try {
-          const parsed = JSON.parse(event.data) as CloudUserEvent;
+          const parsed = JSON.parse(data) as CloudUserEvent;
           if (parsed && typeof parsed.type === 'string') {
             onEvent(parsed);
           }
         } catch {
           // ignore
         }
-      });
-      socket.addEventListener('close', () => {
-        if (pingTimer !== null) {
-          window.clearInterval(pingTimer);
-          pingTimer = null;
-        }
-        if (closed) {
-          return;
-        }
-        const delay = Math.min(1000 * 2 ** retry, 20_000);
-        retry += 1;
-        reconnectTimer = window.setTimeout(connect, delay);
-      });
-      });
-    };
-    connect();
+      },
+    });
+
+    document.addEventListener('visibilitychange', sendVisibility);
+    supervisor.start();
     return () => {
-      closed = true;
-      if (reconnectTimer !== null) {
-        window.clearTimeout(reconnectTimer);
-      }
-      if (pingTimer !== null) {
-        window.clearInterval(pingTimer);
-      }
-      socket?.close();
+      document.removeEventListener('visibilitychange', sendVisibility);
+      supervisor.stop();
     };
   }
 }

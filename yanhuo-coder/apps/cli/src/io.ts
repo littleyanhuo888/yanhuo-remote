@@ -120,6 +120,17 @@ export class ConsolePrompter {
     return this.pendingQuestion !== null;
   }
 
+  getHistory(): string[] {
+    return [...this.savedHistory];
+  }
+
+  pushHistory(entry: string): void {
+    const cleaned = entry.trim();
+    if (!cleaned) return;
+    if (this.savedHistory[0] === cleaned) return;
+    this.savedHistory = [cleaned, ...this.savedHistory.filter((item) => item !== cleaned)].slice(0, 100);
+  }
+
   onSigint(handler: SigintHandler): () => void {
     this.sigintHandlers.add(handler);
     return () => this.sigintHandlers.delete(handler);
@@ -321,6 +332,49 @@ export class ConsolePrompter {
       rl.setPrompt(prompt);
       rl.prompt();
     });
+  }
+
+  /**
+   * Capture cooked-terminal lines while no foreground question is active.
+   *
+   * The interactive executor uses this while a model turn is running. A normal
+   * readline question cannot be active at that point, but a stale readline
+   * interface may still own stdin; detach it first so mid-turn lines are not
+   * accidentally preserved as the next prompt's initial text. The terminal
+   * remains in cooked mode, so the OS/terminal provides normal echo, backspace,
+   * and Enter handling without taking over the renderer.
+   */
+  captureBackgroundLines(onLine: (line: string) => void): () => void {
+    if (this.closed || !this.isTTY) return () => undefined;
+    this.detachInterface();
+    let buffer = "";
+    const input = this.input as NodeJS.ReadableStream & { pause?: () => void; resume?: () => void };
+    const onData = (chunk: string | Buffer) => {
+      buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      for (;;) {
+        const match = buffer.match(/\r?\n/);
+        if (!match || match.index === undefined) break;
+        const line = buffer.slice(0, match.index);
+        buffer = buffer.slice(match.index + match[0].length);
+        try {
+          onLine(line);
+        } catch {
+          // Interactive command handlers report their own errors; a bad line
+          // must never break the running model turn or terminal input capture.
+        }
+      }
+    };
+    input.on("data", onData);
+    input.resume?.();
+    return () => {
+      input.off("data", onData);
+      buffer = "";
+      try {
+        input.pause?.();
+      } catch {
+        // The stream may already be closed; foreground input setup will handle it.
+      }
+    };
   }
 
   /**

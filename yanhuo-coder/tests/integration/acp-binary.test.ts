@@ -328,6 +328,9 @@ describe("compiled binary ACP surface (dist artifact, real spawn)", () => {
 			_meta: { jetbrains: { air: { fork: { version: 1, messageId: firstMessageId } } } },
 		}, 15000) as { sessionId: string };
 		expect(forked.sessionId).not.toBe(created.sessionId);
+		await client.waitForFrame((frame) => frame.method === "session/update"
+			&& (frame.params as { sessionId?: string; update?: { sessionUpdate?: string } } | undefined)?.sessionId === forked.sessionId
+			&& (frame.params as { update?: { sessionUpdate?: string } } | undefined)?.update?.sessionUpdate === "usage_update");
 
 		const replayed = client.updates.filter((row) => row.sessionId === forked.sessionId).map((row) => row.update);
 		const replayText = JSON.stringify(replayed);

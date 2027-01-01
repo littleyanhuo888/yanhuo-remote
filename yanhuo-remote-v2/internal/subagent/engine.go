@@ -319,7 +319,7 @@ func (e *Engine) RespondApproval(sessionID string, requestID any, optionID strin
 	case pending.ch <- approvalDecision{Approved: approved, OptionID: optionID}:
 	default:
 	}
-	e.appendEvent(sessionID, pending.turnID, "permission_resolved", map[string]any{"kind": "permission_resolved", "raw": map[string]any{"requestId": requestID, "optionId": optionID}})
+	e.appendEvent(sessionID, pending.turnID, "permission_resolved", map[string]any{"kind": "permission_resolved", "approvalId": requestID, "raw": map[string]any{"requestId": requestID, "optionId": optionID}})
 	return nil
 }
 
@@ -680,7 +680,7 @@ func (e *Engine) requestApproval(ctx context.Context, sessionID, turnID, command
 	case decision := <-ch:
 		return decision.Approved, nil
 	case <-ctx.Done():
-		e.appendEvent(sessionID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "raw": map[string]any{"requestId": requestID, "reason": "cancelled"}})
+		e.appendEvent(sessionID, "", "permission_cancelled", map[string]any{"kind": "permission_cancelled", "approvalId": requestID, "raw": map[string]any{"requestId": requestID, "reason": "cancelled"}})
 		return false, ctx.Err()
 	}
 }

@@ -305,7 +305,7 @@ describe("Subagents capability matrix", () => {
 			async streamStep(options) {
 				const serialized = JSON.stringify(options.messages);
 				const firstUser = options.messages.find((message) => message.role === "user" && !message.metadata?.ephemeral);
-				const firstUserText = firstUser?.role === "user" ? firstUser.content : "";
+				const firstUserText = firstUser?.role === "user" ? (typeof firstUser.content === "string" ? firstUser.content : firstUser.content.map((part) => part.type === "text" ? part.text : "").join("\n")) : "";
 				if (firstUserText.includes("Task:\nAUDIT_ALPHA")) {
 					activeChildren++;
 					peakActiveChildren = Math.max(peakActiveChildren, activeChildren);
@@ -469,7 +469,7 @@ describe("Subagents capability matrix", () => {
 		const { cwd, manager, parent } = makeSubagentHarness({
 			maxConcurrent: 2,
 			async streamStep(options) {
-				const last = options.messages.at(-1);
+				const last = options.messages.filter((m) => m.metadata?.taskState !== true).at(-1);
 				if (last?.role === "tool") {
 					return { text: `after write: ${last.content}`, reasoning: "", toolCalls: [], usage: { inputTokens: 8, outputTokens: 4 } };
 				}
@@ -657,7 +657,7 @@ describe("Subagents capability matrix", () => {
 		const planHarness = makeSubagentHarness({
 			parentMode: "plan",
 			async streamStep(options) {
-				const last = options.messages.at(-1);
+				const last = options.messages.filter((m) => m.metadata?.taskState !== true).at(-1);
 				if (last?.role === "tool") {
 					return { text: `tool_reply=${last.content}`, reasoning: "", toolCalls: [], usage: { inputTokens: 8, outputTokens: 4 } };
 				}
@@ -701,7 +701,7 @@ describe("Subagents capability matrix", () => {
 				return { allowed: false, scope: "rejected" };
 			},
 			async streamStep(options) {
-				const last = options.messages.at(-1);
+				const last = options.messages.filter((m) => m.metadata?.taskState !== true).at(-1);
 				if (last?.role === "tool") {
 					return { text: `tool_reply=${last.content}`, reasoning: "", toolCalls: [], usage: { inputTokens: 8, outputTokens: 4 } };
 				}

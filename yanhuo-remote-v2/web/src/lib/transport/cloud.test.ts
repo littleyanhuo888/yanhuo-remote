@@ -153,6 +153,34 @@ describe('ControlCloudTransport tRPC wire format', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body as string)[0]).toMatchObject({workspaceId:'w',harness:'yanhuo-coder-acp'});
   });
 
+  it('lists additive installedChatAgents fields and sends harness plus agentConfigId', async () => {
+    const fetchMock = vi.fn(async (url: string, _init: RequestInit) => {
+      if (String(url).includes('agents.installedChatAgents')) {
+        return jsonResponse([{ result: { data: { json: [
+          { id: 'yanhuo-coder', label: 'Yanhuo Coder', harness: 'yanhuo-coder-acp', available: true },
+          { id: 'cfg-custom', label: 'Third Party', harness: 'custom-acp:cfg-custom', agentConfigId: 'cfg-custom', custom: true, available: false, unavailableReason: 'command not found' },
+        ] } } }]);
+      }
+      return jsonResponse([{ result: { data: { json: { sessionId: 's-new' } } } }]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { cloudTransport } = await import('./cloud');
+    const agents = await cloudTransport.listAgents('org:b');
+    expect(agents).toEqual([
+      { id: 'yanhuo-coder', label: 'Yanhuo Coder', harness: 'yanhuo-coder-acp', available: true },
+      { id: 'cfg-custom', label: 'Third Party', harness: 'custom-acp:cfg-custom', agentConfigId: 'cfg-custom', custom: true, available: false, unavailableReason: 'command not found' },
+    ]);
+    await cloudTransport.createSession('org:b', 'w');
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body as string)[0]).toMatchObject({ workspaceId: 'w', harness: 'yanhuo-coder-acp' });
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body as string)[0].agentConfigId).toBeUndefined();
+    await cloudTransport.createSession('org:b', 'w', 'custom-acp:cfg-custom', 'cfg-custom');
+    expect(JSON.parse(fetchMock.mock.calls[2]![1].body as string)[0]).toMatchObject({
+      workspaceId: 'w',
+      harness: 'custom-acp:cfg-custom',
+      agentConfigId: 'cfg-custom',
+    });
+  });
+
   it('uploads images only to the selected host and keeps retry IDs stable',async()=>{
     const fetchMock=vi.fn(async (url:string,_init:RequestInit)=>jsonResponse([{result:{data:url.includes('attachments.upload')?{json:{attachmentId:'file'}}:{ok:true}}}]));
     vi.stubGlobal('fetch',fetchMock);
@@ -180,9 +208,10 @@ describe('ControlCloudTransport tRPC wire format', () => {
       user: { id: 'user-1', name: 'alice' },
     } as never);
     const freshJwt = fakeJwt(Math.floor(Date.now() / 1000) + 3600);
+    const renewedExpiresAt = new Date(Date.now() + 30 * 24 * 3600_000).toISOString();
     const fetchMock = vi.fn(async (input: unknown) => {
       if (String(input).includes('/api/auth/token')) {
-        return jsonResponse({ token: freshJwt });
+        return jsonResponse({ token: freshJwt, expiresAt: renewedExpiresAt });
       }
       return jsonResponse({ hosts: [] });
     });
@@ -193,7 +222,160 @@ describe('ControlCloudTransport tRPC wire format', () => {
     const tokenCall = calls.find((c) => String(c[0]).includes('/api/auth/token'));
     expect(tokenCall).toBeDefined();
     expect(new Headers(tokenCall?.[1]?.headers).get('authorization')).toBe('Bearer session-token');
+    expect(loadCloudSession()?.expiresAt).toBe(renewedExpiresAt);
     const hostsCall = calls.find((c) => String(c[0]).includes('/api/mobile/hosts'));
     expect(new Headers(hostsCall?.[1]?.headers).get('authorization')).toBe(`Bearer ${freshJwt}`);
+  });
+
+  it('uses one-time tickets instead of JWT in WebSocket URLs and re-fetches on reconnect', async () => {
+    vi.useFakeTimers();
+    try {
+      const jwt = fakeJwt(Math.floor(Date.now() / 1000) + 3600);
+      saveCloudSession({
+        token: 'session-token',
+        jwt,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        user: { id: 'user-1', name: 'alice' },
+      } as never);
+
+      let ticketSeq = 0;
+      const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+        if (String(input).includes('/api/auth/ws-ticket') && init?.method === 'POST') {
+          ticketSeq += 1;
+          return jsonResponse({ ticket: `ws-ticket-${ticketSeq}`, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+        }
+        return jsonResponse({}, { status: 404 });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const createdSockets: Array<{ url: string; emit: (type: string, event?: unknown) => void; close: () => void }> = [];
+      class FakeWebSocket {
+        static OPEN = 1;
+        readyState = 1;
+        url: string;
+        private listeners = new Map<string, Array<(e: unknown) => void>>();
+        constructor(url: string) {
+          this.url = url;
+          createdSockets.push(this);
+        }
+        addEventListener(type: string, fn: (e: unknown) => void): void {
+          const list = this.listeners.get(type) ?? [];
+          list.push(fn);
+          this.listeners.set(type, list);
+        }
+        removeEventListener(type: string, fn: (e: unknown) => void): void {
+          const list = this.listeners.get(type) ?? [];
+          this.listeners.set(type, list.filter((item) => item !== fn));
+        }
+        emit(type: string, event: unknown = {}): void {
+          for (const fn of this.listeners.get(type) ?? []) {
+            fn(event);
+          }
+        }
+        send(): void {}
+        close(): void {}
+      }
+      vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+
+      const flushMicrotasks = async () => {
+        for (let i = 0; i < 10; i += 1) {
+          await Promise.resolve();
+        }
+      };
+
+      const { cloudTransport } = await import('./cloud');
+      const stopStream = cloudTransport.openStream('org:m', 's1', null, () => {});
+      await flushMicrotasks();
+      expect(createdSockets.length).toBe(1);
+      expect(createdSockets[0]!.url).toContain('ticket=ws-ticket-1');
+      expect(createdSockets[0]!.url).not.toContain(jwt);
+      expect(createdSockets[0]!.url).not.toContain('token=');
+
+      // Simulate disconnect -> reconnect requests a fresh ticket.
+      createdSockets[0]!.emit('close');
+      await vi.advanceTimersByTimeAsync(2_000);
+      await flushMicrotasks();
+      expect(createdSockets.length).toBe(2);
+      expect(createdSockets[1]!.url).toContain('ticket=ws-ticket-2');
+      expect(createdSockets[1]!.url).not.toContain(jwt);
+      stopStream();
+
+      const stopEvents = cloudTransport.subscribeUserEvents(() => {});
+      await flushMicrotasks();
+      expect(createdSockets.length).toBe(3);
+      expect(createdSockets[2]!.url).toContain('/v2/user/events?ticket=ws-ticket-3');
+      expect(createdSockets[2]!.url).not.toContain(jwt);
+      expect(createdSockets[2]!.url).not.toContain('token=');
+      stopEvents();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('restores saved session returnTo URL after OAuth callback exchange', async () => {
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('yanhuo-remote-v2.cloudReturnTo.v1', '/?hostId=org1%3Ah1&sessionId=s-42');
+    window.history.replaceState({}, '', '/?oauth_ticket=ticket-return');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          token: 'session-token',
+          jwt: 'jwt-token',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          user: { id: 'user-1', name: 'alice' },
+        }),
+      ),
+    );
+
+    const outcome = await consumeCloudOAuthCallback();
+    expect(outcome.handled).toBe(true);
+    expect(window.location.search).toBe('?hostId=org1%3Ah1&sessionId=s-42');
+    expect(window.sessionStorage.getItem('yanhuo-remote-v2.cloudReturnTo.v1')).toBeNull();
+  });
+
+  it('does not log out on 403 from /hosts/ and checks /api/auth/token before logging out on 401 from /hosts/', async () => {
+    const jwt = fakeJwt(Math.floor(Date.now() / 1000) + 3600);
+    saveCloudSession({
+      token: 'session-token',
+      jwt,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      user: { id: 'user-1', name: 'alice' },
+    } as never);
+
+    const { cloudTransport } = await import('./cloud');
+
+    // Case 1: /hosts/ returns 403 -> session preserved, throws host-forbidden error
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'forbidden' }, { status: 403 })));
+    await expect(cloudTransport.getSession('org:deleted', 's1')).rejects.toThrow('主机已删除或没有权限');
+    expect(loadCloudSession()?.token).toBe('session-token');
+
+    // Case 2: /hosts/ returns 401, /api/auth/token returns 200 -> session preserved (not logged out)
+    let tokenChecked = false;
+    let hostCalls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/api/auth/token')) {
+        tokenChecked = true;
+        return jsonResponse({ token: jwt, expiresAt: new Date(Date.now() + 3600_000).toISOString() }, { status: 200 });
+      }
+      hostCalls += 1;
+      return jsonResponse({ error: 'unauthorized' }, { status: 401 });
+    }));
+    await expect(cloudTransport.getSession('org:deleted', 's1')).rejects.toThrow('主机已删除或没有权限');
+    expect(tokenChecked).toBe(true);
+    expect(hostCalls).toBe(2);
+    expect(loadCloudSession()?.token).toBe('session-token');
+
+    // Case 3: /hosts/ returns 401 and /api/auth/token returns 401 -> session cleared, throws auth error
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/api/auth/token')) {
+        return jsonResponse({ error: 'expired' }, { status: 401 });
+      }
+      return jsonResponse({ error: 'unauthorized' }, { status: 401 });
+    }));
+    await expect(cloudTransport.getSession('org:h', 's1')).rejects.toThrow('登录已过期');
+    expect(loadCloudSession()).toBeNull();
   });
 });

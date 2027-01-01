@@ -13,7 +13,8 @@ import (
 )
 
 type Store struct {
-	db *sql.DB
+	db      *sql.DB
+	blobDir string
 
 	eventHookMu sync.RWMutex
 	eventHook   func(JournalEvent)
@@ -62,7 +63,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	s := &Store{db: db}
+	s := &Store{db: db, blobDir: filepath.Join(filepath.Dir(path), "blobs")}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -146,6 +147,8 @@ func (s *Store) migrate(ctx context.Context) error {
 			created_at INTEGER NOT NULL,
 			PRIMARY KEY (session_id, seq)
 		)`,
+		`CREATE INDEX IF NOT EXISTS turns_recovery ON turns(status,stop_reason)`,
+		`CREATE INDEX IF NOT EXISTS journal_terminal ON journal_events(session_id,turn_id) WHERE event_type IN ('turn_failed','turn_completed','turn_cancelled')`,
 		`CREATE TABLE IF NOT EXISTS command_dedupe (
 			command_id TEXT PRIMARY KEY,
 			session_id TEXT,

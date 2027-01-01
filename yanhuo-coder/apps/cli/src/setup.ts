@@ -1,3 +1,4 @@
+import { StringDecoder } from "node:string_decoder";
 import { ConfigManager } from "../../../packages/config/src/index";
 import type {
 	ProviderProtocol,
@@ -29,7 +30,17 @@ export function maskedKey(prompt: ConsolePrompter): Promise<string> {
 		(input, output, signal) =>
 			new Promise<string>((resolve, reject) => {
 				let value = "";
+				const decoder = new StringDecoder("utf8");
 				const finish = (cancel: boolean) => {
+					const trailing = decoder.end();
+					if (!cancel && trailing) {
+						for (const ch of trailing) {
+							if (ch >= " ") {
+								value += ch;
+								output.write("*");
+							}
+						}
+					}
 					input.off("data", read);
 					input.off("end", abort);
 					signal.removeEventListener("abort", abort);
@@ -42,7 +53,8 @@ export function maskedKey(prompt: ConsolePrompter): Promise<string> {
 				};
 				const abort = () => finish(true);
 				const read = (data: Buffer | string) => {
-					for (const ch of data.toString()) {
+					const text = Buffer.isBuffer(data) ? decoder.write(data) : data;
+					for (const ch of text) {
 						if (ch === "\r" || ch === "\n") {
 							return finish(false);
 						}
@@ -51,7 +63,9 @@ export function maskedKey(prompt: ConsolePrompter): Promise<string> {
 						}
 						if (ch === "\b" || ch === "\x7f") {
 							if (value) {
-								value = value.slice(0, -1);
+								const chars = Array.from(value);
+								chars.pop();
+								value = chars.join("");
 								output.write("\b \b");
 							}
 						} else if (ch >= " ") {

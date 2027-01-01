@@ -29,10 +29,9 @@ type Server struct {
 	relay           *relayState
 	realtime        *realtimeState
 	relayURL        string
-	chatRelayHostID string
-	chatRelaySecret []byte
 	botTurns        *botTurnRunner
 	agentTickets    *agentSessionTicketStore
+	wsTickets       *wsTicketStore
 	agentHub        *agentSessionHub
 	community       communityLogin
 
@@ -59,7 +58,7 @@ func NewServerWithRelayURL(auth *AuthStore, key *rsa.PrivateKey, kid, issuer, re
 	if relayURL == "" {
 		relayURL = issuer
 	}
-	s := &Server{auth: auth, key: key, keyID: kid, issuer: issuer, mux: http.NewServeMux(), relay: newRelayState(), realtime: newRealtimeState(), relayURL: relayURL, botTurns: newBotTurnRunner(), agentTickets: newAgentSessionTicketStore(), agentHub: newAgentSessionHub(), mode: ModeLocal}
+	s := &Server{auth: auth, key: key, keyID: kid, issuer: issuer, mux: http.NewServeMux(), relay: newRelayState(), realtime: newRealtimeState(), relayURL: relayURL, botTurns: newBotTurnRunner(), agentTickets: newAgentSessionTicketStore(), wsTickets: newWSTicketStore(), agentHub: newAgentSessionHub(), mode: ModeLocal}
 	s.notify = newUserNotifyStore(auth)
 	s.release = newMobileReleaseState()
 	s.routes()
@@ -70,24 +69,11 @@ func LoadKey(path string) (*rsa.PrivateKey, string, error) { return loadOrCreate
 
 func (s *Server) Handler() http.Handler { return s.cors(s.mux) }
 
-// The standalone chat relay is opt-in and cannot claim an IDE device namespace.
-func (s *Server) ConfigureChatRelay(hostID, secret string) error {
-	if hostID == "" && secret == "" {
-		return nil
-	}
-	organization, machine, ok := strings.Cut(hostID, ":")
-	if !ok || organization != "local" || machine == "" || len(secret) < 32 {
-		return fmt.Errorf("chat relay requires a local:<host> ID and a secret of at least 32 bytes")
-	}
-	s.chatRelayHostID = hostID
-	s.chatRelaySecret = []byte(secret)
-	return nil
-}
-
 func (s *Server) routes() {
 	s.mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"ok": true, "service": "yanhuo-control", "version": ControlPlaneVersion, "mode": string(s.mode)})
+		writeJSON(w, 200, map[string]any{"ok": true, "service": "yanhuo-control", "version": ControlPlaneVersion, "mode": string(s.mode), "draining": s.Draining()})
 	})
+	s.mux.HandleFunc("GET /api/mobile/hosts/{hostId}/diagnostics", s.handleHostDiagnostics)
 	s.mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "database": "ok", "latencyMs": 1})
 	})
@@ -97,6 +83,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/auth/sign-in/email", s.handleSignInEmail)
 	s.mux.HandleFunc("/api/auth/sign-up/email", s.handleSignUpEmail)
 	s.mux.HandleFunc("/api/auth/sign-out", s.handleSignOut)
+	s.mux.HandleFunc("POST /api/auth/ws-ticket", s.handleCreateWSTicket)
+	s.mux.HandleFunc("GET /api/avatars/", s.handleAvatarFile)
 	s.mux.HandleFunc("/api/auth/desktop/connect", s.handleDesktopConnect)
 	s.mux.HandleFunc("GET "+communityCallbackPath, s.finishCommunityLogin)
 	s.mux.HandleFunc("GET "+communityMobileCallbackPath, s.finishCommunityLogin)
@@ -108,6 +96,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/auth/organization/get-active-member", s.handleGetActiveMember)
 	s.mux.HandleFunc("/api/auth/organization/get-active-member-role", s.handleGetActiveMemberRole)
 	s.mux.HandleFunc("/api/auth/organization/set-active", s.handleSetActiveOrganization)
+	s.mux.HandleFunc("/api/automations/webhook/{automationId}", s.handleAutomationWebhook)
 	s.mux.HandleFunc("/api/trpc/", s.handleTRPC)
 	s.mux.HandleFunc("/auth/github/local", s.handleLocalGithubConnect)
 	s.mux.HandleFunc("/v2/control", s.handleRelayControl)
@@ -125,6 +114,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/mobile/hosts/", s.handleMobileHosts)
 	s.mux.HandleFunc("/api/mobile/release", s.handleMobileRelease)
 	s.mux.HandleFunc("/api/mobile/notify/config", s.handleUserNotifyConfig)
+	s.mux.HandleFunc("/api/mobile/notify/test", s.handleUserNotifyTest)
+	s.mux.HandleFunc("/api/mobile/bot-inbox/dead-letters", s.handleBotInboxDeadLetters)
+	s.mux.HandleFunc("/api/mobile/bot-inbox/dead-letters/{promptId}/replay", s.handleBotInboxDeadLetterReplay)
 	s.mux.HandleFunc("/download/", s.handleDownload)
 }
 
@@ -132,7 +124,7 @@ func (s *Server) authAllowed(r *http.Request) bool {
 	if s.mode != ModeCloud {
 		return true
 	}
-	for _, prefix := range []string{"/api/auth/", "/api/health", "/healthz", "/auth/yanhuo/"} {
+	for _, prefix := range []string{"/api/auth/", "/api/health", "/healthz", "/auth/yanhuo/", "/api/automations/webhook/"} {
 		if strings.HasPrefix(r.URL.Path, prefix) {
 			return true
 		}
@@ -343,6 +335,42 @@ func (s *Server) session(r *http.Request) (*Session, *User, error) {
 		}
 		return sess, user, nil
 	}
+	if strings.HasPrefix(token, apiKeyTokenPrefix) {
+		// API keys are personal credentials in the upstream contract. The key
+		// itself is not a persisted session row, so project a read-equivalent
+		// session after the constant-time hash/expiry/revocation check.
+		verification, verifyErr := s.auth.VerifyAPIKey(r.Context(), token, "")
+		if verifyErr != nil {
+			return nil, nil, verifyErr
+		}
+		user, userErr := s.auth.UserByID(r.Context(), verification.UserID)
+		if userErr != nil {
+			return nil, nil, userErr
+		}
+		orgs, orgErr := s.auth.OrganizationsForUser(r.Context(), verification.UserID)
+		if orgErr != nil {
+			return nil, nil, orgErr
+		}
+		organizationIDs := make([]string, 0, len(orgs))
+		activeOrganizationID := verification.OrganizationID
+		activeValid := false
+		for _, org := range orgs {
+			organizationIDs = append(organizationIDs, org.ID)
+			if org.ID == activeOrganizationID {
+				activeValid = true
+			}
+		}
+		if !activeValid && len(organizationIDs) > 0 {
+			activeOrganizationID = organizationIDs[0]
+		}
+		now := time.Now().UTC()
+		return &Session{
+			ID: "api-key:" + verification.ID, Token: token, UserID: verification.UserID,
+			ActiveOrganizationID: activeOrganizationID,
+			ExpiresAt:            now.Add(time.Hour), CreatedAt: now, UpdatedAt: now,
+			OrganizationIDs: organizationIDs, Role: "owner", Plan: "pro",
+		}, user, nil
+	}
 	if strings.Count(token, ".") == 2 {
 		if jwtSession, user, jwtErr := s.sessionFromControlJWT(r, token); jwtErr == nil {
 			return jwtSession, user, nil
@@ -428,7 +456,7 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("set-auth-jwt", token)
-	writeJSON(w, 200, map[string]any{"token": token})
+	writeJSON(w, 200, map[string]any{"token": token, "expiresAt": sess.ExpiresAt})
 }
 
 func (s *Server) signInResponse(w http.ResponseWriter, r *http.Request, user *User) {
@@ -489,6 +517,7 @@ func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request) {
 	if token := bearerToken(r); token != "" {
 		_ = s.auth.DeleteSession(r.Context(), token)
 	}
+	http.SetCookie(w, &http.Cookie{Name: "better-auth.session_token", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.mode == ModeCloud})
 	writeJSON(w, 200, map[string]any{"success": true})
 }
 
@@ -625,7 +654,11 @@ func (s *Server) handleSetActiveOrganization(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, 405, map[string]any{"message": "method not allowed"})
 		return
 	}
-	token := bearerToken(r)
+	sess, user, err := s.session(r)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "UNAUTHORIZED"})
+		return
+	}
 	var body struct {
 		OrganizationID string `json:"organizationId"`
 	}
@@ -633,9 +666,25 @@ func (s *Server) handleSetActiveOrganization(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, 400, map[string]any{"message": "invalid json"})
 		return
 	}
-	if err := s.auth.SetActiveOrganization(r.Context(), token, body.OrganizationID); err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+	orgID := strings.TrimSpace(body.OrganizationID)
+	if orgID == "" {
+		writeJSON(w, 400, map[string]any{"message": "organizationId is required"})
 		return
+	}
+	member, memberErr := s.auth.IsOrganizationMember(r.Context(), user.ID, orgID)
+	if memberErr != nil {
+		writeJSON(w, 500, map[string]any{"error": "could not verify membership"})
+		return
+	}
+	if !member {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "FORBIDDEN"})
+		return
+	}
+	if sess.ID != "jwt" {
+		if err := s.auth.SetActiveOrganization(r.Context(), sess.Token, orgID); err != nil {
+			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			return
+		}
 	}
 	writeJSON(w, 200, map[string]any{"success": true})
 }

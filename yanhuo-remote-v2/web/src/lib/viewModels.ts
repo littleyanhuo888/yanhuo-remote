@@ -49,6 +49,8 @@ export interface UserMessageItem {
   /** 本地乐观发送/重试预留;journal 已落盘的普通消息不主动填。 */
   sendState?: UserMessageSendState;
   error?: string;
+  /** chat-v3:true 表示该消息仍在 prompt 队列中等待发送,尚未进入 agent;消费后该标记消失。 */
+  queued?: boolean;
 }
 
 export interface AgentMessageItem {
@@ -58,6 +60,8 @@ export interface AgentMessageItem {
   text: string;
   streaming: boolean;
   ts: number;
+  /** chat-v3 嵌套子项链路:该消息归属的父工具项 id(子代理内部消息);顶层消息缺省。 */
+  parentItemId?: string;
 }
 
 export interface ThoughtItem {
@@ -67,6 +71,8 @@ export interface ThoughtItem {
   text: string;
   streaming: boolean;
   ts: number;
+  /** chat-v3 嵌套子项链路:该思考归属的父工具项 id;顶层思考缺省。 */
+  parentItemId?: string;
 }
 
 export interface ToolItem {
@@ -89,6 +95,18 @@ export interface ToolItem {
   blobSeq?: number;
   /** turn_failed/turn_cancelled/process_exit 后仍未终态的工具为 true。 */
   interrupted?: boolean;
+  /** chat-v3:true 表示该工具调用是子代理任务容器,子项经 parentItemId 挂在它下面。 */
+  subagent?: boolean;
+  /** 子代理生命周期状态(running/idle/stopped/failed);非子代理缺省。 */
+  subagentStatus?: string;
+  /** host 报告该子代理当前可 mid-turn steering。 */
+  canSteer?: boolean;
+  /** host 报告该任务/子代理当前可停止。 */
+  canStop?: boolean;
+  /** host 报告该子代理可转入后台运行。 */
+  canBackground?: boolean;
+  /** chat-v3 嵌套子项链路:该工具归属的父工具项 id(嵌套子代理工具);顶层工具缺省。 */
+  parentItemId?: string;
 }
 
 /**
@@ -107,6 +125,7 @@ export interface ToolGroupItem {
   /** 与 StreamItem 的常规 ts 对齐,等于 firstTs。 */
   ts: number;
   tools: ToolItem[];
+  steps?: (ToolItem | ThoughtItem)[];
 }
 
 export interface PlanStep {
@@ -140,6 +159,26 @@ export interface UnknownItem {
   ts: number;
 }
 
+/** elicitation 结构化提问的单个字段(镜像 chat-v3 approval_request.form.fields 线格式)。 */
+export interface ApprovalFormField {
+  id: string;
+  title?: string;
+  description?: string;
+  input: 'single' | 'multi' | 'text' | 'number' | 'integer' | 'boolean';
+  required?: boolean;
+  options?: Array<{ value: string; label: string; description?: string }>;
+}
+
+/**
+ * elicitation 结构化提问载荷。chat-v3 里 elicitation 不是独立 item kind,
+ * 而是带 form 的 approval_request;回答走 respondToApproval 的
+ * {type:'form', values} decision,与 4-option 审批走同一审批 id。
+ */
+export interface ApprovalForm {
+  message: string;
+  fields: ApprovalFormField[];
+}
+
 export interface ApprovalItem {
   type: 'approval';
   key: string;
@@ -155,6 +194,18 @@ export interface ApprovalItem {
   state: 'pending' | 'answered' | 'stale';
   chosen?: { optionId: string; name: string };
   ts: number;
+  /** chat-v3 elicitation 结构化提问;存在时该审批不是简单 4-option 审批,需表单式回答。 */
+  form?: ApprovalForm;
+  /** chat-v3 审批目标工具项 id(host approvalPlacement);无目标时缺省。 */
+  targetItemId?: string;
+  /** chat-v3 嵌套子项链路:嵌套审批仍平铺渲染(与 desktop 一致),该字段仅供 inspector 分组。 */
+  parentItemId?: string;
+  /**
+   * host 审批决策的透传投影(answered 时存在)。option 决策见 chosen;
+   * 该字段主要服务 form 决策:ElicitationCard 据此如实回显已提交 values,
+   * 缺失时组件降级为通用"已处理"提示,绝不伪造提交内容。
+   */
+  decision?: { type: string; optionId?: string; values?: Record<string, string | string[]> };
 }
 
 export type StreamItem = UserMessageItem | AgentMessageItem | ThoughtItem | ToolItem | ToolGroupItem | PlanItem | NoticeItem | UnknownItem | ApprovalItem;
@@ -164,6 +215,62 @@ export interface ConfigOption {
   label: string;
   values: ConfigOptionValue[];
   currentId: string | null;
+}
+
+/** chat-v3 排队 prompt 视图形状中附件 part 的结构化投影。 */
+export interface QueuedPromptAttachment {
+  type: 'attachment';
+  name: string;
+  mimeType: string;
+  attachmentId?: string;
+  fileId?: string;
+}
+
+/** chat-v3 排队 prompt 的视图形状(供 PromptQueueBar;源自 queued user_message 项的投影)。 */
+export interface QueuedPromptView {
+  itemId: string;
+  clientId?: string;
+  /** 全部 text part 拼接的预览文本;附件不计入。 */
+  text: string;
+  /**
+   * 原始 content parts 的结构化投影(text + attachment),供 updateQueuedPrompt
+   * 重组完整 UserContent[] —— 只用 text 重建会把附件静默丢弃或把 '📎 name'
+   * 伪行当成用户输入写回。渲染侧仍应使用 text/附件展示字段,而非直接渲染 raw parts。
+   */
+  content: Array<{ type: 'text'; text: string } | QueuedPromptAttachment>;
+  queuedAtMs: number;
+}
+
+/** 会话命中的额度限制(chat-v3 session.usageLimit 投影)。 */
+export interface UsageLimitView {
+  hitAtMs: number;
+  resetsAtMs?: number;
+  resumeAtReset?: boolean;
+  resumesAtMs?: number;
+  window?: string;
+  model?: string;
+}
+
+/** 后台任务/子代理条目(chat-v3 session.backgroundTasks[] 投影)。 */
+export interface BackgroundTaskView {
+  id: string;
+  kind: 'process' | 'subagent';
+  name: string;
+  detail?: string;
+  parentId?: string;
+  canStop: boolean;
+  canSteer?: boolean;
+  canBackground?: boolean;
+  subagentStatus?: string;
+  startedAtMs: number;
+}
+
+/** turn 失败详情(chat-v3 turn.error 投影)。 */
+export interface TurnErrorView {
+  message: string;
+  kind?: string;
+  detail?: string;
+  loginCommand?: string;
 }
 
 export interface ChatViewModel {
@@ -179,6 +286,29 @@ export interface ChatViewModel {
   /** 兼容别名:始终等于 pendingApprovals[0] ?? null。 */
   pendingApproval: ApprovalItem | null;
   turnActive: boolean;
+
+  // ── chat-v3 Wave 3 附加投影(全部可选;legacy v2-hostd 投影不填) ──────────
+
+  /** 仍在队列等待发送的 prompt(queued user_message;discarded 从不出现)。 */
+  queuedPrompts?: QueuedPromptView[];
+  /** true 时 prompt 队列暂停。 */
+  queuePaused?: boolean;
+  /** true 时 host 允许队列增删改/暂停恢复操作。 */
+  queueControls?: boolean;
+  /** 会话当前命中的额度限制;未命中缺省。 */
+  usageLimit?: UsageLimitView;
+  queuePausedByLimit?: boolean;
+  queuePausedByShutdown?: boolean;
+  /** 存活的后台任务/子代理。 */
+  backgroundTasks?: BackgroundTaskView[];
+  /** true 时 turn 已完成但仍有后台任务运行。 */
+  awaitingBackground?: boolean;
+  /** chat-v3 会话状态原文(starting/running/awaiting_input/idle/not_loaded/offline/dead)。 */
+  sessionStatus?: string;
+  /** 最近一个 turn 的状态(running/completed/failed/interrupted)。 */
+  turnStatus?: string;
+  /** 最近一个 turn 的失败详情;非失败 turn 缺省。 */
+  turnError?: TurnErrorView;
 }
 
 const NOTICE_LEVELS = ['info', 'warning', 'error'] as const;
@@ -776,6 +906,7 @@ function isFinalToolStatus(status: string): boolean {
 
 /** 消息槽:内部折叠态(text/streaming/images 可变)+ 对外暴露的最终条目。 */
 interface MessageSlot {
+  turnKey: string;
   key: string;
   kind: 'user_message' | 'agent_message' | 'thought';
   messageId: string;
@@ -872,14 +1003,18 @@ function closeStreamingMessages(state: FoldState, onlyThoughts: boolean): void {
 }
 
 /** 消息折叠:chunk 追加 / whole 覆盖;user_message 的 image block 与文本摘要并行保留。 */
-function foldMessage(state: FoldState, kind: 'user_message' | 'agent_message' | 'thought', ev: NormalizedEvent, whole: boolean, seq: number, ts: number): void {
+function foldMessage(state: FoldState, kind: 'user_message' | 'agent_message' | 'thought', ev: NormalizedEvent, whole: boolean, entry: JournalEvent, ts: number): void {
+  const { seq } = entry;
   if (kind === 'agent_message') {
     closeStreamingMessages(state, true);
   }
   const prefix = kind === 'user_message' ? 'user:' : kind === 'agent_message' ? 'agent:' : 'thought:';
   const fallbackId = kind === 'user_message' ? `u-${seq}` : kind === 'agent_message' ? `a-${seq}` : `t-${seq}`;
   const messageId = ev.messageId ?? fallbackId;
-  const key = `${prefix}${messageId}`;
+  const turnKey = turnTokenForEntry(state, entry);
+  const base = prefix + messageId;
+  const first = state.messages.get(base);
+  const key = first && first.turnKey !== turnKey ? JSON.stringify([prefix, turnKey, messageId]) : base;
   const text = whole ? wholeText(ev) : chunkText(ev);
   const extractedImages = kind === 'user_message' ? extractImageBlocks(ev, `user-${messageId}`) : [];
   const slot = state.messages.get(key);
@@ -890,6 +1025,7 @@ function foldMessage(state: FoldState, kind: 'user_message' | 'agent_message' | 
     slot.item = buildMessageItem(slot);
   } else {
     const fresh: Omit<MessageSlot, 'item'> = {
+      turnKey,
       key,
       kind,
       messageId,
@@ -1197,15 +1333,15 @@ function foldEntry(state: FoldState, entry: JournalEvent): void {
   switch (ev.kind) {
     case 'user_message_chunk':
     case 'user_message':
-      foldMessage(state, 'user_message', ev, ev.kind === 'user_message', entry.seq, ts);
+      foldMessage(state, 'user_message', ev, ev.kind === 'user_message', entry, ts);
       break;
     case 'agent_message_chunk':
     case 'agent_message':
-      foldMessage(state, 'agent_message', ev, ev.kind === 'agent_message', entry.seq, ts);
+      foldMessage(state, 'agent_message', ev, ev.kind === 'agent_message', entry, ts);
       break;
     case 'agent_thought_chunk':
     case 'agent_thought':
-      foldMessage(state, 'thought', ev, ev.kind === 'agent_thought', entry.seq, ts);
+      foldMessage(state, 'thought', ev, ev.kind === 'agent_thought', entry, ts);
       break;
     case 'tool_call':
     case 'tool_call_update':
@@ -1239,6 +1375,7 @@ function foldEntry(state: FoldState, entry: JournalEvent): void {
       break;
     }
     case 'permission_request': {
+      closeStreamingMessages(state, true);
       const permission = ev.permission;
       const raw = asRecord(ev.raw) ?? {};
       const ids = permissionRequestIds(ev, entry.seq);
@@ -1505,6 +1642,8 @@ function applyToolGroups(
   const groups = new Map<string, ToolGroupItem>();
   const claimedGroupKeys = new Set<string>();
   let run: ToolItem[] = [];
+  let steps: (ToolItem | ThoughtItem)[] = [];
+  const trailing: ThoughtItem[] = [];
   let runTurnKey: string | null = null;
 
   const flush = (): void => {
@@ -1512,25 +1651,33 @@ function applyToolGroups(
       return;
     }
     if (run.length < 3) {
-      items.push(...run);
+      items.push(...steps);
     } else {
       const key = stableToolGroupKey(previousGroups, run, claimedGroupKeys);
       const turnId = sharedExplicitTurnId(run);
       const cached = previousGroups?.get(key);
       let group: ToolGroupItem;
-      if (cached && shallowArrayEqual(cached.tools, run)) {
+      if (cached && shallowArrayEqual(cached.steps ?? cached.tools, steps)) {
         group = cached;
       } else {
         group = makeToolGroup(key, turnId, run);
+        if (steps.length !== run.length) group.steps = steps;
       }
       groups.set(key, group);
       items.push(group);
     }
+    items.push(...trailing);
+    trailing.length = 0;
+    steps = [];
     run = [];
     runTurnKey = null;
   };
 
   for (const item of leafItems) {
+    if (run.length && item.type === 'thought' && !item.streaming) {
+      trailing.push(item);
+      continue;
+    }
     if (item.type !== 'tool') {
       flush();
       items.push(item);
@@ -1543,6 +1690,8 @@ function applyToolGroups(
     if (run.length === 0) {
       runTurnKey = turnKey;
     }
+    steps.push(...trailing, item);
+    trailing.length = 0;
     run.push(item);
   }
   flush();

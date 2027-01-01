@@ -987,7 +987,7 @@ describe("terminal output sanitization", () => {
     expect(sanitizeTerminalOutput("\x1b[?25labc")).toBe("abc");
   });
 
-  test("rich mode sanitizes streamed assistant text, piped output stays raw", () => {
+  test("both rich and piped output sanitize dangerous ANSI sequences", () => {
     const rich = richCapture(80);
     const richRenderer = new HumanEventRenderer({ output: rich.stream, terminal: { color: "none" } });
     richRenderer.handle(delta("t1", "m1", "safe\x1b[2J\x07 text"));
@@ -996,9 +996,9 @@ describe("terminal output sanitization", () => {
 
     const pipe = makeCapture();
     const pipeRenderer = new HumanEventRenderer({ output: pipe.stream });
-    pipeRenderer.handle(delta("t1", "m1", "raw\x1b[2J text"));
-    pipeRenderer.handle(messageCompleted("t1", "m1", "raw\x1b[2J text"));
-    expect(pipe.text()).toBe("raw\x1b[2J text\n");
+    pipeRenderer.handle(delta("t1", "m1", "clean\x1b[2J text"));
+    pipeRenderer.handle(messageCompleted("t1", "m1", "clean\x1b[2J text"));
+    expect(pipe.text()).toBe("clean text\n");
   });
 
   test("rich mode sanitizes tool output excerpts", () => {
