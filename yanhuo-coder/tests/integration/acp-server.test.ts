@@ -45,8 +45,8 @@ describe("ACP stdio server", () => {
     expect(initialize.protocolVersion).toBe(2);
     expect(initialize.agentInfo?.name).toBe("Yanhuo Coder");
     expect(initialize.capabilities?.session).toBeTruthy();
-    expect(initialize._meta?.steering?.supported).toBe(false);
-    expect(initialize._meta?.steering?.midTurnInjection).toBe(false);
+    expect(initialize._meta?.steering?.supported).toBe(true);
+    expect(initialize._meta?.steering?.midTurnInjection).toBe(true);
     expect(initialize._meta?.steering?.queuedTurnBoundary).toBe(true);
     expect(initialize._meta?.prompt?.insertion).toBe(true);
 
@@ -195,6 +195,62 @@ describe("ACP stdio server", () => {
     const echoIds = client.updatesOfKind("user_message").map((update) => update.messageId);
     expect(echoIds).toContain(first.messageId);
     expect(echoIds).toContain(second.messageId);
+    client.validateCleanStdout();
+  });
+
+  test("a retried v2 insertion idempotency key dedupes without corrupting the echo queue", async () => {
+    const cwd = tempDir("yc-acp-dedupe-cwd-");
+    const home = tempDir("yc-acp-dedupe-home-");
+    const client = startClient(cwd, home);
+    await client.request("initialize", { protocolVersion: 2, clientCapabilities: {} });
+    const created = await client.request("session/new", { cwd, mcpServers: [] }) as { sessionId: string };
+
+    const first = await client.request("session/prompt", {
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "create the mock file" }],
+      idempotencyKey: "v2-insertion-dedupe-key",
+    }, 15000) as { messageId?: string };
+    expect(typeof first.messageId).toBe("string");
+    const firstIdle = await client.waitForIdle((update) => update.stopReason === "end_turn", 15000);
+    expect((firstIdle._meta as { messageId?: unknown } | undefined)?.messageId).toBe(first.messageId);
+
+    // The client retries the same logical prompt with the same key. No second
+    // turn may execute, and the retry's echo bookkeeping must be retired through
+    // a terminal update of its own rather than corrupting later turns.
+    const retry = await client.request("session/prompt", {
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "create the mock file" }],
+      idempotencyKey: "v2-insertion-dedupe-key",
+    }, 15000) as { messageId?: string };
+    expect(typeof retry.messageId).toBe("string");
+    expect(retry.messageId).not.toBe(first.messageId);
+    const dedupeTerminal = await client.waitForUpdate("state_update", (update) =>
+      update.state === "idle" && (update._meta as { deduplicated?: unknown } | undefined)?.deduplicated === true, 10000);
+    expect((dedupeTerminal._meta as { messageId?: unknown } | undefined)?.messageId).toBe(retry.messageId);
+    expect(typeof (dedupeTerminal._meta as { turnId?: unknown } | undefined)?.turnId).toBe("string");
+
+    // Exactly one turn ever executed for the two submissions.
+    const journal = fs.readFileSync(path.join(home, "sessions", created.sessionId, "events.jsonl"), "utf8").trim().split(/\r?\n/)
+      .map((line) => JSON.parse(line) as { kind: string });
+    expect(journal.filter((event) => event.kind === "turn.started").length).toBe(1);
+
+    // The echo queue must still be intact: a fresh follow-up prompt echoes and
+    // terminates against its own message id, not the retired retry's.
+    const followUp = await client.request("session/prompt", {
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "create the mock file again" }],
+    }, 15000) as { messageId?: string };
+    expect(typeof followUp.messageId).toBe("string");
+    const followUpIdle = await client.waitForUpdate("state_update", (update) =>
+      update.state === "idle" && (update._meta as { messageId?: unknown } | undefined)?.messageId === followUp.messageId, 15000);
+    expect(followUpIdle.stopReason).toBe("end_turn");
+    const echoIds = client.updatesOfKind("user_message").map((update) => update.messageId);
+    expect(echoIds).toContain(first.messageId);
+    expect(echoIds).toContain(retry.messageId);
+    expect(echoIds).toContain(followUp.messageId);
+    const journalAfter = fs.readFileSync(path.join(home, "sessions", created.sessionId, "events.jsonl"), "utf8").trim().split(/\r?\n/)
+      .map((line) => JSON.parse(line) as { kind: string });
+    expect(journalAfter.filter((event) => event.kind === "turn.started").length).toBe(2);
     client.validateCleanStdout();
   });
 

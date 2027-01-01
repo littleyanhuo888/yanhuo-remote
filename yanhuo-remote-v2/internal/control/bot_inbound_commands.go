@@ -160,7 +160,10 @@ func (s *Server) handleBotInboundMessage(ctx context.Context, userID string, req
 	}
 	cmd, isCmd := parseBotCommand(req.Text)
 	if !isCmd {
-		return s.promptAgentSessionInThread(ctx, userID, req.SessionID, req.PromptID, req.Text, req.ExecutionTarget, req.ChatSessionID, req.ThreadRootID, req.TriggerMessageID)
+		// Durable inbox write ordering (RFC §3.4): the inbox row is inserted
+		// before any side effect can happen, then dispatched through the
+		// resource-controlled pipeline.
+		return s.submitBotInboxPrompt(ctx, userID, session, req.PromptID, req.Text, req.ExecutionTarget, req.ChatSessionID, req.ThreadRootID, req.TriggerMessageID, req.FromChannel)
 	}
 	promptID := strings.TrimSpace(req.PromptID)
 	if promptID == "" {
@@ -534,8 +537,14 @@ func (s *Server) executeBotInboundCommand(ctx context.Context, userID string, se
 		} else {
 			binding.AgentConfigID = ""
 		}
+		target := binding.executionTarget()
+		if err := applyCustomAcpHarnessTarget(&target); err != nil {
+			return nil, "", newTRPCError("BAD_REQUEST", err.Error(), 400)
+		}
+		binding.Harness = target.Harness
+		binding.AgentConfigID = target.AgentConfigID
 		client := s.newHostAgentClient(session.OrganizationID, binding.MachineID, userID)
-		if _, _, err := hostWorkspaceAgentConfig(ctx, client, binding.executionTarget()); err != nil {
+		if _, _, err := hostWorkspaceAgentConfig(ctx, client, target); err != nil {
 			return nil, "", newTRPCError("BAD_REQUEST", err.Error(), 400)
 		}
 		if err := s.saveBotSessionHostBinding(ctx, session.ID, binding); err != nil {
@@ -633,11 +642,11 @@ func (s *Server) executeBotInboundCommand(ctx context.Context, userID string, se
 			return nil, "", newTRPCError("BAD_REQUEST", "continue prompt text is required", 400)
 		}
 		target := binding.executionTarget()
-		res, err := s.promptAgentSessionInThread(ctx, userID, session.ID, promptID, promptText, &target, chatSessionID, req.ThreadRootID, req.TriggerMessageID)
+		res, err := s.submitBotInboxPrompt(ctx, userID, session, promptID, promptText, &target, chatSessionID, req.ThreadRootID, req.TriggerMessageID, req.FromChannel)
 		if err != nil {
 			return nil, "", err
 		}
-		// promptAgentSessionInThread already posts its own _Thinking…_ reply message in the channel.
+		// The prompt pipeline already posts its own _Thinking…_ reply message in the channel.
 		return res, "", nil
 
 	case "status", "approvals", "results":

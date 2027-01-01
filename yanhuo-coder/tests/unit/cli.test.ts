@@ -168,6 +168,35 @@ describe("ConsolePrompter", () => {
     }
   });
 
+  test("captures cooked mid-turn lines without leaking stale readline text into the next prompt", async () => {
+    const { input, prompter } = ttyPrompter();
+    try {
+      const firstPromise = prompter.questionDetailed("first> ");
+      await new Promise((resolve) => setImmediate(resolve));
+      input.write("first\n");
+      expect((await firstPromise).answer).toBe("first");
+
+      // Readline remains attached between foreground questions. Simulate bytes
+      // typed just before the turn runner installs its background capture; the
+      // capture must detach that stale interface rather than reuse the partial line.
+      input.write("stale-prefix");
+      const lines: string[] = [];
+      const stopCapture = prompter.captureBackgroundLines((line) => lines.push(line));
+      input.write("/steer adjust course\r\n/truncated");
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(lines).toEqual(["/steer adjust course"]);
+      stopCapture();
+
+      const nextPromise = prompter.questionDetailed("next> ");
+      await new Promise((resolve) => setImmediate(resolve));
+      input.write("next\n");
+      const next = await nextPromise;
+      expect(next).toMatchObject({ answer: "next", cancelled: false, closed: false });
+    } finally {
+      await destroy(input, prompter);
+    }
+  });
+
   test("settles a pending question only once across repeated SIGINT and a later enter key", async () => {
     const { input, prompter } = ttyPrompter();
     try {

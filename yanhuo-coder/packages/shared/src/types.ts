@@ -50,9 +50,23 @@ export interface ToolCall {
   argumentsJson: string;
 }
 
+export type UserContentPart =
+  | { type: "text"; text: string }
+  | {
+      type: "image";
+      mimeType: string;
+      sha256: string;
+      byteLength: number;
+      blobRef: string;
+      width?: number;
+      height?: number;
+    };
+
+export type UserMessageContent = string | UserContentPart[];
+
 export type ConversationMessage =
   | { role: "system"; content: string; metadata?: Record<string, unknown> }
-  | { role: "user"; content: string; metadata?: Record<string, unknown> }
+  | { role: "user"; content: UserMessageContent; metadata?: Record<string, unknown> }
   | {
       role: "assistant";
       content: string;
@@ -137,6 +151,9 @@ export type AgentEvent =
   | { type: "usage.updated"; sessionId: string; turnId?: string; usage: TokenUsage; stepUsage?: TokenUsage; contextTokens?: number; contextWindow?: number | null; at: string }
   | { type: "plan.updated"; sessionId: string; turnId?: string; entries: Array<{ content: string; status: string; priority?: string }>; at: string }
   | { type: "subagent.updated"; sessionId: string; subagentSessionId: string; parentToolCallId?: string; state: "running" | "idle" | "failed" | "cancelled"; title?: string; model?: string; error?: string; at: string }
+  | { type: "turn.steered"; sessionId: string; turnId: string; injectionId: string; text: string; step: number; at: string }
+  | { type: "checkpoint.started"; sessionId: string; turnId: string; at: string; data: Record<string, unknown> }
+  | { type: "checkpoint.completed"; sessionId: string; turnId: string; at: string; data: Record<string, unknown> }
   | { type: "turn.completed"; sessionId: string; turnId: string; stopReason: "end_turn" | "max_tokens" | "max_turn_requests" | "refusal" | "cancelled" | "error"; text: string; usage: TokenUsage; at: string }
   | { type: "turn.failed"; sessionId: string; turnId: string; error: string; usage: TokenUsage; at: string }
   | { type: "turn.cancelled"; sessionId: string; turnId: string; usage: TokenUsage; at: string };

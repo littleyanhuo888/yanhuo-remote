@@ -226,7 +226,12 @@ Usage:
   yanhuo doctor                  Diagnose installation, PATH, and configuration
   yanhuo install [options]       Install binary to ~/.yanhuo-coder/bin and register PATH
   yanhuo uninstall [options]     Remove installed binary and clean PATH entry
-  yanhuo acp                     Run Agent Client Protocol over stdio
+  yanhuo acp [--daemon]           Run Agent Client Protocol over stdio (direct or daemon-backed)
+  yanhuo daemon start|stop|status|restart  Manage the persistent session daemon
+  yanhuo ps                      List daemon sessions
+  yanhuo attach <session-id>     Attach to a live daemon session
+  yanhuo checkpoints [session]   List turn workspace checkpoints
+  yanhuo rewind <session> <turn> Rewind workspace files to a turn checkpoint
   yanhuo skills [list]           List discovered skills
   yanhuo mcp [list]              List configured MCP servers
   yanhuo memory [show|path|add-user|forget-user|add-project|forget-project]
@@ -285,6 +290,21 @@ Standalone scripts are also available at scripts/install.ps1 and scripts/install
   uninstall: `yanhuo uninstall [--bin-dir <dir>] [--no-path] [--dry-run] [--json]
 
 Remove the installed yanhuo binary from ~/.yanhuo-coder/bin (or --bin-dir) and clean the PATH entry.`,
+  daemon: `yanhuo daemon start|stop|status|restart [--foreground|--background]
+
+Manage the persistent local session daemon. start defaults to foreground; use --background for a detached local process.`,
+  ps: `yanhuo ps [--json]
+
+List sessions known to the running daemon.`,
+  attach: `yanhuo attach <session-id> [--no-live] [--json]
+
+Attach to a daemon session, replay events, send prompts, steer, and answer approvals.`,
+  checkpoints: `yanhuo checkpoints [session-id] [--json]
+
+List turn-level workspace checkpoints for a session.`,
+  rewind: `yanhuo rewind <session-id> <turn-id> [--dry-run] [--force] [--truncate-messages] [--no-restore-files]
+
+Rewind workspace files to the checkpoint captured before a turn. Conflicting external modifications refuse the rewind unless --force is explicit.`,
   acp: `yanhuo acp [--cwd <dir>]
 
 Run the native Agent Client Protocol JSON-RPC server on stdin/stdout. Diagnostics go to stderr only.`,

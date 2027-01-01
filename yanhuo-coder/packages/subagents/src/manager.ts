@@ -1008,7 +1008,7 @@ export class SubagentManager {
     const transcriptTail = record.messages.slice(-MAX_TRANSCRIPT_MESSAGES).map((message) => {
       if (message.role === "tool") return `tool ${message.name}: ${truncate(message.content, MAX_TRANSCRIPT_ENTRY_CHARS)}`;
       if (message.role === "assistant") return `assistant: ${truncate(message.content, MAX_TRANSCRIPT_ENTRY_CHARS)}`;
-      return `${message.role}: ${truncate(message.content, MAX_TRANSCRIPT_ENTRY_CHARS)}`;
+      return `${message.role}: ${truncate(typeof message.content === "string" ? message.content : message.content.map((part) => part.type === "text" ? part.text : `[image ${part.mimeType} ${part.sha256}]`).join("\n"), MAX_TRANSCRIPT_ENTRY_CHARS)}`;
     });
     const state = run?.state ?? this.persistedState(record);
     const usageTotal = record.usage.totalTokens ?? record.usage.inputTokens + record.usage.outputTokens;

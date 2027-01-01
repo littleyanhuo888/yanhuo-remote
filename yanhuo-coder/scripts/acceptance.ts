@@ -12,7 +12,7 @@ const platformTarget = process.platform === "win32"
   : process.platform === "darwin"
     ? process.arch === "arm64" ? "darwin-arm64" : "darwin-x64"
     : process.arch === "arm64" ? "linux-arm64" : "linux-x64";
-const realAcpClientPath = path.resolve(root, "..", "paradev-build", "packages", "chat-runtime", "src", "harness", "acp", "acpAdapter.ts");
+const realAcpClientPath = path.resolve(root, "..", "yanhuo-desktop", "packages", "chat-runtime", "src", "harness", "acp", "acpAdapter.ts");
 const hasRealAcpClient = fs.existsSync(realAcpClientPath);
 
 interface StepResult {
@@ -230,7 +230,11 @@ const buildScript = platformTarget.startsWith("windows")
 run(`build ${platformTarget}`, bun, ["run", buildScript], { timeoutMs: 180000 });
 run("unit and integration tests (TERM=xterm-256color)", bun, ["test"], {
   env: { ...process.env, TERM: "xterm-256color", ...(hasRealAcpClient ? { YANHUO_REQUIRE_REAL_ACP_CLIENT: "1" } : {}) },
-  timeoutMs: 240000,
+  // Calibrated for the v0.3.0 suite: 615+ tests across 44+ files take roughly
+  // 5-7 minutes on a Windows workstation now that the compiled-binary ACP tests
+  // really spawn the artifact and the daemon/checkpoint/steering integration
+  // suites exist. The timeout only guards against true hangs.
+  timeoutMs: 600000,
 });
 run("render tests (TERM=dumb)", bun, ["test", "tests/unit/render.test.ts"], {
   env: { ...process.env, TERM: "dumb" },
@@ -239,6 +243,9 @@ run("render tests (TERM=dumb)", bun, ["test", "tests/unit/render.test.ts"], {
 run("100-turn context stress suite", bun, ["run", "test:context"], { timeoutMs: 120000 });
 run("coding benchmark mock A-G", bun, ["run", "benchmark", "--", "--mode", "mock", "--report", "dist/coding-benchmark-mock-report.json"], { timeoutMs: 180000 });
 const smoke = artifactSmoke();
+if (smoke.artifactHash) {
+  run("compiled daemon-backed ACP smoke", bun, ["scripts/smoke-acp-daemon.ts", path.join(root, smoke.artifactPath)], { timeoutMs: 90000 });
+}
 
 const sourceHashAfter = computeSourceFingerprint(root);
 const targetManifest = readTargetBuildManifest(root, platformTarget);
@@ -261,7 +268,7 @@ const report = {
   sourceHash: sourceHashAfter,
   artifactPath: smoke.artifactPath,
   artifactHash: smoke.artifactHash,
-  realAcpClientStatus: hasRealAcpClient ? "TESTED" : "NOT TESTED (paradev-build absent)",
+  realAcpClientStatus: hasRealAcpClient ? "TESTED" : "NOT TESTED (yanhuo-desktop chat-runtime acpAdapter absent)",
   ok: results.every((step) => step.ok),
   steps: results,
   scope: "automated/mock acceptance only; real paid model inference, remote cloud host, and full Electron UI are tracked separately",

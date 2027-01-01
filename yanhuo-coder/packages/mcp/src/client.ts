@@ -5,7 +5,15 @@ import { StringDecoder } from "node:string_decoder";
 import { YANHUO_VERSION } from "../../shared/src/version";
 import { resolveMcpTransport, validateMcpServerConfig } from "./config";
 import { McpError, mcpErrorMessage, normalizeMcpRpcError } from "./errors";
-import { closeChildProcess } from "./process";
+import { closeChildProcess, trackChildProcessIdentity } from "./process";
+import {
+  getMcpPrompt,
+  listAllMcpPrompts,
+  listAllMcpResources,
+  listMcpPromptsPage,
+  listMcpResourcesPage,
+  readMcpResource,
+} from "./resourceapi";
 import { callMcpTool, listAllMcpTools, listMcpToolsPage, parseMcpInitializeResult } from "./toolapi";
 import type {
   JsonRpcId,
@@ -14,7 +22,13 @@ import type {
   McpCloseOptions,
   McpInitializeResult,
   McpNotification,
+  McpPrompt,
+  McpPromptGetResult,
+  McpPromptsListPage,
   McpRequestOptions,
+  McpResource,
+  McpResourceReadResult,
+  McpResourcesListPage,
   McpServerConfig,
   McpTool,
   McpToolCallResult,
@@ -481,6 +495,7 @@ export class McpClient {
       });
     }
 
+    trackChildProcessIdentity(child);
     this.child = child;
     child.stdout?.on("data", (chunk: Buffer | string) => {
       this.handleStdoutData(chunk);
@@ -582,5 +597,29 @@ export class McpClient {
 
   async callTool(name: string, args: Record<string, unknown> = {}, options: McpRequestOptions = {}): Promise<McpToolCallResult> {
     return callMcpTool((method, params, requestOptions) => this.request(method, params, requestOptions), this.serverName, name, args, options);
+  }
+
+  async listResourcesPage(cursor?: string, options: McpRequestOptions = {}): Promise<McpResourcesListPage> {
+    return listMcpResourcesPage((method, params, requestOptions) => this.request(method, params, requestOptions), this.serverName, cursor, options);
+  }
+
+  async listResources(options: McpRequestOptions & { maxPages?: number } = {}): Promise<McpResource[]> {
+    return listAllMcpResources((method, params, requestOptions) => this.request(method, params, requestOptions), this.serverName, options);
+  }
+
+  async readResource(uri: string, options: McpRequestOptions = {}): Promise<McpResourceReadResult> {
+    return readMcpResource((method, params, requestOptions) => this.request(method, params, requestOptions), this.serverName, uri, options);
+  }
+
+  async listPromptsPage(cursor?: string, options: McpRequestOptions = {}): Promise<McpPromptsListPage> {
+    return listMcpPromptsPage((method, params, requestOptions) => this.request(method, params, requestOptions), this.serverName, cursor, options);
+  }
+
+  async listPrompts(options: McpRequestOptions & { maxPages?: number } = {}): Promise<McpPrompt[]> {
+    return listAllMcpPrompts((method, params, requestOptions) => this.request(method, params, requestOptions), this.serverName, options);
+  }
+
+  async getPrompt(name: string, args: Record<string, unknown> = {}, options: McpRequestOptions = {}): Promise<McpPromptGetResult> {
+    return getMcpPrompt((method, params, requestOptions) => this.request(method, params, requestOptions), this.serverName, name, args, options);
   }
 }

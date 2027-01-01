@@ -113,7 +113,7 @@ export interface BenchmarkTaskReport {
 export interface CodingBenchmarkReport {
   schemaVersion: 2;
   benchmark: "yanhuo-coder-coding-benchmark";
-  targetVersion: "0.2.0";
+  targetVersion: "0.3.0";
   generatedAt: string;
   mode: BenchmarkMode;
   ok: boolean;
@@ -1123,7 +1123,7 @@ export async function runCodingBenchmark(options: CodingBenchmarkOptions = {}): 
   return {
     schemaVersion: 2,
     benchmark: "yanhuo-coder-coding-benchmark",
-    targetVersion: "0.2.0",
+    targetVersion: "0.3.0",
     generatedAt: new Date().toISOString(),
     mode,
     ok: summary.overallPass,

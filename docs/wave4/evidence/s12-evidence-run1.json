@@ -1,0 +1,683 @@
+{
+ "durationMs": 300000,
+ "elapsedMs": 327710,
+ "config": {
+  "terminalWorkers": 3,
+  "reconnectIntervalMs": 60000,
+  "sampleIntervalMs": 5000,
+  "chatEnabled": true,
+  "yanhuoUseDaemon": true
+ },
+ "errorSemantics": "tunnel-dependent failures inside a reconnect window (kill -> tunnel reconnected + consecutive health.check ok) are EXPECTED and excluded from error rate. Multi-step cycles whose lifetime overlaps any window are crash-window casualties (tainted): counted as windowFailures, excluded from both numerator and denominator — e.g. createSession can return success milliseconds before the kill while the initialCommand (typed by host-service after shell boot) is never typed, so no post-recovery wait can ever observe its marker. Cycles entirely outside windows count as steady state: if the transport never truly recovers, all post-window cycles still fail and expose it. controld direct endpoints (/healthz, /api/health, host.list, relay diagnostics) are hard requirements at all times since controld never restarts.",
+ "counters": {
+  "terminalCycles": 72,
+  "terminalSessionsCreated": 76,
+  "terminalStreamBytesPeak": 865,
+  "fsCycles": 138,
+  "diagPolls": 46,
+  "chatCycles": 24,
+  "chatTurnsCompleted": 24,
+  "reconnects": 4,
+  "recoveryLatenciesMs": [
+   1084,
+   4374,
+   1062,
+   1084
+  ],
+  "adoptedSessionsAfterRestart": [
+   {
+    "generation": 2,
+    "liveSessions": 0
+   },
+   {
+    "generation": 3,
+    "liveSessions": 1
+   },
+   {
+    "generation": 4,
+    "liveSessions": 3
+   },
+   {
+    "generation": 5,
+    "liveSessions": 2
+   }
+  ],
+  "modelRequestsServed": 25,
+  "reapedSessions": 17
+ },
+ "ledger": {
+  "steadyOps": 503,
+  "steadyErrors": 1,
+  "steadyErrorRate": 0.00199,
+  "windowFailures": 36,
+  "windows": [
+   {
+    "reason": "host-service process restart",
+    "openedAt": 1798732028021,
+    "closedAt": 1798732032110,
+    "durationMs": 4089,
+    "failures": 9
+   },
+   {
+    "reason": "host-service process restart",
+    "openedAt": 1798732093344,
+    "closedAt": 1798732101794,
+    "durationMs": 8450,
+    "failures": 10
+   },
+   {
+    "reason": "host-service process restart",
+    "openedAt": 1798732166868,
+    "closedAt": 1798732171013,
+    "durationMs": 4145,
+    "failures": 7
+   },
+   {
+    "reason": "host-service process restart",
+    "openedAt": 1798732222757,
+    "closedAt": 1798732226841,
+    "durationMs": 4084,
+    "failures": 10
+   }
+  ],
+  "steadyErrorSample": [
+   {
+    "operation": "chat-worker",
+    "at": 1798732271795,
+    "message": "pong marker not observed within 75s"
+   }
+  ]
+ },
+ "relayDiagnostics": {
+  "activeStreamsPeak": 7,
+  "activeStreamsLast": 5,
+  "onlineViews": 43
+ },
+ "liveSessions": {
+  "timeline": [
+   {
+    "t": 16,
+    "n": 1
+   },
+   {
+    "t": 23,
+    "n": 0
+   },
+   {
+    "t": 26,
+    "n": 3
+   },
+   {
+    "t": 33,
+    "n": 0
+   },
+   {
+    "t": 42,
+    "n": 1
+   },
+   {
+    "t": 47,
+    "n": 1
+   },
+   {
+    "t": 52,
+    "n": 0
+   },
+   {
+    "t": 55,
+    "n": 3
+   },
+   {
+    "t": 62,
+    "n": 0
+   },
+   {
+    "t": 69,
+    "n": 1
+   },
+   {
+    "t": 79,
+    "n": 3
+   },
+   {
+    "t": 91,
+    "n": 0
+   },
+   {
+    "t": 106,
+    "n": 0
+   },
+   {
+    "t": 112,
+    "n": 0
+   },
+   {
+    "t": 121,
+    "n": 0
+   },
+   {
+    "t": 134,
+    "n": 0
+   },
+   {
+    "t": 140,
+    "n": 1
+   },
+   {
+    "t": 146,
+    "n": 1
+   },
+   {
+    "t": 154,
+    "n": 1
+   },
+   {
+    "t": 160,
+    "n": 1
+   },
+   {
+    "t": 166,
+    "n": 1
+   },
+   {
+    "t": 175,
+    "n": 0
+   },
+   {
+    "t": 187,
+    "n": 0
+   },
+   {
+    "t": 191,
+    "n": 1
+   },
+   {
+    "t": 198,
+    "n": 0
+   },
+   {
+    "t": 209,
+    "n": 0
+   },
+   {
+    "t": 212,
+    "n": 1
+   },
+   {
+    "t": 218,
+    "n": 2
+   },
+   {
+    "t": 221,
+    "n": 2
+   },
+   {
+    "t": 228,
+    "n": 2
+   },
+   {
+    "t": 233,
+    "n": 0
+   },
+   {
+    "t": 237,
+    "n": 2
+   },
+   {
+    "t": 243,
+    "n": 0
+   },
+   {
+    "t": 246,
+    "n": 1
+   },
+   {
+    "t": 256,
+    "n": 0
+   },
+   {
+    "t": 259,
+    "n": 1
+   },
+   {
+    "t": 269,
+    "n": 2
+   },
+   {
+    "t": 276,
+    "n": 1
+   },
+   {
+    "t": 279,
+    "n": 2
+   },
+   {
+    "t": 288,
+    "n": 1
+   },
+   {
+    "t": 297,
+    "n": 0
+   },
+   {
+    "t": 307,
+    "n": 0
+   },
+   {
+    "t": 319,
+    "n": 0
+   }
+  ],
+  "peak": 3,
+  "last": 0
+ },
+ "memory": {
+  "analyze": {
+   "controld": {
+    "startAvg": 25166507,
+    "endAvg": 24138411,
+    "growthRatio": 0.959,
+    "handleGrowth": 27
+   },
+   "pty-daemon": {
+    "startAvg": 72767488,
+    "endAvg": 83989163,
+    "growthRatio": 1.154,
+    "handleGrowth": 77
+   },
+   "yanhuo": {
+    "startAvg": 47318630,
+    "endAvg": 50831360,
+    "growthRatio": 1.074,
+    "handleGrowth": 2
+   }
+  },
+  "plateau": {
+   "controld": 1.028,
+   "ptyDaemon": 1.037
+  },
+  "series": {
+   "controld": {
+    "samples": 31,
+    "firstRss": 23875584,
+    "lastRss": 23801856,
+    "peakRss": 26247168,
+    "firstHandles": 200,
+    "lastHandles": 232,
+    "peakHandles": 243,
+    "firstThreads": 14,
+    "lastThreads": 18,
+    "peakThreads": 18
+   },
+   "ptyDaemon": {
+    "samples": 31,
+    "firstRss": 57909248,
+    "lastRss": 58089472,
+    "peakRss": 95047680,
+    "firstHandles": 173,
+    "lastHandles": 236,
+    "peakHandles": 305,
+    "firstThreads": 19,
+    "lastThreads": 17,
+    "peakThreads": 28
+   },
+   "yanhuo": {
+    "samples": 30,
+    "firstRss": 44818432,
+    "lastRss": 51027968,
+    "peakRss": 52043776,
+    "firstHandles": 139,
+    "lastHandles": 146,
+    "peakHandles": 148,
+    "firstThreads": 25,
+    "lastThreads": 27,
+    "peakThreads": 27
+   }
+  },
+  "hostServiceGenerations": {
+   "hostsvc-gen1": {
+    "samples": 7,
+    "headAvgRss": 164069376,
+    "tailAvgRss": 185257984,
+    "growthRatio": 1.129,
+    "peakRss": 188571648
+   },
+   "hostsvc-gen2": {
+    "samples": 5,
+    "headAvgRss": 174272512,
+    "tailAvgRss": 112705536,
+    "growthRatio": 0.647,
+    "peakRss": 174272512
+   },
+   "hostsvc-gen3": {
+    "samples": 6,
+    "headAvgRss": 172003328,
+    "tailAvgRss": 192434176,
+    "growthRatio": 1.119,
+    "peakRss": 192434176
+   },
+   "hostsvc-gen4": {
+    "samples": 5,
+    "headAvgRss": 174301184,
+    "tailAvgRss": 187138048,
+    "growthRatio": 1.074,
+    "peakRss": 187138048
+   },
+   "hostsvc-gen5": {
+    "samples": 6,
+    "headAvgRss": 173277184,
+    "tailAvgRss": 185069568,
+    "growthRatio": 1.068,
+    "peakRss": 186126336
+   }
+  }
+ },
+ "pidEvents": [
+  {
+   "at": 1798731969437,
+   "kind": "pty-daemon-found",
+   "pid": 44940,
+   "all": [
+    44940,
+    36824
+   ]
+  },
+  {
+   "at": 1798731970867,
+   "kind": "yanhuo-found",
+   "pid": 29976,
+   "all": [
+    29976
+   ]
+  },
+  {
+   "at": 1798731980540,
+   "kind": "yanhuo-lost",
+   "pid": 29976,
+   "seen": [
+    26256,
+    26244
+   ]
+  }
+ ],
+ "sampleCount": 31,
+ "sampleTimeline": [
+  {
+   "t": 0,
+   "controld": "23MB/200h",
+   "pty-daemon": "55MB/173h",
+   "hostsvc-gen1": "150MB/257h"
+  },
+  {
+   "t": 10,
+   "controld": "24MB/197h",
+   "pty-daemon": "51MB/186h",
+   "yanhuo": "43MB/139h",
+   "hostsvc-gen1": "163MB/251h"
+  },
+  {
+   "t": 20,
+   "controld": "24MB/211h",
+   "pty-daemon": "65MB/196h",
+   "yanhuo": "45MB/145h",
+   "hostsvc-gen1": "166MB/248h"
+  },
+  {
+   "t": 29,
+   "controld": "24MB/212h",
+   "pty-daemon": "77MB/215h",
+   "yanhuo": "45MB/146h",
+   "hostsvc-gen1": "169MB/250h"
+  },
+  {
+   "t": 37,
+   "controld": "24MB/217h",
+   "pty-daemon": "89MB/241h",
+   "yanhuo": "47MB/147h",
+   "hostsvc-gen1": "172MB/269h"
+  },
+  {
+   "t": 46,
+   "controld": "25MB/213h",
+   "pty-daemon": "79MB/225h",
+   "yanhuo": "46MB/145h",
+   "hostsvc-gen1": "174MB/252h"
+  },
+  {
+   "t": 56,
+   "controld": "25MB/212h",
+   "pty-daemon": "82MB/224h",
+   "yanhuo": "46MB/145h",
+   "hostsvc-gen1": "180MB/250h"
+  },
+  {
+   "t": 65,
+   "controld": "25MB/215h",
+   "pty-daemon": "90MB/246h",
+   "yanhuo": "46MB/136h",
+   "hostsvc-gen2": "166MB/260h"
+  },
+  {
+   "t": 77,
+   "controld": "25MB/216h",
+   "pty-daemon": "87MB/250h",
+   "yanhuo": "41MB/139h",
+   "hostsvc-gen2": "141MB/265h"
+  },
+  {
+   "t": 92,
+   "controld": "21MB/215h",
+   "pty-daemon": "85MB/242h",
+   "yanhuo": "43MB/141h",
+   "hostsvc-gen2": "100MB/264h"
+  },
+  {
+   "t": 106,
+   "controld": "21MB/216h",
+   "pty-daemon": "52MB/212h",
+   "yanhuo": "41MB/148h",
+   "hostsvc-gen2": "105MB/260h"
+  },
+  {
+   "t": 119,
+   "controld": "21MB/222h",
+   "pty-daemon": "52MB/216h",
+   "yanhuo": "39MB/145h",
+   "hostsvc-gen2": "107MB/257h"
+  },
+  {
+   "t": 130,
+   "controld": "22MB/233h",
+   "pty-daemon": "86MB/259h",
+   "yanhuo": "42MB/136h",
+   "hostsvc-gen3": "164MB/280h"
+  },
+  {
+   "t": 140,
+   "controld": "23MB/223h",
+   "pty-daemon": "63MB/224h",
+   "yanhuo": "42MB/147h",
+   "hostsvc-gen3": "171MB/266h"
+  },
+  {
+   "t": 150,
+   "controld": "22MB/227h",
+   "pty-daemon": "87MB/263h",
+   "yanhuo": "43MB/147h",
+   "hostsvc-gen3": "173MB/268h"
+  },
+  {
+   "t": 162,
+   "controld": "22MB/224h",
+   "pty-daemon": "76MB/242h",
+   "yanhuo": "43MB/145h",
+   "hostsvc-gen3": "175MB/267h"
+  },
+  {
+   "t": 173,
+   "controld": "23MB/221h",
+   "pty-daemon": "65MB/224h",
+   "yanhuo": "45MB/148h",
+   "hostsvc-gen3": "179MB/261h"
+  },
+  {
+   "t": 184,
+   "controld": "23MB/221h",
+   "pty-daemon": "89MB/284h",
+   "yanhuo": "45MB/146h",
+   "hostsvc-gen3": "184MB/257h"
+  },
+  {
+   "t": 195,
+   "controld": "23MB/219h",
+   "pty-daemon": "66MB/229h",
+   "yanhuo": "44MB/145h"
+  },
+  {
+   "t": 204,
+   "controld": "23MB/226h",
+   "pty-daemon": "78MB/267h",
+   "yanhuo": "47MB/139h",
+   "hostsvc-gen4": "166MB/244h"
+  },
+  {
+   "t": 214,
+   "controld": "23MB/227h",
+   "pty-daemon": "79MB/255h",
+   "yanhuo": "47MB/135h",
+   "hostsvc-gen4": "169MB/264h"
+  },
+  {
+   "t": 223,
+   "controld": "23MB/232h",
+   "pty-daemon": "88MB/278h",
+   "yanhuo": "45MB/143h",
+   "hostsvc-gen4": "173MB/251h"
+  },
+  {
+   "t": 232,
+   "controld": "23MB/230h",
+   "pty-daemon": "89MB/283h",
+   "yanhuo": "47MB/136h",
+   "hostsvc-gen4": "176MB/259h"
+  },
+  {
+   "t": 242,
+   "controld": "23MB/230h",
+   "pty-daemon": "66MB/241h",
+   "yanhuo": "46MB/147h",
+   "hostsvc-gen4": "178MB/259h"
+  },
+  {
+   "t": 251,
+   "controld": "23MB/228h",
+   "pty-daemon": "68MB/258h",
+   "yanhuo": "46MB/146h"
+  },
+  {
+   "t": 260,
+   "controld": "23MB/229h",
+   "pty-daemon": "79MB/280h",
+   "yanhuo": "46MB/146h",
+   "hostsvc-gen5": "165MB/247h"
+  },
+  {
+   "t": 270,
+   "controld": "23MB/236h",
+   "pty-daemon": "91MB/296h",
+   "yanhuo": "49MB/146h",
+   "hostsvc-gen5": "171MB/247h"
+  },
+  {
+   "t": 279,
+   "controld": "23MB/237h",
+   "pty-daemon": "88MB/296h",
+   "yanhuo": "49MB/147h",
+   "hostsvc-gen5": "173MB/252h"
+  },
+  {
+   "t": 289,
+   "controld": "23MB/237h",
+   "pty-daemon": "79MB/282h",
+   "yanhuo": "49MB/146h",
+   "hostsvc-gen5": "176MB/263h"
+  },
+  {
+   "t": 299,
+   "controld": "23MB/243h",
+   "pty-daemon": "89MB/305h",
+   "yanhuo": "50MB/148h",
+   "hostsvc-gen5": "178MB/259h"
+  },
+  {
+   "t": 310,
+   "controld": "23MB/232h",
+   "pty-daemon": "55MB/236h",
+   "yanhuo": "49MB/146h",
+   "hostsvc-gen5": "176MB/235h"
+  }
+ ],
+ "hostServiceLogs": {
+  "gen1": {
+   "totalLines": 21,
+   "interesting": [],
+   "tail": [
+    "2026-12-31T15:46:08.050Z {\"component\":\"pty-daemon-supervisor\",\"event\":\"pty_daemon_spawn\",\"organizationId\":\"9a09616c-26e7-4f8f-9f26-66a4b2901d84\",\"pid\":44940,\"socketPath\":\"\\\\\\\\.\\\\pipe\\\\superset-ptyd-15",
+    "2026-12-31T15:46:08.050Z [supervisor] bootstrap OK (org, pid, version, update pending): 9a09616c-26e7-4f8f-9f26-66a4b2901d84 44940 0.3.10 false",
+    "2026-12-31T15:47:07.673Z [host-service:vitals] {\"at\":\"2026-12-31T15:47:07.672Z\",\"pid\":42400,\"uptimeSeconds\":64,\"memoryMb\":{\"rss\":179.9,\"heapUsed\":41.1,\"heapTotal\":38.8,\"external\":14.6,\"arrayBuffers\":0",
+    "2026-12-31T15:46:07.375Z [host-service:db] Initialized (db, migrations): C:\\Users\\华为\\AppData\\Local\\Temp\\e2ev3-s12soak-JWcP78\\hostdb\\host.db D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-de"
+   ]
+  },
+  "gen2": {
+   "totalLines": 39,
+   "interesting": [
+    "  error: DaemonUnavailableError: daemon list: timed out after 5000ms",
+    "  error: DaemonUnavailableError: daemon list: timed out after 5000ms",
+    "  error: DaemonUnavailableError: daemon list: timed out after 5000ms"
+   ],
+   "tail": [
+    "  error: DaemonUnavailableError: daemon list: timed out after 5000ms",
+    "      at <anonymous> (D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-desktop\\packages\\host-service\\src\\terminal\\DaemonClient\\DaemonClient.ts:426:7)",
+    ",",
+    "}"
+   ]
+  },
+  "gen3": {
+   "totalLines": 28,
+   "interesting": [
+    "  error: DaemonUnavailableError: daemon list: timed out after 5000ms"
+   ],
+   "tail": [
+    "  error: DaemonUnavailableError: daemon list: timed out after 5000ms",
+    "      at <anonymous> (D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-desktop\\packages\\host-service\\src\\terminal\\DaemonClient\\DaemonClient.ts:426:7)",
+    ",",
+    "}"
+   ]
+  },
+  "gen4": {
+   "totalLines": 21,
+   "interesting": [],
+   "tail": [
+    "2026-12-31T15:49:29.880Z [host-service:tunnel] control connected for 9a09616c-26e7-4f8f-9f26-66a4b2901d84:6cfc64e9f3d829c0c7dde3ceeb30bffe",
+    "2026-12-31T15:49:30.151Z [host-service] merged login-shell PATH entries into process env (count): 12",
+    "2026-12-31T15:49:30.482Z [terminal] adopted existing daemon session 5119d8f7-0530-456a-ab75-7fca2e03218a pid=23860",
+    "2026-12-31T15:49:29.460Z [host-service:db] Initialized (db, migrations): C:\\Users\\华为\\AppData\\Local\\Temp\\e2ev3-s12soak-JWcP78\\hostdb\\host.db D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-de"
+   ]
+  },
+  "gen5": {
+   "totalLines": 27,
+   "interesting": [
+    "  error: DaemonUnavailableError: daemon list: timed out after 5000ms"
+   ],
+   "tail": [
+    "  error: DaemonUnavailableError: daemon list: timed out after 5000ms",
+    "      at <anonymous> (D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-desktop\\packages\\host-service\\src\\terminal\\DaemonClient\\DaemonClient.ts:426:7)",
+    ",",
+    "}"
+   ]
+  }
+ },
+ "failuresBeforeAssert": [
+  "steady-state errors must be 0, got 1: [{\"operation\":\"chat-worker\",\"at\":1798732271795,\"message\":\"pong marker not observed within 75s\"}]"
+ ]
+}

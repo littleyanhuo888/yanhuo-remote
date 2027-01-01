@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { McpClient, McpClientManager, makeMcpToolName } from "../../packages/mcp/src/index";
+import { childHasExited, closeChildProcess, trackChildProcessIdentity, windowsStartKeyMatchesSpawnTimestamp } from "../../packages/mcp/src/process";
 
 const cleanup: Array<() => Promise<void>> = [];
 
@@ -71,6 +73,37 @@ describe("MCP client", () => {
 		expect(JSON.stringify(result.content)).toContain("echo:hello");
 		await client.close({ stdinGraceMs: 20, termGraceMs: 50, killGraceMs: 50 });
 		expect(client.state).toBe("closed");
+	});
+
+	test("Windows child start-time validation accepts creation timing and rejects recycled/missing identity", () => {
+		expect(windowsStartKeyMatchesSpawnTimestamp(10_000, "9950")).toBe(true);
+		expect(windowsStartKeyMatchesSpawnTimestamp(10_000, "10050")).toBe(true);
+		// A much older or much newer process at the same numeric PID cannot be
+		// the child whose spawn was recorded by this client.
+		expect(windowsStartKeyMatchesSpawnTimestamp(10_000, "7999")).toBe(false);
+		expect(windowsStartKeyMatchesSpawnTimestamp(10_000, "10_101")).toBe(false);
+		expect(windowsStartKeyMatchesSpawnTimestamp(10_000, null)).toBe(false);
+		expect(windowsStartKeyMatchesSpawnTimestamp(10_000, "not-a-start-time")).toBe(false);
+	});
+
+	test("force-closes a stubborn Windows child through the creation-identity validated path", async () => {
+		if (process.platform !== "win32") return;
+		const child = spawn("powershell.exe", ["-NoProfile", "-Command", "Start-Sleep -Seconds 30"], {
+			stdio: ["pipe", "ignore", "ignore"],
+			windowsHide: true,
+		});
+		trackChildProcessIdentity(child);
+		try {
+			expect(child.pid).toBeTruthy();
+			await closeChildProcess(child, { stdinGraceMs: 30, termGraceMs: 30, killGraceMs: 1000 });
+			expect(childHasExited(child)).toBe(true);
+		} finally {
+			if (!childHasExited(child)) {
+				try {
+					child.kill("SIGKILL");
+				} catch {}
+			}
+		}
 	});
 
 	test("manager allocates stable exposed names and normalizes structured results", async () => {

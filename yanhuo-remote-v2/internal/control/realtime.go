@@ -23,9 +23,9 @@ type realtimeClient struct {
 type realtimeState struct {
 	pingInterval time.Duration
 	pingTimeout  time.Duration
-	now       func() time.Time
-	after     func(time.Duration, func()) *time.Timer
-	reminders map[[4]string]bool
+	now          func() time.Time
+	after        func(time.Duration, func()) *time.Timer
+	reminders    map[[4]string]bool
 
 	mu    sync.Mutex
 	orgs  map[string]map[*realtimeClient]bool
@@ -36,8 +36,8 @@ func newRealtimeState() *realtimeState {
 	return &realtimeState{now: time.Now, after: time.AfterFunc, reminders: make(map[[4]string]bool),
 		pingInterval: 30 * time.Second,
 		pingTimeout:  15 * time.Second,
-		orgs:  make(map[string]map[*realtimeClient]bool),
-		users: make(map[string]map[*realtimeClient]bool),
+		orgs:         make(map[string]map[*realtimeClient]bool),
+		users:        make(map[string]map[*realtimeClient]bool),
 	}
 }
 
@@ -106,12 +106,24 @@ func (s *Server) handleRealtimeOrgNudges(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "forbidden", 403)
 		return
 	}
+	if s.Draining() {
+		http.Error(w, "server draining", http.StatusServiceUnavailable)
+		return
+	}
 	conn, err := acceptRelayWebSocket(w, r)
 	if err != nil {
 		return
 	}
 	client := &realtimeClient{conn: conn, userID: claims.Subject, status: "active"}
 	s.realtime.mu.Lock()
+	if s.Draining() {
+		// Re-checked under realtime.mu: the drain broadcast snapshots under the
+		// same mutex, so this client either registered before the snapshot (and
+		// received the notice) or is rejected now — never silently in between.
+		s.realtime.mu.Unlock()
+		_ = conn.Close(websocket.StatusGoingAway, "server draining")
+		return
+	}
 	if s.realtime.orgs[organizationID] == nil {
 		s.realtime.orgs[organizationID] = make(map[*realtimeClient]bool)
 	}
@@ -215,12 +227,21 @@ func (s *Server) handleRealtimeUserEvents(w http.ResponseWriter, r *http.Request
 		}
 		userID = claims.Subject
 	}
+	if s.Draining() {
+		http.Error(w, "server draining", http.StatusServiceUnavailable)
+		return
+	}
 	conn, err := acceptRelayWebSocket(w, r)
 	if err != nil {
 		return
 	}
 	client := &realtimeClient{conn: conn, userID: userID}
 	s.realtime.mu.Lock()
+	if s.Draining() {
+		s.realtime.mu.Unlock()
+		_ = conn.Close(websocket.StatusGoingAway, "server draining")
+		return
+	}
 	if s.realtime.users[client.userID] == nil {
 		s.realtime.users[client.userID] = make(map[*realtimeClient]bool)
 	}

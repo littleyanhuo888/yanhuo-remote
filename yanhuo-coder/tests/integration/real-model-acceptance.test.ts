@@ -16,7 +16,7 @@ import {
   type ScopedPermissionDecisionLog,
 } from "../../scripts/real-model-acceptance-lib";
 import { AcpTestClient } from "../helpers/acpClient";
-import { openAiChatTextSse, openAiChatToolCallSse, startMockModelServer, type MockModelRequest } from "../helpers/mockModelServer";
+import { openAiChatTextSse, openAiChatToolCallSse, startMockModelServer, withoutTaskState, type MockModelRequest } from "../helpers/mockModelServer";
 
 const cleanup: Array<() => Promise<void> | void> = [];
 
@@ -143,7 +143,7 @@ function createAcceptanceMockHandler(mode: CliScenarioMode, fixture: AcceptanceF
       messages?: Array<{ role?: string; tool_call_id?: string; content?: unknown }>;
     };
     const messages = body.messages ?? [];
-    const userMessages = messages.filter((m) => m.role === "user" && typeof m.content === "string" && !String(m.content).includes("Current task state") && !String(m.content).includes("[Yanhuo task state"));
+    const userMessages = withoutTaskState(messages).filter((m) => m.role === "user" && typeof m.content === "string" && !String(m.content).includes("Current task state"));
     const lastUser = String(userMessages.at(-1)?.content ?? "");
     const toolMessages = messages.filter((m) => m.role === "tool");
 
@@ -339,7 +339,7 @@ describe("ACP v2 completion tracker (positive and negative cases)", () => {
     const cancelGate = new Promise<void>((resolve) => { releaseCancelGate = resolve; });
     const server = await startMockModelServer(async (request) => {
       const body = request.body as { messages?: Array<{ role?: string; content?: unknown }> };
-      const nonTaskMsgs = (body.messages ?? []).filter((m) => !(m.role === "user" && typeof m.content === "string" && m.content.includes("[Yanhuo task state")));
+      const nonTaskMsgs = withoutTaskState(body.messages ?? []);
       const lastUser = [...nonTaskMsgs].reverse().find((m) => m.role === "user");
       const text = String(lastUser?.content ?? "");
       if (text.includes("trigger-error")) {

@@ -305,7 +305,7 @@ describe("Subagents capability matrix", () => {
 			async streamStep(options) {
 				const serialized = JSON.stringify(options.messages);
 				const firstUser = options.messages.find((message) => message.role === "user" && !message.metadata?.ephemeral);
-				const firstUserText = firstUser?.role === "user" ? firstUser.content : "";
+				const firstUserText = firstUser?.role === "user" ? (typeof firstUser.content === "string" ? firstUser.content : firstUser.content.map((part) => part.type === "text" ? part.text : "").join("\n")) : "";
 				if (firstUserText.includes("Task:\nAUDIT_ALPHA")) {
 					activeChildren++;
 					peakActiveChildren = Math.max(peakActiveChildren, activeChildren);

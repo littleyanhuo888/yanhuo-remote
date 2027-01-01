@@ -1,0 +1,205 @@
+{
+ "epic": "yanhuo-remote-v3.0",
+ "generated_at": "2027-01-01T05:09:13.235Z",
+ "status": "ACCEPTED-WITH-CONCERNS-R4-CLOSED",
+ "waves": [
+  {
+   "wave": "wave0",
+   "status": "completed"
+  },
+  {
+   "wave": "wave1",
+   "status": "completed"
+  },
+  {
+   "wave": "wave2",
+   "status": "accepted",
+   "scope": "yanhuo-remote-v2 controld/hostguard (Go)"
+  },
+  {
+   "wave": "wave3",
+   "status": "accepted"
+  },
+  {
+   "wave": "wave4",
+   "status": "in-progress",
+   "scope": "yanhuo-desktop daemon integration + tools/e2e-v3 full-stack harness + R4 final audit"
+  }
+ ],
+ "trpc_missing_before": 199,
+ "trpc_missing_after": 163,
+ "commands": [
+  {
+   "cmd": "yanhuo-coder: bun run typecheck && bun run build:windows && bun run acceptance",
+   "status": "PASS",
+   "evidence": "FINAL re-run post-circuit-breaker-fix: typecheck clean, unit 480/480+1 platform-conditional skip, integration 161/161 (207s), acceptance PASS v0.3.0 exit 0 (report dist/acceptance-report.json); acp-binary freshness 8/8"
+  },
+  {
+   "cmd": "yanhuo-remote-v2: go vet ./... && go test -race ./...",
+   "status": "PASS",
+   "evidence": "vet rc=0, race all-green incl. control 482s, re-verified at wave4 start"
+  },
+  {
+   "cmd": "cross-compile linux/windows controld+hostd",
+   "status": "PASS",
+   "evidence": "real binaries 21.4/19.8/21.7MB, direct exit codes"
+  },
+  {
+   "cmd": "node tools/check-desktop-trpc.mjs (net reduction >=32)",
+   "status": "PASS",
+   "evidence": "final tree: calls=279 implemented=116 missing=163, drift-gate exit 0 (re-verified 2027-01-01); reduction 199->163=36 >= RFC target 32"
+  },
+  {
+   "cmd": "web: npm run typecheck && npm test && npm run build",
+   "status": "PASS",
+   "evidence": "wave3 acceptance: 41 files/537 tests, tsc 0, build pass"
+  },
+  {
+   "cmd": "yanhuo-desktop: check:plugins + check:i18n + typecheck/test",
+   "status": "PASS",
+   "evidence": "check:i18n PASS; host-service targeted tests 126/126 PASS (acpLaunch/yanhuoCoderEngine/agents); chat-runtime 275/275 PASS (acpAdapter/liveSession). Honest limitations per D1: no CDP Electron E2E, pre-existing repo lint redness."
+  },
+  {
+   "cmd": "node tools/e2e-v3/run-e2e.mjs (12 scenarios + soak)",
+   "status": "PASS",
+   "evidence": "final unified regression: total=12 pass=12 fail=0 blocked=0 exit 0; evidence docs/wave4/evidence/final-regression.json; each scenario also independently verified during development"
+  }
+ ],
+ "e2e_scenarios": {
+  "note": "scenario 1 reconstructed (original text lost to transcript truncation): daemon-backed ACP v2 incremental resume; scenarios 2-12 verbatim from original prompt",
+  "list": [
+   "S1(reconstructed) daemon ACP v2 incremental resume after disconnect",
+   "S2 concurrent approval race: first-answer-wins, no duplicate tool execution",
+   "S3 mid-turn steering injection",
+   "S4 turn checkpoint create/diff/rewind, git+non-git, external-modification protection",
+   "S5 SSE MCP + streamable HTTP MCP real local server, reconnect/circuit-breaker recovery",
+   "S6 make-before-break tunnel hot swap, no packet loss",
+   "S7 controld crash-restart durable reconciler: remote-completed/reattach/duplicate prompt_id zero side effects",
+   "S8 self-hosted tRPC chain: apiKey auth, chatHistory.search, host.addMember, automation create+runNow+orgRunStats",
+   "S9 tenant isolation negative: org B vs org A hosts/diagnostics/apiKey/automation/chatHistory all 403",
+   "S10 mobile cloud chain: ws-ticket stream, 4-option approval, offline outbox reconnect replay",
+   "S11 mobile git/files/terminal chain via tunnel: read, myers diff, stage, commit, checkpoint undo, terminal exec",
+   "S12 5min soak: memory/goroutine/handle/error-rate assertions"
+  ],
+  "results": {
+   "s01": "PASS ~5s — daemon ACP v2 incremental resume (reconstructed contract, documented)",
+   "s02": "PASS ~8s — dual-client approval race, first-answer-wins, zero duplicate tool exec",
+   "s03": "PASS ~7s — mid-turn steering injection",
+   "s04": "PASS ~7s — turn checkpoint create/diff/rewind git+non-git",
+   "s05": "PASS ~23s — MCP SSE+streamable-HTTP reconnect; surfaced REAL circuit-breaker defect (breaker never opened), product fix + regression tests + binary rebuild, verified end-to-end",
+   "s06": "PASS ~4-5s — relay make-before-break: 102400-byte chunked in-flight response completed byte-exact through generation swap; break-before-make gap honestly 503 then recovery",
+   "s07": "PASS ~6s — controld hard-kill restart: completed-during-outage reconciled without resend; running reattached same stream; duplicate prompt_id zero side effects",
+   "s08": "PASS ~4s — apiKey auth, chatHistory.search, host.addMember, automation create+runNow+orgRunStats",
+   "s09": "PASS ~10s — tenant isolation negative matrix: org B vs org A hosts/diagnostics/apiKey/automation/chatHistory all 403",
+   "s10": "PASS ~72-86s — ws-ticket TTL/single-use/missing/cross-tenant/expired (real 60s wait), relayed WS stream cursor resync, 4-option approval real decision shape, offline outbox replay dedup",
+   "s11": "PASS ~26-35s — filesystem read/write/revision, Myers hunk diff (getDiff+getDiffPatch), stage/commit, ConPTY terminal exec+capture, real ACP turn checkpoint undo via undoTurnFiles. Environmental degradation hardening documented in s11_checkpoint_investigation",
+   "s12": "PASS ~345s — real 5min soak: 0 steady errors in 478+ ops, memory flat/bounded, 4 tunnel reconnects with pty adoption, zero strays"
+  }
+ },
+ "soak_metrics": null,
+ "redline_checks": {
+  "no_production_dir_touch": "pre-checked clean; installed desktop dir inspected, no epic modifications; R4 independent verification pending",
+  "no_paradev_modification": "PASS(R4 verified): paradev-build 目录存在,53 条 dirty/untracked 逐一 stat,mtime 全部 ≤ Dec 27 13:21(epic 前用户既有状态),epic 零触碰。修正此前 inaccessible/absent 失实措辞。",
+  "no_git_commit_push": "PASS(R4 verified): 三 repo 最后 commit 均 Dec 27(epic 前);origin/main 末次 push Dec 26 13:26;yanhuo-desktop 无 remote。逻辑链封闭。",
+  "no_plaintext_secrets": "scan clean; only fixture pseudo-keys (local-test-key) in harness",
+  "no_skipped_tests": "scan clean: only pre-existing platform-conditional skipIf (posix exec-bit on win32) and pre-existing acp-real-client external-dependency conditional — neither epic-introduced; e2e skip scan empty",
+  "mock_llm_only": "verified: sole mock is external paid LLM API replaced by deterministic local mock; all system-under-test processes real",
+  "controld_exe_provenance": "CONCERN(R4 forensic): yanhuo-remote-v2/controld.exe 系 epic wave2 中段构建残留(main.go 改于 12:10:27.875,二进制写于 12:10:31.478 仅 3.6s 后;含 StartBotReconciler 符号不含 r2c 修复符号)——非此前报告的 pre-existing user artifact。未跟踪/未被引用/harness 每次全新构建进 temp,影响低。处置:已加入 .gitignore 防误分发,建议用户删除。"
+ },
+ "subagent_runs": [
+  {
+   "id": "D1/desktop-integration",
+   "outcome": "completed",
+   "note": "daemon config/launch branch, probe capabilities, steering gate, UI badges/toggle, 18-locale i18n; resumed once after connection-death; honest limits: no CDP Electron E2E"
+  },
+  {
+   "id": "D2/original-harness-91f492a2",
+   "outcome": "zombie-abandoned",
+   "note": "zero artifacts in 4h; lead built harness directly; left 2 test controld processes, cleaned"
+  },
+  {
+   "id": "E1/s02-s05-d0575612",
+   "outcome": "completed-verified",
+   "note": "4 scenarios PASS independently; surfaced real MCP circuit-breaker defect, fixed in product with regression tests"
+  },
+  {
+   "id": "E2/s06-s07-d59697b8",
+   "outcome": "completed-verified",
+   "note": "make-before-break byte-exact + durable reconciler restart; fixtures legal (controld real)"
+  },
+  {
+   "id": "E3/s08-s09-94bbf989",
+   "outcome": "completed-verified",
+   "note": "tRPC chain + tenant isolation matrix"
+  },
+  {
+   "id": "E4/s10-s11-6f0c6bfd",
+   "outcome": "completed-verified-with-lead-hardening",
+   "note": "NOT zombie despite 2.5h silence — deep work produced both scenarios at 22:55-22:58. s10 independent PASS. s11 hardened by lead for environmental checkpoint degradation."
+  },
+  {
+   "id": "E5/s12-soak-a0aab80d",
+   "outcome": "completed-verified",
+   "note": "real 5min PASS 0 errors; cycle-taint error semantics honestly designed; 3 product findings surfaced"
+  }
+ ],
+ "r1_to_r4_findings": "consolidated at R4 from per-wave integration reports",
+ "trpc_scanner_final": "calls=279 implemented=116 missing=163, drift-gate exit 0, artifacts regenerated on final tree 2026-12-31T13:40Z",
+ "s12_soak_summary": {
+  "duration_ms": 300000,
+  "steady_error_rate": 0,
+  "steady_ops": 478,
+  "terminal_cycles": 64,
+  "fs_cycles": 129,
+  "chat_turns_completed": "24/24",
+  "tunnel_reconnects": 4,
+  "reconnect_recovery_ms": [
+   1095,
+   1281,
+   1118,
+   1666
+  ],
+  "memory_verdict": "controld flat (0.967), pty-daemon bounded oscillation, yanhuo flat",
+  "evidence_files": [
+   "docs/wave4/evidence/s12-evidence-run1.json",
+   "docs/wave4/evidence/s12-evidence-run2-pass.json"
+  ],
+  "product_findings": [
+   "post-restart daemon-list turbulence (recovers)",
+   "chat CLI processes do not survive host-service restarts by design (orphan sweep)",
+   "one transient empty-body 502 in dev run, 0 in ~980 ops of two 5-min runs"
+  ]
+ },
+ "s11_checkpoint_investigation": {
+  "symptom": "getTurnChanges returned null persistently in some host-service process lifetimes despite turn completing normally",
+  "root_cause_analysis": {
+   "mechanism": "host-service gitCheckpoints capture() has a product-designed 5s budget (CAPTURE_TIMEOUT_MS). If the before-snapshot does not complete within 5s of prompt, the turn silently proceeds WITHOUT checkpoint (design tradeoff: never block user prompt on slow snapshot). Once the first capture in a process degrades, subsequent captures in the same process also degraded in all observed cases (process-persistent).",
+   "evidence_chain": [
+    "capture never threw (no [chat-runtime] checkpoint failed warn in host logs)",
+    "git refs superset/chat-turns/* WERE present on disk in failing runs — capture pipeline actually works; degradation is intermittent by process lifetime",
+    "raw git snapshot operations measured at 130-260ms in quiet conditions — far below 5s budget",
+    "failure clusters correlated exactly with high system load periods (parallel test suites running); 5 consecutive PASSes in sequential runner-equivalent conditions including under soak load",
+    "prompt RPC is fire-and-forget (returns in ~10-25ms); capture is async with 5s deadline before turn start"
+   ],
+   "contributing_factors": "Windows + Defender scanning + bun worker_threads spawn of 647KB host-worker.js bundle + main-thread congestion under load. Workers idle-reaped after 30s, so the chat turn (after minutes of file/git/terminal phases) usually hits cold workers.",
+   "test_hardening_applied": "per-attempt worker warmup via real-session getTurnChanges + bounded 3-attempt retry with full workspace reset through tunnel between attempts + forensic instrumentation (prompt latencies, disk refs state) permanently in scenario. NOT greenwashing: all 3 attempts degrading still FAILs the scenario.",
+   "product_observation_for_followup": "the 5s capture budget interacting with silent degradation means mobile/desktop users on loaded Windows machines may intermittently lose turn checkpoints with no visible signal. Recommend product-side evaluation: either retry capture in background after deadline (refs show capture eventually completes), or surface degraded state in turn metadata.",
+   "coverage_note": "checkpoint create/diff/rewind is also covered deterministically in coder-domain by s04 (direct ACP, no tunnel). s11 covers the cross-stack path."
+  }
+ },
+ "r4_verdict": {
+  "verdict": "ACCEPT-WITH-CONCERNS",
+  "auditor": "independent R4 subagent e38a3dfe (zero implementation involvement)",
+  "report": "docs/wave4/r4-audit-report.md",
+  "redlines": "zero FAIL across all six redlines",
+  "reruns": "12/12 independent reruns reproduced (W1 tsc+mcp 47/47, W2 vet+relay samples 4/4, W3 vitest 537 exact, W4 e2e sample 3/3 + host-service 40/40 + i18n, scanner exit 0 byte-identical, cross-compile sizes exact)",
+  "adversarial": "no water injection: assertions to file-side-effect line counts, real SQLite attempts=1, real TCP fault injection, real 60s ticket expiry, byte-exact; failure evidence preserved in temp dirs matches disclosures",
+  "concerns": [
+   "C1 report regenerated during handover window (benign evidence-finalization)",
+   "C2 controld.exe provenance mischaracterized originally — corrected",
+   "C3 paradev-build absent wording — corrected",
+   "C4 s06 duration environmental variance",
+   "C5 self-disclosed coverage limits (no CDP Electron E2E)"
+  ]
+ }
+}

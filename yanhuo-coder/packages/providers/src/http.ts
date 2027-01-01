@@ -18,6 +18,7 @@ const DEFAULT_MAX_RETRY_AFTER_MS = 60_000;
 const MAX_RETRY_COUNT = 5;
 const MAX_BACKOFF_MS = 10_000;
 const MAX_REDIRECTS = 5;
+const ERROR_BODY_READ_MAX_BYTES = 256 * 1024;
 
 const DEFAULT_PORT_FOR_PROTOCOL: Record<string, number> = {
 	"http:": 80,
@@ -333,6 +334,53 @@ async function discardResponseBody(response: Response): Promise<void> {
 	}
 }
 
+/**
+ * Read at most maxBytes from an error response, then cancel the remainder.
+ *
+ * Error bodies are diagnostic input, not model input: a hostile or broken proxy
+ * must not be able to turn a non-2xx response into an unbounded memory read.
+ * Cancelling the reader is intentional — once the diagnostic cap is hit there
+ * is no value in draining the upstream body.
+ */
+async function readCappedErrorBody(body: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<string> {
+	if (!body || maxBytes <= 0) return "";
+	const reader = body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (!value || value.byteLength === 0) continue;
+			const remaining = maxBytes - total;
+			if (value.byteLength >= remaining) {
+				if (remaining > 0) chunks.push(value.subarray(0, remaining));
+				total = maxBytes;
+				try {
+					await reader.cancel();
+				} catch {
+					// A failed cancel still leaves the bytes bounded; the socket/fetch
+					// lifecycle is owned by the runtime response object.
+				}
+				break;
+			}
+			chunks.push(value);
+			total += value.byteLength;
+		}
+	} finally {
+		try {
+			reader.releaseLock();
+		} catch {}
+	}
+	const merged = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		merged.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return new TextDecoder("utf-8").decode(merged);
+}
+
 export interface ProviderHttpRequestOptions {
 	provider: ProviderConfig;
 	url: string;
@@ -473,7 +521,7 @@ export class ProviderHttpClient {
 
 			let bodyText = "";
 			try {
-				bodyText = await response.text();
+				bodyText = await readCappedErrorBody(response.body ?? null, ERROR_BODY_READ_MAX_BYTES);
 			} catch {
 				bodyText = "";
 			}

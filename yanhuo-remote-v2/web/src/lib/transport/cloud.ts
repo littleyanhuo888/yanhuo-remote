@@ -4,13 +4,23 @@ import { createCommandId } from '../api';
 import type { NotifyConfig, NotifyConfigPatch, NotifyTestResult } from '../types';
 import { WebSocketReconnectSupervisor } from './reconnectSupervisor';
 import type {
+  CloudApprovalDecision,
+  CloudAttachmentPart,
   CloudCursor,
   CloudEnvelope,
+  CloudForkResult,
   CloudHost,
+  CloudOutlineResult,
   CloudPageResult,
+  CloudQueueState,
   CloudSession,
   CloudSessionRecord,
+  CloudTextPart,
+  CloudTurnChanges,
+  CloudTurnUndoResult,
+  CloudUsageLimitAction,
   CloudUserEvent,
+  CloudChatAgent,
   CloudWorkspace,
   RemoteTransport,
 } from './types';
@@ -112,6 +122,66 @@ export class CloudHostForbiddenError extends Error {
     super(message);
     this.name = 'CloudHostForbiddenError';
   }
+}
+
+/**
+ * The connected host does not implement the requested chat-v3 procedure
+ * (old host build, or the whole chat-v3 endpoint missing). Feature surfaces
+ * must catch this and degrade honestly — never retry-loop it, because the
+ * procedure will not appear on retry.
+ */
+export class CloudProcedureMissingError extends Error {
+  readonly procedure?: string;
+  constructor(message: string, procedure?: string) {
+    super(message);
+    this.name = 'CloudProcedureMissingError';
+    this.procedure = procedure;
+  }
+}
+
+// Real tRPC servers word a missing procedure "No procedure found on path \"x\""
+// (older minors: "No \"query\"-procedure found on path \"x\""); the control
+// plane's own mirror reuses the same sentence with code NOT_IMPLEMENTED.
+const MISSING_PROCEDURE_MESSAGE = /no\s+.*procedure\s+found\s+on\s+path/i;
+
+interface TrpcErrorDetails {
+  message?: string;
+  code?: string;
+  path?: string;
+}
+
+// Reads a tRPC error object in either wire shape: flat (no transformer, the
+// chat-v3 style) or superjson-wrapped under .json (host-router style). Returns
+// null when the payload is not a tRPC error at all.
+function readTrpcError(error: unknown): TrpcErrorDetails | null {
+  if (!error || typeof error !== 'object') {
+    return null;
+  }
+  const wrapped = (error as { json?: unknown }).json;
+  const source = (wrapped && typeof wrapped === 'object' ? wrapped : error) as {
+    message?: unknown;
+    data?: { code?: unknown; path?: unknown };
+  };
+  const message = typeof source.message === 'string' ? source.message : undefined;
+  const code = typeof source.data?.code === 'string' ? source.data.code : undefined;
+  const path = typeof source.data?.path === 'string' ? source.data.path : undefined;
+  if (!message && !code) {
+    return null;
+  }
+  return { message, code, path };
+}
+
+function trpcErrorIsMissingProcedure(details: TrpcErrorDetails): boolean {
+  if (details.code === 'NOT_IMPLEMENTED') {
+    return true;
+  }
+  return details.code === 'NOT_FOUND' && typeof details.message === 'string' && MISSING_PROCEDURE_MESSAGE.test(details.message);
+}
+
+function missingProcedureError(details: TrpcErrorDetails | null, procedure: string, status: number): CloudProcedureMissingError {
+  const path = details?.path ?? procedure;
+  const reason = details?.message ?? `HTTP ${status}`;
+  return new CloudProcedureMissingError(`主机不支持该功能（${path}）：${reason}`, path);
 }
 
 function safeStorageGet(key: string): string | null {
@@ -421,8 +491,72 @@ async function cloudFetch(path: string, init: RequestInit = {}): Promise<Respons
 
 async function readError(response: Response): Promise<string> {
   const text = await response.text().catch(() => '');
+  return parseErrorBody(text, response.status);
+}
+
+function trpcData<T>(payload: unknown, procedure?: string): T {
+  const entry = Array.isArray(payload) ? payload[0] : payload;
+  const record = entry as { result?: { data?: unknown }; error?: { json?: { message?: string }; message?: string } } | undefined;
+  if (record?.error) {
+    const details = readTrpcError(record.error);
+    if (details && trpcErrorIsMissingProcedure(details)) {
+      throw missingProcedureError(details, procedure ?? details.path ?? '', 200);
+    }
+    throw new Error(details?.message ?? record.error.json?.message ?? record.error.message ?? '主机 RPC 调用失败。');
+  }
+  const data = record?.result?.data;
+  // host-service routers use the superjson transformer: payloads travel as
+  // { json: value, meta? }. Plain JSON values carry no meta, so unwrapping the
+  // envelope is enough — Date/Map values are not part of the mobile contract.
+  if (data && typeof data === 'object' && 'json' in data) {
+    return (data as { json: T }).json;
+  }
+  return data as T;
+}
+
+// hostTrpc is the single low-level primitive every host call flows through.
+// query/mutation classification is explicit at each call site because host-service
+// treats procedure type as wire contract: queries must travel as GET and mutations
+// as POST, or older hosts answer 405. Feature modules outside this file (git,
+// filesystem, terminal, diagnostics) call this directly — the typed RemoteTransport
+// methods are conveniences layered on top.
+export async function hostTrpc<T>(hostId: string, prefix: string, procedure: string, input: unknown, options: { query: boolean }): Promise<T> {
+  const path = `/hosts/${encodeURIComponent(hostId)}${prefix}/trpc/${procedure}?batch=1`;
+  const query = options.query;
+  const payload = JSON.stringify({ '0': prefix === '/chat-v3' ? input : { json: input } });
+  const response = query
+    ? await cloudFetch(path + '&input=' + encodeURIComponent(payload), { method: 'GET', cache: 'no-store' })
+    : await cloudFetch(path, { method: 'POST', body: payload });
+  if (!response.ok) {
+    // 404/501 need care: a tRPC-shaped body means the endpoint exists and the
+    // error is semantic (workspace/session not found — a real failure), while
+    // a non-tRPC body means the host build does not expose this procedure at
+    // all. Only the latter — and tRPC's own "No procedure found on path" —
+    // are CloudProcedureMissingError, so callers can fall back instead of
+    // retrying. The body is read once here and parsed for both branches.
+    const bodyText = await response.text().catch(() => '');
+    if (response.status === 404 || response.status === 501) {
+      let details: TrpcErrorDetails | null = null;
+      try {
+        const parsed = JSON.parse(bodyText) as unknown;
+        const entry = Array.isArray(parsed) ? parsed[0] : parsed;
+        details = readTrpcError((entry as { error?: unknown } | undefined)?.error);
+      } catch {
+        details = null;
+      }
+      if (!details || trpcErrorIsMissingProcedure(details)) {
+        throw missingProcedureError(details, procedure, response.status);
+      }
+      throw new Error(details.message ?? `HTTP ${response.status}`);
+    }
+    throw new Error(parseErrorBody(bodyText, response.status));
+  }
+  return trpcData<T>(await response.json(), procedure);
+}
+
+function parseErrorBody(text: string, status: number): string {
   if (!text) {
-    return `HTTP ${response.status}`;
+    return `HTTP ${status}`;
   }
   try {
     const parsed = JSON.parse(text) as { error?: unknown; message?: unknown };
@@ -436,35 +570,6 @@ async function readError(response: Response): Promise<string> {
     // fall through to the truncated raw body
   }
   return text.slice(0, 200);
-}
-
-function trpcData<T>(payload: unknown): T {
-  const entry = Array.isArray(payload) ? payload[0] : payload;
-  const record = entry as { result?: { data?: unknown }; error?: { json?: { message?: string }; message?: string } } | undefined;
-  if (record?.error) {
-    throw new Error(record.error.json?.message ?? record.error.message ?? '主机 RPC 调用失败。');
-  }
-  const data = record?.result?.data;
-  // host-service routers use the superjson transformer: payloads travel as
-  // { json: value, meta? }. Plain JSON values carry no meta, so unwrapping the
-  // envelope is enough — Date/Map values are not part of the mobile contract.
-  if (data && typeof data === 'object' && 'json' in data) {
-    return (data as { json: T }).json;
-  }
-  return data as T;
-}
-
-async function hostTrpc<T>(hostId: string, prefix: string, procedure: string, input: unknown): Promise<T> {
-  const path = `/hosts/${encodeURIComponent(hostId)}${prefix}/trpc/${procedure}?batch=1`;
-  const query = ['listSessions', 'getSession', 'getItems', 'getItemBodies', 'git.getStatus', 'git.getDiff', 'workspace.list', 'agents.installedChatAgents'].includes(procedure);
-  const payload = JSON.stringify({ '0': prefix === '/chat-v3' ? input : { json: input } });
-  const response = query
-    ? await cloudFetch(path + '&input=' + encodeURIComponent(payload), { method: 'GET', cache: 'no-store' })
-    : await cloudFetch(path, { method: 'POST', body: payload });
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return trpcData<T>(await response.json());
 }
 
 export class ControlCloudTransport implements RemoteTransport {
@@ -487,12 +592,12 @@ export class ControlCloudTransport implements RemoteTransport {
   }
 
   async listSessions(hostId: string, limit = 100): Promise<CloudSessionRecord[]> {
-    const sessions = await hostTrpc<CloudSessionRecord[]>(hostId, '/chat-v3', 'listSessions', { limit });
+    const sessions = await hostTrpc<CloudSessionRecord[]>(hostId, '/chat-v3', 'listSessions', { limit }, { query: true });
     return Array.isArray(sessions) ? sessions : [];
   }
 
-  async getSession(hostId: string, sessionId: string): Promise<{ session: CloudSessionRecord | null; live: boolean; lastError?: string }> {
-    return hostTrpc(hostId, '/chat-v3', 'getSession', { sessionId });
+  async getSession(hostId: string, sessionId: string): Promise<{ session: CloudSessionRecord | null; cursor?: CloudCursor | null; live: boolean; lastError?: string }> {
+    return hostTrpc(hostId, '/chat-v3', 'getSession', { sessionId }, { query: true });
   }
 
   async getItems(hostId: string, sessionId: string, before?: CloudCursor): Promise<CloudPageResult> {
@@ -500,58 +605,59 @@ export class ControlCloudTransport implements RemoteTransport {
       sessionId,
       limit: 100, before,
       nestedSubagents: true,
-    });
+    }, { query: true });
   }
 
-  async listAgents(hostId: string): Promise<{id: string; label: string; harness: string}[]> {
-    const agents = await hostTrpc<{id: string; label: string; harness: string}[]>(hostId, '', 'agents.installedChatAgents', {});
+  async listAgents(hostId: string): Promise<CloudChatAgent[]> {
+    const agents = await hostTrpc<CloudChatAgent[]>(hostId, '', 'agents.installedChatAgents', {}, { query: true });
     if (!Array.isArray(agents)) throw new Error('代理目录格式错误');
     return agents;
   }
 
   async listWorkspaces(hostId: string): Promise<CloudWorkspace[]> {
-    const rows = await hostTrpc<CloudWorkspace[]>(hostId, '', 'workspace.list', {});
+    const rows = await hostTrpc<CloudWorkspace[]>(hostId, '', 'workspace.list', {}, { query: true });
     return Array.isArray(rows) ? rows : [];
   }
 
-  async createSession(hostId: string, workspaceId: string, harness = 'claude-code'): Promise<{ sessionId: string }> {
+  async createSession(hostId: string, workspaceId: string, harness = 'yanhuo-coder-acp', agentConfigId?: string): Promise<{ sessionId: string }> {
     return hostTrpc(hostId, '/chat-v3', 'createSession', {
       commandId: createCommandId(),
       workspaceId,
       harness,
-    });
+      ...(agentConfigId ? { agentConfigId } : {}),
+    }, { query: false });
   }
 
   async loadBody(hostId:string, sessionId:string, id:string) {
-    const page = await hostTrpc<{ok:boolean;items?:CloudItem[]}>(hostId,'/chat-v3','getItemBodies',{sessionId,itemIds:[id],nestedSubagents:true});
+    const page = await hostTrpc<{ok:boolean;items?:CloudItem[]}>(hostId,'/chat-v3','getItemBodies',{sessionId,itemIds:[id],nestedSubagents:true}, { query: true });
     const item = page.items?.find(row=>row.id===id);
     if(!page.ok || !item) throw new Error('无法读取完整输出');
     return item;
   }
 
   async gitStatus(hostId:string, workspaceId:string) {
-    return hostTrpc<Record<'staged'|'unstaged'|'untracked',{path:string}[]>>(hostId,'','git.getStatus',{workspaceId});
+    return hostTrpc<Record<'staged'|'unstaged'|'untracked',{path:string}[]>>(hostId,'','git.getStatus',{workspaceId}, { query: true });
   }
 
   async gitDiff(hostId:string,workspaceId:string,path:string,category:'staged'|'unstaged'){
-    return hostTrpc<{oldFile:{contents:string};newFile:{contents:string}}>(hostId,'','git.getDiff',{workspaceId,path,category});
+    return hostTrpc<{oldFile:{contents:string};newFile:{contents:string}}>(hostId,'','git.getDiff',{workspaceId,path,category}, { query: true });
   }
 
   async cancelApproval(hostId:string, sessionId:string, approvalId:string) {
-    await hostTrpc(hostId,'/chat-v3','respondToApproval',{commandId:createCommandId(),sessionId,approvalId,decision:{type:'cancel'}});
+    await hostTrpc(hostId,'/chat-v3','respondToApproval',{commandId:createCommandId(),sessionId,approvalId,decision:{type:'cancel'}}, { query: false });
   }
 
   async prompt(hostId: string, sessionId: string, text: string, images:ImageAttachment[]=[], clientId=createCommandId()): Promise<void> {
     const attachments = await Promise.all(images.map(async image=>{
       const {attachmentId}=await hostTrpc<{attachmentId:string}>(hostId,'','attachments.upload',{
         data:{kind:'base64',data:image.base64},mediaType:image.mimeType,originalFilename:image.name,
-      });
+      }, { query: false });
       return {type:'attachment',attachmentId,name:image.name,mimeType:image.mimeType,sizeBytes:image.size};
     }));
     await hostTrpc(hostId, '/chat-v3', 'prompt', {
       commandId:clientId, sessionId, clientId,
       content: [...(text ? [{type:'text',text}] : []), ...attachments],
-    });
+    }, { query: false });
   }
 
   async cancelTurn(hostId: string, sessionId: string, turnId: string): Promise<void> {
@@ -559,7 +665,7 @@ export class ControlCloudTransport implements RemoteTransport {
       commandId: createCommandId(),
       sessionId,
       turnId,
-    });
+    }, { query: false });
   }
 
   async respondToApproval(hostId: string, sessionId: string, approvalId: string, optionId: string, _optionKind?: string): Promise<void> {
@@ -571,7 +677,7 @@ export class ControlCloudTransport implements RemoteTransport {
       sessionId,
       approvalId,
       decision: { type: 'option', optionId },
-    });
+    }, { query: false });
   }
 
   async setMode(hostId: string, sessionId: string, modeId: string): Promise<void> {
@@ -579,7 +685,7 @@ export class ControlCloudTransport implements RemoteTransport {
       commandId: createCommandId(),
       sessionId,
       modeId,
-    });
+    }, { query: false });
   }
 
   async setConfigOption(hostId: string, sessionId: string, configId: string, value: string): Promise<void> {
@@ -589,14 +695,124 @@ export class ControlCloudTransport implements RemoteTransport {
       configId,
       value,
       confirm: true,
-    });
+    }, { query: false });
   }
 
   async closeSession(hostId: string, sessionId: string): Promise<void> {
     await hostTrpc(hostId, '/chat-v3', 'closeSession', {
       commandId: createCommandId(),
       sessionId,
-    });
+    }, { query: false });
+  }
+
+  // ── chat-v3 Wave 3 补全 ────────────────────────────────────────────────
+  // Every mutation accepts an optional commandId override: the offline outbox
+  // must replay the ORIGINAL commandId so the host's CommandDedupe (LRU-500
+  // per session) collapses duplicate deliveries instead of double-applying.
+
+  async getQueue(hostId: string, sessionId: string): Promise<CloudQueueState> {
+    return hostTrpc<CloudQueueState>(hostId, '/chat-v3', 'getQueue', { sessionId }, { query: true });
+  }
+
+  async removeQueuedPrompt(hostId: string, sessionId: string, itemId: string, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'removeQueuedPrompt', { commandId, sessionId, itemId }, { query: false });
+  }
+
+  async steerQueuedPrompt(hostId: string, sessionId: string, itemId: string, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'steerQueuedPrompt', { commandId, sessionId, itemId }, { query: false });
+  }
+
+  async updateQueuedPrompt(hostId: string, sessionId: string, itemId: string, content: Array<CloudTextPart | CloudAttachmentPart>, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'updateQueuedPrompt', { commandId, sessionId, itemId, content }, { query: false });
+  }
+
+  async resumeQueue(hostId: string, sessionId: string, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'resumeQueue', { commandId, sessionId }, { query: false });
+  }
+
+  async respondToUsageLimit(hostId: string, sessionId: string, action: CloudUsageLimitAction, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'respondToUsageLimit', { commandId, sessionId, action }, { query: false });
+  }
+
+  async stopBackgroundTask(hostId: string, sessionId: string, taskId: string, commandId = createCommandId()): Promise<boolean> {
+    return hostTrpc<boolean>(hostId, '/chat-v3', 'stopBackgroundTask', { commandId, sessionId, taskId }, { query: false });
+  }
+
+  async steerSubagent(hostId: string, sessionId: string, taskId: string, content: Array<CloudTextPart | CloudAttachmentPart>, commandId = createCommandId()): Promise<{ result: 'steered' | 'finished' }> {
+    return hostTrpc(hostId, '/chat-v3', 'steerSubagent', { commandId, sessionId, taskId, content }, { query: false });
+  }
+
+  async backgroundSubagent(hostId: string, sessionId: string, taskId: string, commandId = createCommandId()): Promise<{ result: 'moved' | 'refused' }> {
+    return hostTrpc(hostId, '/chat-v3', 'backgroundSubagent', { commandId, sessionId, taskId }, { query: false });
+  }
+
+  async respondToApprovalForm(hostId: string, sessionId: string, approvalId: string, values: Record<string, string | string[]>, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'respondToApproval', {
+      commandId,
+      sessionId,
+      approvalId,
+      decision: { type: 'form', values },
+    }, { query: false });
+  }
+
+  async respondToApprovalDecision(hostId: string, sessionId: string, approvalId: string, decision: CloudApprovalDecision, commandId = createCommandId()): Promise<void> {
+    await hostTrpc(hostId, '/chat-v3', 'respondToApproval', {
+      commandId,
+      sessionId,
+      approvalId,
+      decision,
+    }, { query: false });
+  }
+
+  async forkSession(hostId: string, sessionId: string, workspaceId: string, options: { fromItemId?: string; harness?: string } = {}, commandId = createCommandId()): Promise<CloudForkResult | null> {
+    return hostTrpc(hostId, '/chat-v3', 'forkSession', {
+      commandId,
+      sessionId,
+      workspaceId,
+      ...(options.fromItemId ? { fromItemId: options.fromItemId } : {}),
+      ...(options.harness ? { harness: options.harness } : {}),
+    }, { query: false });
+  }
+
+  async rewindSession(hostId: string, sessionId: string, workspaceId: string, input: { itemId: string; prompt: string; handoffPrompt?: string; modeId?: string; modelId?: string }, commandId = createCommandId()): Promise<CloudForkResult> {
+    return hostTrpc(hostId, '/chat-v3', 'rewindSession', {
+      commandId,
+      sessionId,
+      workspaceId,
+      itemId: input.itemId,
+      prompt: input.prompt,
+      ...(input.handoffPrompt ? { handoffPrompt: input.handoffPrompt } : {}),
+      ...(input.modeId ? { modeId: input.modeId } : {}),
+      ...(input.modelId ? { modelId: input.modelId } : {}),
+    }, { query: false });
+  }
+
+  async undoTurnFiles(hostId: string, sessionId: string, workspaceId: string, turnId: string, paths: string[], options: { anchorItemIds?: string[] } = {}, commandId = createCommandId()): Promise<CloudTurnUndoResult> {
+    return hostTrpc(hostId, '/chat-v3', 'undoTurnFiles', {
+      commandId,
+      sessionId,
+      workspaceId,
+      turnId,
+      paths,
+      ...(options.anchorItemIds?.length ? { anchorItemIds: options.anchorItemIds } : {}),
+    }, { query: false });
+  }
+
+  async getTurnChanges(hostId: string, sessionId: string, workspaceId: string, turnId: string, options: { live?: boolean; anchorItemIds?: string[] } = {}): Promise<CloudTurnChanges | null> {
+    return hostTrpc(hostId, '/chat-v3', 'getTurnChanges', {
+      sessionId,
+      workspaceId,
+      turnId,
+      ...(options.live !== undefined ? { live: options.live } : {}),
+      ...(options.anchorItemIds?.length ? { anchorItemIds: options.anchorItemIds } : {}),
+    }, { query: true });
+  }
+
+  async getOutline(hostId: string, sessionId: string, options: { nestedSubagents?: boolean } = {}): Promise<CloudOutlineResult> {
+    return hostTrpc(hostId, '/chat-v3', 'getOutline', {
+      sessionId,
+      ...(options.nestedSubagents !== undefined ? { nestedSubagents: options.nestedSubagents } : {}),
+    }, { query: true });
   }
 
   async renameHost(hostId: string, name: string): Promise<void> {

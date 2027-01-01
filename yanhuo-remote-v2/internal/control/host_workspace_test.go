@@ -68,9 +68,11 @@ type fakeHostWorkspaceService struct {
 	queuePrompts             bool
 	launchDeadSessions       bool
 	failNextCancels          int
+	emitUsage                bool
 	updates                  chan struct{}
 	workspaceRequestCount    int
 	commandResults           map[string]any
+	agentConfigs             []map[string]any
 }
 
 type fakeHostTRPCError struct {
@@ -153,6 +155,18 @@ func (f *fakeHostWorkspaceService) appendTurnLocked(session *fakeHostChatSession
 	}
 	if hostChatTerminalStatus(status) {
 		turn["completedAtMs"] = float64(2000)
+		// When enabled, report realistic per-turn usage exactly the way host
+		// chat-v3 turn events carry it. Tests use this to prove usage flows
+		// from genuine host events into the durable record — never fabricated.
+		if f.emitUsage {
+			turn["usage"] = map[string]any{
+				"inputTokens":       float64(1234),
+				"cachedInputTokens": float64(200),
+				"outputTokens":      float64(56),
+				"costUsd":           float64(0.0123),
+				"granularity":       "turn",
+			}
+		}
 	}
 	if turnError != nil {
 		turn["error"] = map[string]any{"message": turnError.Message, "kind": turnError.Kind}
@@ -613,6 +627,9 @@ func (f *fakeHostWorkspaceService) handleTRPC(procedure string, input map[string
 func (f *fakeHostWorkspaceService) handleTRPCLocked(procedure string, input map[string]any) any {
 	switch procedure {
 	case "settings.agentConfigs.list":
+		if f.agentConfigs != nil {
+			return f.agentConfigs
+		}
 		return []map[string]any{{
 			"id": "config-yanhuo", "presetId": "yanhuo-coder", "iconId": nil, "label": "Yanhuo Coder",
 			"command": "yanhuo-coder-acp", "args": []string{}, "promptTransport": "stdin",
@@ -1414,8 +1431,8 @@ func TestHostWorkspaceTurnExecutesThroughRelayedChatV3(t *testing.T) {
 	}
 	fixture.fake.mu.Unlock()
 	streamQuery, _ := url.ParseQuery(firstStreamQuery)
-	if streamQuery.Get("deltas") != "text" || streamQuery.Get("nestedSubagents") != "1" || streamQuery.Get("token") == "" {
-		t.Fatalf("stream query=%q", firstStreamQuery)
+	if streamQuery.Get("deltas") != "text" || streamQuery.Get("nestedSubagents") != "1" || streamQuery.Get("token") != "" || streamQuery.Get("ticket") != "" {
+		t.Fatalf("stream query=%q (relay credentials must be stripped before forwarding to the host)", firstStreamQuery)
 	}
 	fixture.fake.mu.Lock()
 	methods := append([]string(nil), fixture.fake.httpMethods...)

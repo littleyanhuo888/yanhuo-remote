@@ -302,4 +302,59 @@ describe("Anthropic prompt caching (5.1)", () => {
 		expect(lastUser.content[1]?.type).toBe("text");
 		expect(lastUser.content[1]?.cache_control).toBeUndefined();
 	});
+
+	test("splits a merged task-state user message back into cacheable content and non-cached state blocks", async () => {
+		const seen: Array<Record<string, unknown>> = [];
+		const server = Bun.serve({
+			port: 0,
+			async fetch(req) {
+				seen.push((await req.json()) as Record<string, unknown>);
+				return sseDoneResponse();
+			},
+		});
+		servers.push(server);
+
+		const provider: ProviderConfig = {
+			id: "cache-test-merged",
+			name: "Cache Merged",
+			protocol: "anthropic",
+			baseUrl: `http://127.0.0.1:${server.port}`,
+			apiKey: "test-key",
+			models: [{ id: "claude-test" }],
+			maxRetries: 0,
+		};
+		const capabilities = capabilitiesFor(provider, "claude-test", "off");
+		const http = new ProviderHttpClient({ maxRetries: 0 });
+
+		// The core merged wire format: real user content first, then the separator,
+		// then the volatile runtime state trailing inside the same user message.
+		const mergedContent = "please write the release notes\n\n[Yanhuo task state - ephemeral runtime context]\nvolatile runtime state";
+		await streamAnthropicStep({
+			http,
+			provider,
+			model: "claude-test",
+			reasoningEffort: "off",
+			capabilities,
+			messages: [
+				{ role: "system", content: "You are helpful." },
+				{ role: "user", content: mergedContent, metadata: { taskStateMerged: true } },
+			],
+		});
+
+		expect(seen).toHaveLength(1);
+		const msgs = seen[0]!.messages as Array<{ role: string; content: Array<Record<string, unknown>> }>;
+		const lastUser = msgs[msgs.length - 1]!;
+		expect(lastUser.role).toBe("user");
+		// One user-role wire message (the alternation fix), but the volatile state is
+		// a separate trailing block so cache placement can skip it.
+		expect(lastUser.content).toHaveLength(2);
+		expect(lastUser.content[0]?.type).toBe("text");
+		expect(lastUser.content[0]?.text).toBe("please write the release notes");
+		expect(lastUser.content[1]?.type).toBe("text");
+		expect(String(lastUser.content[1]?.text ?? "")).toContain("[Yanhuo task state");
+		// The cache breakpoint belongs on the stable real content, never on the
+		// volatile state block.
+		expect(lastUser.content[0]?.cache_control).toEqual({ type: "ephemeral" });
+		expect(lastUser.content[1]?.cache_control).toBeUndefined();
+	});
 });

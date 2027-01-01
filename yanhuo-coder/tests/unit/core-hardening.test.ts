@@ -227,4 +227,58 @@ describe("Core streaming activity and compaction accounting", () => {
     expect(session.usage.totalTokens).toBe(165);
     await core.closeAsync();
   });
+
+  test("a no-progress compaction is not repaid every step, and re-arms only after material growth", async () => {
+    const root = tempDir("yc-core-compactmemo-");
+    const cwd = tempDir("yc-core-compactmemo-work-");
+    const store = new SessionStore(path.join(root, "sessions"));
+    const providers: CoreProviderAdapter = {
+      resolveModel: () => model(200),
+      async streamStep() {
+        return result("done", 10, 5);
+      },
+    };
+    const core = coreWith(store, providers, toolsWithDefinitions(async () => ({ output: "ok" })), { autoCompact: true });
+    // Force the borderline-band outcome directly: compact() can return null even
+    // after its paid summarize call when the realized replacement fails to shrink
+    // the input. The economics producing that null are covered by context package
+    // tests; what matters here is the core-level cost control — the null verdict
+    // must not be repurchased on every step while the input is materially unchanged.
+    let compactCalls = 0;
+    const contextManager = (core as unknown as { contextManager: { compact: (...args: unknown[]) => unknown } }).contextManager;
+    contextManager.compact = async () => {
+      compactCalls++;
+      return null;
+    };
+    const session = core.createSession({ cwd });
+    for (let index = 0; index < 12; index++) {
+      store.appendMessage(session, { role: "user", content: `goal ${index} ${"context ".repeat(30)}` });
+      store.appendMessage(session, { role: "assistant", content: `answer ${index} ${"context ".repeat(30)}` });
+    }
+
+    await core.prompt(session.id, "continue");
+    expect(compactCalls).toBe(1);
+    // Small turns keep the conversation in the same structural state: each one
+    // stays far over the compaction threshold, so without the memo every turn
+    // would repay the doomed compaction attempt.
+    for (let index = 0; index < 3; index++) {
+      await core.prompt(session.id, `small ${index}`);
+    }
+    expect(compactCalls).toBe(1);
+    // Once the input grows materially beyond its size at the last failure, the
+    // economics may have flipped — exactly one fresh attempt is allowed.
+    const currentSize = session.messages.reduce((total, message) => total + (message.content?.length ?? 0), 0);
+    await core.prompt(session.id, `big ${"growth ".repeat(Math.ceil(currentSize / 7))}`);
+    expect(compactCalls).toBe(2);
+    // Shrinkage invalidates the verdict: a rewind/checkpoint truncation changes
+    // the foldable mass distribution, and a stale-high baseline must not suppress
+    // a compaction that could now succeed. Rewind removes the tail in-place, so
+    // truncating the live array back to the seed length (still far over the tiny
+    // window's threshold, but well below the growth-phase failure baseline) is
+    // the faithful in-memory simulation of one.
+    session.messages.splice(24);
+    await core.prompt(session.id, "after rewind");
+    expect(compactCalls).toBe(3);
+    await core.closeAsync();
+  });
 });

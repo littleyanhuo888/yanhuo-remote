@@ -1,6 +1,6 @@
-# Yanhuo Coder (v0.2.0)
+# Yanhuo Coder (v0.3.0)
 
-Yanhuo Coder is an independent coding-agent CLI with a shared Agent Core, native ACP v1/v2 stdio server, interactive TUI, local session persistence, workspace tools, permissions, context compaction, subagents, stdio & Streamable HTTP MCP, Skills, Hooks, Memory, and an embeddable SDK/runtime.
+Yanhuo Coder is an independent coding-agent CLI with a shared Agent Core, native ACP v1/v2 stdio server, interactive TUI, local session persistence, workspace tools, permissions, context compaction, subagents, stdio & Streamable HTTP MCP, Skills, Hooks, Memory, and an embeddable SDK/runtime. v0.3.0 adds the session daemon (multi-client attach, approval fanout, idempotent prompts), mid-turn steering, turn workspace checkpoints/rewind, incremental ACP v2 resume, MCP SSE/circuit-breaker hardening, layered token estimation with budget-aligned output folding, and Windows process-tree hardening.
 
 ## Quick start
 
@@ -11,7 +11,7 @@ bun run test
 bun run build
 ```
 
-Full v0.2.0 verification commands:
+Full v0.3.0 verification commands:
 
 ```sh
 bun run test:unit
@@ -86,7 +86,7 @@ Precedence:
 
 Run `yanhuo doctor` to inspect config directory state (existing vs first-run initialized), PATH registration, providers, and session store health.
 
-## Build artifacts (v0.2.0)
+## Build artifacts (v0.3.0)
 
 Each build target writes its own per-target manifest (`dist/<target>/build-manifest.json`) and updates the aggregated `dist/build-manifest.json`:
 

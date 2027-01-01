@@ -87,8 +87,9 @@ func (s *Server) ConfigureChatRelay(hostID, secret string) error {
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"ok": true, "service": "yanhuo-control", "version": ControlPlaneVersion, "mode": string(s.mode)})
+		writeJSON(w, 200, map[string]any{"ok": true, "service": "yanhuo-control", "version": ControlPlaneVersion, "mode": string(s.mode), "draining": s.Draining()})
 	})
+	s.mux.HandleFunc("GET /api/mobile/hosts/{hostId}/diagnostics", s.handleHostDiagnostics)
 	s.mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "database": "ok", "latencyMs": 1})
 	})
@@ -111,6 +112,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/auth/organization/get-active-member", s.handleGetActiveMember)
 	s.mux.HandleFunc("/api/auth/organization/get-active-member-role", s.handleGetActiveMemberRole)
 	s.mux.HandleFunc("/api/auth/organization/set-active", s.handleSetActiveOrganization)
+	s.mux.HandleFunc("/api/automations/webhook/{automationId}", s.handleAutomationWebhook)
 	s.mux.HandleFunc("/api/trpc/", s.handleTRPC)
 	s.mux.HandleFunc("/auth/github/local", s.handleLocalGithubConnect)
 	s.mux.HandleFunc("/v2/control", s.handleRelayControl)
@@ -129,6 +131,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/mobile/release", s.handleMobileRelease)
 	s.mux.HandleFunc("/api/mobile/notify/config", s.handleUserNotifyConfig)
 	s.mux.HandleFunc("/api/mobile/notify/test", s.handleUserNotifyTest)
+	s.mux.HandleFunc("/api/mobile/bot-inbox/dead-letters", s.handleBotInboxDeadLetters)
+	s.mux.HandleFunc("/api/mobile/bot-inbox/dead-letters/{promptId}/replay", s.handleBotInboxDeadLetterReplay)
 	s.mux.HandleFunc("/download/", s.handleDownload)
 }
 
@@ -136,7 +140,7 @@ func (s *Server) authAllowed(r *http.Request) bool {
 	if s.mode != ModeCloud {
 		return true
 	}
-	for _, prefix := range []string{"/api/auth/", "/api/health", "/healthz", "/auth/yanhuo/"} {
+	for _, prefix := range []string{"/api/auth/", "/api/health", "/healthz", "/auth/yanhuo/", "/api/automations/webhook/"} {
 		if strings.HasPrefix(r.URL.Path, prefix) {
 			return true
 		}
@@ -346,6 +350,42 @@ func (s *Server) session(r *http.Request) (*Session, *User, error) {
 			return nil, nil, userErr
 		}
 		return sess, user, nil
+	}
+	if strings.HasPrefix(token, apiKeyTokenPrefix) {
+		// API keys are personal credentials in the upstream contract. The key
+		// itself is not a persisted session row, so project a read-equivalent
+		// session after the constant-time hash/expiry/revocation check.
+		verification, verifyErr := s.auth.VerifyAPIKey(r.Context(), token, "")
+		if verifyErr != nil {
+			return nil, nil, verifyErr
+		}
+		user, userErr := s.auth.UserByID(r.Context(), verification.UserID)
+		if userErr != nil {
+			return nil, nil, userErr
+		}
+		orgs, orgErr := s.auth.OrganizationsForUser(r.Context(), verification.UserID)
+		if orgErr != nil {
+			return nil, nil, orgErr
+		}
+		organizationIDs := make([]string, 0, len(orgs))
+		activeOrganizationID := verification.OrganizationID
+		activeValid := false
+		for _, org := range orgs {
+			organizationIDs = append(organizationIDs, org.ID)
+			if org.ID == activeOrganizationID {
+				activeValid = true
+			}
+		}
+		if !activeValid && len(organizationIDs) > 0 {
+			activeOrganizationID = organizationIDs[0]
+		}
+		now := time.Now().UTC()
+		return &Session{
+			ID: "api-key:" + verification.ID, Token: token, UserID: verification.UserID,
+			ActiveOrganizationID: activeOrganizationID,
+			ExpiresAt:            now.Add(time.Hour), CreatedAt: now, UpdatedAt: now,
+			OrganizationIDs: organizationIDs, Role: "owner", Plan: "pro",
+		}, user, nil
 	}
 	if strings.Count(token, ".") == 2 {
 		if jwtSession, user, jwtErr := s.sessionFromControlJWT(r, token); jwtErr == nil {

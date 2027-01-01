@@ -11,6 +11,10 @@ vi.mock('../lib/transport/cloud', async (original) => ({
   cloudTransport: {
     listHosts: vi.fn(async () => []),
     listSessions: vi.fn(async () => []),
+    listWorkspaces: vi.fn(async () => []),
+    listAgents: vi.fn(async () => []),
+    createSession: vi.fn(async () => ({ sessionId: 's-new' })),
+    getSession: vi.fn(async () => ({ session: null, live: false })),
     subscribeUserEvents: vi.fn(() => () => {}),
     reconnectActiveStreams: vi.fn(),
     getItems: vi.fn(),
@@ -52,17 +56,22 @@ vi.mock('./ChatView', () => ({
     approvalsDisabled,
     onOpenNotifySettings,
     onSend,
+    composerInsertion,
+    onInsertionConsumed,
   }: {
     vm: unknown;
     responding?: boolean;
     approvalsDisabled?: boolean;
     onOpenNotifySettings?: () => void;
     onSend?: (text: string) => void;
+    composerInsertion?: { text: string; nonce: number };
+    onInsertionConsumed?: () => void;
   }) => (
     <div
       data-testid="chat-mock"
       data-responding={String(Boolean(responding))}
       data-approvals-disabled={String(Boolean(approvalsDisabled))}
+      data-insertion-nonce={composerInsertion ? String(composerInsertion.nonce) : ''}
     >
       {JSON.stringify(vm)}
       {onOpenNotifySettings ? (
@@ -75,7 +84,21 @@ vi.mock('./ChatView', () => ({
           发送测试消息
         </button>
       ) : null}
+      {onInsertionConsumed ? (
+        <button type="button" onClick={onInsertionConsumed}>
+          消费插入
+        </button>
+      ) : null}
     </div>
+  ),
+}));
+
+// 文件 sheet mock:无视 open 直接渲染触发钮,把 onInsertPathReference 暴露给测试。
+vi.mock('./CloudFilesSheet', () => ({
+  CloudFilesSheet: ({ onInsertPathReference }: { onInsertPathReference?: (reference: string) => void }) => (
+    <button type="button" data-testid="insert-ref" onClick={() => onInsertPathReference?.('src/foo.ts')}>
+      插入引用
+    </button>
   ),
 }));
 
@@ -419,4 +442,205 @@ test('user events disconnect triggers stream reconnect', async () => {
   expect(onDisconnect).toBeTypeOf('function');
   onDisconnect?.();
   expect(cloudTransport.reconnectActiveStreams).toHaveBeenCalledTimes(1);
+});
+
+
+/* ═══════ Wave 3 lead 集成测试:outbox durable-first / inbox 导航 ═══════ */
+
+test('permanent prompt failure surfaces failed lane and retry reuses the same outbox record', async () => {
+  vi.useFakeTimers();
+  history.replaceState({}, '', '/?hostId=h&sessionId=s');
+  vi.mocked(cloudTransport.getItems).mockResolvedValue({ ok: true, envelopes: [] });
+  const { CloudProcedureMissingError } = await import('../lib/transport/cloud');
+  let calls = 0;
+  const promptMock = vi.fn(async () => {
+    calls += 1;
+    if (calls === 1) {
+      throw new CloudProcedureMissingError('prompt', 'host too old');
+    }
+  });
+  (cloudTransport as unknown as { prompt: typeof promptMock }).prompt = promptMock;
+
+  render(<CloudApp />);
+  await act(async () => {});
+
+  await act(async () => {
+    fireEvent.click(screen.getByText('发送测试消息'));
+  });
+  // 投递失败后 flush 落盘、订阅通知落地需要至少一个 microtask 轮回合。
+  await act(async () => {});
+
+  // 永久性失败:乐观行停靠 failed,重试按钮出现。
+  // (fake timers 下 findBy* 的轮询定时器永不前进,必须用 getBy* 同步查询;
+  // 状态链 enqueue→flush→put→notify→React 全部 microtask 驱动,act 冲洗即可。)
+  await act(async () => {});
+  await act(async () => {});
+  const retry = screen.getByText('发送失败，点此重试');
+  expect(promptMock).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    fireEvent.click(retry);
+  });
+  await act(async () => {});
+  // retry 复用同一 durable 记录(同 clientId)重投——第二次调用即为证明;
+  // 服务端幂等依赖原 commandId/clientId,此处断言重投确实发生且不重复建行。
+  expect(promptMock).toHaveBeenCalledTimes(2);
+  // 成功后记录删除、回声未至前行仍在(sending),失败按钮消失。
+  expect(screen.queryByText('发送失败，点此重试')).toBeNull();
+});
+
+test('transient prompt failure keeps the row sending and auto-replays on recovery flush', async () => {
+  vi.useFakeTimers();
+  history.replaceState({}, '', '/?hostId=h&sessionId=s');
+  vi.mocked(cloudTransport.getItems).mockResolvedValue({ ok: true, envelopes: [] });
+  let calls = 0;
+  const promptMock = vi.fn(async () => {
+    calls += 1;
+    if (calls === 1) {
+      throw new Error('network offline');
+    }
+  });
+  (cloudTransport as unknown as { prompt: typeof promptMock }).prompt = promptMock;
+
+  render(<CloudApp />);
+  await act(async () => {});
+
+  await act(async () => {
+    fireEvent.click(screen.getByText('发送测试消息'));
+  });
+  await act(async () => {});
+  await act(async () => {});
+
+  // 瞬时失败:不停靠 failed(无重试按钮),attempts 已消耗但记录留在 queued。
+  expect(screen.queryByText('发送失败，点此重试')).toBeNull();
+  expect(promptMock).toHaveBeenCalledTimes(1);
+
+  // 10s 延迟重投闭环:timer 触发第二次 flush,网络恢复后自动送达。
+  await act(() => vi.advanceTimersByTimeAsync(10_500));
+  await act(async () => {});
+  expect(promptMock).toHaveBeenCalledTimes(2);
+});
+
+test('inbox strip entry navigates to attention inbox and back preserves deep-link contract', async () => {
+  history.replaceState({}, '', '/');
+  vi.mocked(cloudTransport.listHosts).mockResolvedValue([]);
+  render(<CloudApp />);
+  await act(async () => {});
+
+  fireEvent.click(screen.getByRole('button', { name: '收件箱' }));
+  await act(async () => {});
+
+  expect(window.location.search).toContain('inbox=1');
+  // 收件箱渲染:扫描完成(空主机集)后呈现空态而非崩溃。
+  expect(document.body.textContent).toContain('收件');
+
+  // 深链冷启动:inbox=1 直接进入收件箱。
+  history.replaceState({}, '', '/?inbox=1');
+});
+
+test('cold start with inbox=1 deep link renders attention inbox', async () => {
+  history.replaceState({}, '', '/?inbox=1');
+  vi.mocked(cloudTransport.listHosts).mockResolvedValue([]);
+  render(<CloudApp />);
+  await act(async () => {});
+  await act(async () => {});
+  expect(window.location.search).toContain('inbox=1');
+  // hosts 列表不应渲染(收件箱是唯一主视图)。
+  expect(screen.queryByText('烟火主机')).toBeNull();
+});
+
+test('composer insertion nonces stay monotonic across consume cycles (R3b nonce-reset regression)', async () => {
+  vi.useFakeTimers();
+  history.replaceState({}, '', '/?hostId=h&sessionId=s');
+  vi.mocked(cloudTransport.getItems).mockResolvedValue({ ok: true, envelopes: [] });
+  // 会话须带 scopeId(workspaceId)才会挂载文件 sheet。
+  vi.mocked(cloudTransport.listSessions).mockResolvedValue([
+    { sessionId: 's', scopeId: 'w1', status: 'running', updatedAt: 1 },
+  ] as unknown as Awaited<ReturnType<typeof cloudTransport.listSessions>>);
+
+  render(<CloudApp />);
+  await act(async () => {});
+  await act(async () => {});
+
+  const insert = screen.getByTestId('insert-ref');
+  const chat = screen.getByTestId('chat-mock');
+
+  // 第一次插入:nonce 1。
+  await act(async () => {
+    fireEvent.click(insert);
+  });
+  expect(chat.dataset.insertionNonce).toBe('1');
+
+  // composer 消费后上层清除 insertion(state 归 undefined)。
+  await act(async () => {
+    fireEvent.click(screen.getByText('消费插入'));
+  });
+  expect(chat.dataset.insertionNonce).toBe('');
+
+  // 第二次插入:nonce 必须是 2——若重置回 1,同一 composer 实例的
+  // consumedInsertionRef 仍为 1,插入会被当成已消费静默丢弃(R3b 验证轮揭发)。
+  await act(async () => {
+    fireEvent.click(insert);
+  });
+  expect(chat.dataset.insertionNonce).toBe('2');
+});
+
+test('new cloud session lists ACP agents including custom ACP and sends harness plus agentConfigId', async () => {
+  history.replaceState({}, '', '/?hostId=h');
+  vi.mocked(cloudTransport.listHosts).mockResolvedValue([
+    { hostId: 'h', id: 'h', name: 'PC', online: true, organizationId: 'org' },
+  ]);
+  vi.mocked(cloudTransport.listSessions).mockResolvedValue([]);
+  vi.mocked(cloudTransport.listWorkspaces).mockResolvedValue([{ id: 'w1', name: 'demo' }]);
+  vi.mocked(cloudTransport.listAgents).mockResolvedValue([
+    { id: 'claude', label: 'Claude', harness: 'claude-acp', available: true },
+    { id: 'yanhuo-coder', label: 'Yanhuo Coder', harness: 'yanhuo-coder-acp', available: true },
+    {
+      id: 'cfg-custom',
+      label: 'Third Party',
+      harness: 'custom-acp:cfg-custom',
+      agentConfigId: 'cfg-custom',
+      custom: true,
+      available: true,
+    },
+    {
+      id: 'cfg-missing',
+      label: 'Broken ACP',
+      harness: 'custom-acp:cfg-missing',
+      agentConfigId: 'cfg-missing',
+      custom: true,
+      available: false,
+      unavailableReason: 'command not found',
+    },
+  ]);
+  vi.mocked(cloudTransport.createSession).mockResolvedValue({ sessionId: 's-new' });
+  vi.mocked(cloudTransport.getSession).mockResolvedValue({
+    session: { sessionId: 's-new', scopeId: 'w1', harness: 'custom-acp:cfg-custom', status: 'idle', updatedAt: 1, live: true },
+    live: true,
+  });
+  vi.mocked(cloudTransport.getItems).mockResolvedValue({ ok: true, envelopes: [] });
+
+  render(<CloudApp />);
+  await act(async () => {});
+  await act(async () => {});
+
+  fireEvent.click(screen.getByRole('button', { name: '新建会话' }));
+  await act(async () => {});
+  await act(async () => {});
+
+  const agentSelect = screen.getByLabelText('代理') as HTMLSelectElement;
+  expect(agentSelect.value).toBe('yanhuo-coder');
+  expect(screen.getByRole('option', { name: /Claude/ }).textContent).toContain('Claude');
+  expect(screen.getByRole('option', { name: /Third Party/ }).textContent).toContain('自定义 ACP');
+  expect(screen.getByRole('option', { name: /Broken ACP/ }).textContent).toContain('不可用：command not found');
+  expect((screen.getByRole('option', { name: /Broken ACP/ }) as HTMLOptionElement).disabled).toBe(true);
+  expect(screen.queryByRole('option', { name: /claude-code/ })).toBeNull();
+
+  fireEvent.change(agentSelect, { target: { value: 'cfg-custom' } });
+  await act(async () => {});
+  fireEvent.click(screen.getByRole('button', { name: '创建会话' }));
+  await act(async () => {});
+  await act(async () => {});
+
+  expect(cloudTransport.createSession).toHaveBeenCalledWith('h', 'w1', 'custom-acp:cfg-custom', 'cfg-custom');
 });

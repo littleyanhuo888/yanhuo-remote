@@ -151,7 +151,7 @@ func TestBotExecutionTargetProbeReportsMissingSSH(t *testing.T) {
 }
 
 func TestAgentTurnRowsIncludeExecutionMetadata(t *testing.T) {
-	server, _, agentID := newBotTestServer(t)
+	server, userID, agentID := newBotTestServer(t)
 	var orgID string
 	if err := server.auth.db.QueryRowContext(context.Background(), `SELECT organization_id FROM agents WHERE id=?`, agentID).Scan(&orgID); err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestAgentTurnRowsIncludeExecutionMetadata(t *testing.T) {
 	now := nowMillis()
 	sessionID := "session-execution-metadata"
 	turnID := "turn-execution-metadata"
-	if _, err := server.auth.db.ExecContext(context.Background(), `INSERT INTO agent_sessions(id,organization_id,agent_id,kind,created_at,last_activity_at) VALUES(?,?,?,?,?,?)`, sessionID, orgID, agentID, "dm", now, now); err != nil {
+	if _, err := server.auth.db.ExecContext(context.Background(), `INSERT INTO agent_sessions(id,organization_id,agent_id,kind,user_id,created_at,last_activity_at) VALUES(?,?,?,?,?,?,?)`, sessionID, orgID, agentID, "dm", userID, now, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := server.auth.db.ExecContext(context.Background(), `INSERT INTO agent_turns(id,organization_id,agent_id,session_id,prompt_id,status,input_text,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`, turnID, orgID, agentID, sessionID, "prompt-execution-metadata", "completed", "inspect", now, now); err != nil {
@@ -180,7 +180,7 @@ func TestAgentTurnRowsIncludeExecutionMetadata(t *testing.T) {
 		ExecutorKind: "go-bot-tools",
 		ModelID:      "test-model",
 	})
-	rows, err := server.agentTurnRows(context.Background(), agentID, 10, false)
+	rows, err := server.agentTurnRows(context.Background(), userID, agentID, 10, false)
 	if err != nil {
 		t.Fatal(err)
 	}

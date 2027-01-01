@@ -15,10 +15,14 @@ import {
   type PermissionMode,
   type ReasoningEffort,
   type SessionRecord,
+  type UserContentPart,
+  userContentText,
 } from "../../../packages/shared/src/index";
+import { parseAcpPromptContent, PromptImageError } from "./promptImages";
 import type { AgentCore, PermissionDecision, PermissionRequestInput } from "../../../packages/core/src/index";
 import { estimateMessageTokens } from "../../../packages/context/src/index";
 import type { McpDiscoveryResult, McpServerConfig as McpClientServerConfig } from "../../../packages/mcp/src/index";
+import type { StoredSessionEvent } from "../../../packages/sessions/src/index";
 
 export interface SelectOption {
   value: string;
@@ -32,19 +36,46 @@ export interface AcpModelGroup {
   options: Array<{ value: string; name: string; description?: string }>;
 }
 
+type MaybePromise<T> = T | Promise<T>;
+
+/** AgentCore-compatible surface used by ACP. Daemon-backed facades may perform
+ * durable/control-plane operations over async RPC, while the embedded direct
+ * core remains synchronous. */
+export interface AcpCoreRuntime {
+  onEvent: AgentCore["onEvent"];
+  cancel(sessionId: string): MaybePromise<ReturnType<AgentCore["cancel"]>>;
+  close(): void;
+  closeAsync?(): Promise<void>;
+  loadSession(...args: Parameters<AgentCore["loadSession"]>): MaybePromise<ReturnType<AgentCore["loadSession"]>>;
+  journalLastSeq(...args: Parameters<AgentCore["journalLastSeq"]>): MaybePromise<ReturnType<AgentCore["journalLastSeq"]>>;
+  readEventsSince(...args: Parameters<AgentCore["readEventsSince"]>): MaybePromise<ReturnType<AgentCore["readEventsSince"]>>;
+  listSessions(...args: Parameters<AgentCore["listSessions"]>): MaybePromise<ReturnType<AgentCore["listSessions"]>>;
+  getSession(...args: Parameters<AgentCore["getSession"]>): ReturnType<AgentCore["getSession"]>;
+  forkSession(...args: Parameters<AgentCore["forkSession"]>): MaybePromise<ReturnType<AgentCore["forkSession"]>>;
+  prompt(...args: Parameters<AgentCore["prompt"]>): ReturnType<AgentCore["prompt"]>;
+  sessionDir?(sessionId: string): string;
+  steer(...args: Parameters<AgentCore["steer"]>): MaybePromise<ReturnType<AgentCore["steer"]>>;
+  setMode(...args: Parameters<AgentCore["setMode"]>): MaybePromise<ReturnType<AgentCore["setMode"]>>;
+  setModel(...args: Parameters<AgentCore["setModel"]>): MaybePromise<ReturnType<AgentCore["setModel"]>>;
+  setEffort(...args: Parameters<AgentCore["setEffort"]>): MaybePromise<ReturnType<AgentCore["setEffort"]>>;
+}
+
 export interface AcpRuntimeAdapter {
-  core: AgentCore;
+  core: AcpCoreRuntime;
   defaultCwd?: string;
-  createSession(input: { cwd: string }): SessionRecord;
+  createSession(input: { cwd: string }): SessionRecord | Promise<SessionRecord>;
   modelOptions(): AcpModelGroup[];
   effortsForSession(session: SessionRecord): ReasoningEffort[];
   prepareTools?: () => Promise<void>;
   registerSessionMcpServers?(sessionId: string, configs: McpClientServerConfig[]): Promise<McpDiscoveryResult>;
-  sessionMcpServerConfigs?(sessionId: string): McpClientServerConfig[];
+  sessionMcpServerConfigs?(sessionId: string): McpClientServerConfig[] | Promise<McpClientServerConfig[]>;
   close?: () => Promise<void>;
   protocolVersion?: number;
   agentName?: string;
   agentVersion?: string;
+  /** True when this stdio server is a thin client of the persistent yanhuo daemon. */
+  daemonBacked?: boolean;
+  sessionDir?(sessionId: string): string;
 }
 
 type JsonRpcId = string | number | null;
@@ -101,10 +132,11 @@ function toolKind(name: string, input: Record<string, unknown>): string {
   return "read";
 }
 
-function usageForAcp(usage: { inputTokens: number; outputTokens: number; cachedReadTokens?: number; cachedWriteTokens?: number }) {
+function usageForAcp(usage: { inputTokens: number; outputTokens: number; totalTokens?: number; cachedReadTokens?: number; cachedWriteTokens?: number }) {
   return {
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
+    totalTokens: usage.totalTokens ?? usage.inputTokens + usage.outputTokens,
     ...(usage.cachedReadTokens ? { cachedReadTokens: usage.cachedReadTokens } : {}),
     ...(usage.cachedWriteTokens ? { cachedWriteTokens: usage.cachedWriteTokens } : {}),
     granularity: "turn",
@@ -137,12 +169,12 @@ function acpMcpServerConfigs(input: unknown): McpClientServerConfig[] {
     const type = rawType || (hasUrl ? "http" : "stdio");
     const name = String(row.name ?? "").trim();
     if (!name) throw new Error(`MCP server entry at index ${index} has no name`);
-    if (type === "http" || type === "streamable-http") {
-      if (!hasUrl) throw new Error(`HTTP MCP server ${name} has no url`);
+    if (type === "http" || type === "streamable-http" || type === "sse") {
+      if (!hasUrl) throw new Error(`${type === "sse" ? "legacy SSE" : "HTTP"} MCP server ${name} has no url`);
       const headers = acpStringMap(row.headers);
       return {
         name,
-        type: type === "streamable-http" ? "streamable-http" : "http",
+        type: type === "streamable-http" ? "streamable-http" : type === "sse" ? "sse" : "http",
         url: String(row.url),
         ...(Object.keys(headers).length ? { headers } : {}),
         clientInfo: { name: "yanhuo-coder", version: YANHUO_VERSION },
@@ -167,12 +199,93 @@ function acpMcpServerConfigs(input: unknown): McpClientServerConfig[] {
 
 const VALID_EFFORTS = new Set<ReasoningEffort>(["off", "low", "medium", "high", "xhigh", "max"]);
 
+interface ResumeCursor {
+  provided: boolean;
+  valid: boolean;
+  afterSeq?: number;
+}
+
+function validSeq(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function cursorFromValue(value: unknown): ResumeCursor | null {
+  if (value === undefined) return null;
+  const direct = validSeq(value);
+  if (direct !== null) return { provided: true, valid: true, afterSeq: direct };
+  if (isObjectRecord(value)) {
+    const candidate = validSeq(value.afterSeq) ?? validSeq(value.seq) ?? validSeq(value.lastSeq) ?? validSeq(value.journalSeq);
+    if (candidate !== null) return { provided: true, valid: true, afterSeq: candidate };
+    return { provided: true, valid: false };
+  }
+  return { provided: true, valid: false };
+}
+
+function extractResumeCursor(params: Record<string, unknown>): ResumeCursor {
+  const direct = cursorFromValue(params.afterSeq);
+  if (direct) return direct;
+  const topLevel = cursorFromValue(params.cursor);
+  if (topLevel) return topLevel;
+  const meta = isObjectRecord(params._meta) ? params._meta : {};
+  const yanhuo = isObjectRecord(meta.yanhuo) ? meta.yanhuo : {};
+  const metaCursor = cursorFromValue(yanhuo.cursor) ?? cursorFromValue(meta.cursor);
+  if (metaCursor) return metaCursor;
+  return { provided: false, valid: false };
+}
+
+function idempotencyKeyFromParams(params: Record<string, unknown>): string | undefined {
+  if (typeof params.idempotencyKey === "string" && params.idempotencyKey.trim()) return params.idempotencyKey;
+  const meta = isObjectRecord(params._meta) ? params._meta : {};
+  const yanhuo = isObjectRecord(meta.yanhuo) ? meta.yanhuo : {};
+  if (typeof yanhuo.idempotencyKey === "string" && yanhuo.idempotencyKey.trim()) return yanhuo.idempotencyKey;
+  if (typeof meta.idempotencyKey === "string" && meta.idempotencyKey.trim()) return meta.idempotencyKey;
+  return undefined;
+}
+
+function steeringMetaFromParams(params: Record<string, unknown>): Record<string, unknown> {
+  const meta = isObjectRecord(params._meta) ? params._meta : {};
+  const yanhuo = isObjectRecord(meta.yanhuo) ? meta.yanhuo : {};
+  const metaSteering = meta.steering === true ? { midTurn: true } : isObjectRecord(meta.steering) ? meta.steering : {};
+  const yanhuoSteering = yanhuo.steering === true ? { midTurn: true } : isObjectRecord(yanhuo.steering) ? yanhuo.steering : {};
+  const topSteering = params.steering === true ? { midTurn: true } : isObjectRecord(params.steering) ? params.steering : {};
+  const steer = params.steer === true ? { midTurn: true } : isObjectRecord(params.steer) ? params.steer : {};
+  return { ...metaSteering, ...yanhuoSteering, ...topSteering, ...steer };
+}
+
+function expectedTurnIdFromParams(params: Record<string, unknown>): string | undefined {
+  if (typeof params.expectedTurnId === "string" && params.expectedTurnId) return params.expectedTurnId;
+  const steering = steeringMetaFromParams(params);
+  for (const key of ["expectedTurnId", "turnId", "steerTurnId"]) {
+    if (typeof steering[key] === "string" && steering[key]) return steering[key] as string;
+  }
+  return undefined;
+}
+
+function explicitSteeringRequested(params: Record<string, unknown>): boolean {
+  if (params.steer === true || params.steering === true || isObjectRecord(params.steer) || isObjectRecord(params.steering)) return true;
+  const meta = isObjectRecord(params._meta) ? params._meta : {};
+  const yanhuo = isObjectRecord(meta.yanhuo) ? meta.yanhuo : {};
+  // The presence of a steering object in either supported metadata namespace is
+  // itself explicit intent; do not require one particular boolean spelling.
+  if (meta.steering === true || isObjectRecord(meta.steering) || yanhuo.steering === true || isObjectRecord(yanhuo.steering)) return true;
+  const steering = steeringMetaFromParams(params);
+  return steering.midTurn === true || steering.midTurnInjection === true || steering.inject === true || steering.injection === true || steering.injectMidTurn === true
+    || typeof steering.expectedTurnId === "string" || typeof steering.turnId === "string" || typeof steering.steerTurnId === "string";
+}
+
 export class AcpServer {
   private readonly runtime: AcpRuntimeAdapter;
   private readonly pending = new Map<JsonRpcId, PendingServerRequest>();
   private readonly sessions = new Set<string>();
   private readonly queuedMessageIds = new Map<string, string[]>();
   private readonly activeMessageIds = new Map<string, string>();
+  private readonly echoedSteeringInjectionIds = new Set<string>();
+  // Terminal state_updates already emitted per logical prompt echo, keyed by
+  // `sessionId:messageId`. A turn failure can otherwise surface twice for the
+  // same echo: once from the forwarded turn.failed event and once from the
+  // insertion path catching the prompt promise rejection. The set is pruned on
+  // every insertion so it cannot grow unboundedly across a long-lived session.
+  private readonly terminalUpdatesEmitted = new Set<string>();
   private nextRequestId = 1;
   private initialized = false;
   private clientCapabilities: Record<string, unknown> = {};
@@ -210,7 +323,12 @@ export class AcpServer {
     this.shutdownStarted = true;
     this.closed = true;
     this.unsubscribe?.();
-    for (const sessionId of this.sessions) this.runtime.core.cancel(sessionId);
+    // Direct ACP owns the embedded core and must cancel work before process exit.
+    // Daemon-backed ACP is only an attach client: its stdio lifecycle must not
+    // interrupt turns owned by the persistent daemon.
+    if (!this.runtime.daemonBacked) {
+      for (const sessionId of this.sessions) void this.runtime.core.cancel(sessionId);
+    }
     try {
       if (this.runtime.close) {
         await Promise.race([
@@ -246,6 +364,28 @@ export class AcpServer {
 
   private emitSessionUpdate(sessionId: string, update: Record<string, unknown>): void {
     this.notify("session/update", { sessionId, update });
+  }
+
+  /**
+   * Emit a terminal (idle) state_update at most once per logical prompt echo.
+   * Returns true when this call was the emitter; false when a terminal update
+   * for the same messageId already went out, in which case nothing is sent.
+   */
+  private emitTerminalStateUpdateOnce(sessionId: string, messageId: string | undefined, update: Record<string, unknown>): boolean {
+    if (!messageId) {
+      this.emitSessionUpdate(sessionId, update);
+      return true;
+    }
+    const key = `${sessionId}:${messageId}`;
+    if (this.terminalUpdatesEmitted.has(key)) return false;
+    this.terminalUpdatesEmitted.add(key);
+    // Bound the set: terminals for ancient echoes never need re-suppression.
+    if (this.terminalUpdatesEmitted.size > 512) {
+      const oldest = this.terminalUpdatesEmitted.values().next().value;
+      if (oldest !== undefined) this.terminalUpdatesEmitted.delete(oldest);
+    }
+    this.emitSessionUpdate(sessionId, update);
+    return true;
   }
 
   private handleLine(line: string): void {
@@ -345,9 +485,11 @@ export class AcpServer {
         return this.sessionFork(params, afterSend);
       case "session/prompt":
         return this.sessionPrompt(params);
+      case "_session/steering":
+        return this.sessionSteering(params);
       case "session/cancel": {
         const sessionId = String(params.sessionId ?? "");
-        this.runtime.core.cancel(sessionId);
+        await this.runtime.core.cancel(sessionId);
         return {};
       }
       case "session/set_mode":
@@ -369,8 +511,8 @@ export class AcpServer {
     this.initialized = true;
     const capabilities = {
       loadSession: true,
-      promptCapabilities: { image: false, audio: false, embeddedContext: true },
-      mcpCapabilities: { http: true, sse: false },
+      promptCapabilities: { image: true, audio: false, embeddedContext: true },
+      mcpCapabilities: { http: true, sse: true },
       session: {
         list: {},
         resume: {},
@@ -393,15 +535,19 @@ export class AcpServer {
       authMethods: [],
       _meta: {
         steering: {
-          supported: false,
-          midTurnInjection: false,
+          supported: true,
+          midTurnInjection: true,
           queuedTurnBoundary: true,
         },
         prompt: {
           insertion: this.negotiatedVersion >= 2,
           queuedSteering: true,
         },
-        yanhuo: { implementation: "native-agent-core" },
+        yanhuo: {
+          implementation: "native-agent-core",
+          incrementalResume: { afterSeq: true, cursor: true },
+          daemon: { available: this.runtime.daemonBacked === true, version: YANHUO_VERSION },
+        },
       },
     };
   }
@@ -464,7 +610,7 @@ export class AcpServer {
     const cwd = normalizeCwd(typeof params.cwd === "string" ? params.cwd : this.runtime.defaultCwd);
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(`working directory does not exist: ${cwd}`);
     const mcpConfigs = acpMcpServerConfigs(params.mcpServers);
-    const session = this.runtime.createSession({ cwd });
+    const session = await this.runtime.createSession({ cwd });
     this.sessions.add(session.id);
     await this.installSessionMcp(session.id, mcpConfigs);
     return this.sessionResult(session);
@@ -477,21 +623,61 @@ export class AcpServer {
     const sessionId = String(params.sessionId ?? "");
     const cwd = normalizeCwd(typeof params.cwd === "string" ? params.cwd : this.runtime.defaultCwd);
     const mcpConfigs = acpMcpServerConfigs(params.mcpServers);
-    const session = this.runtime.core.loadSession(sessionId, { cwd });
+    const session = await this.runtime.core.loadSession(sessionId, { cwd });
     if (!session) throw Object.assign(new Error("session not found"), { code: -32002 });
     this.sessions.add(session.id);
     await this.installSessionMcp(session.id, mcpConfigs);
+
+    const requestedCursor = extractResumeCursor(params);
+    // Daemon-backed facades may implement these methods asynchronously, while
+    // the direct embedded AgentCore is synchronous. Only yield for a real
+    // thenable: an unnecessary await in the direct path can interleave new turn
+    // events between the high-water read and replay and make the returned cursor
+    // skip events the client has not seen.
+    const latestSeqValue = this.runtime.core.journalLastSeq(session.id) as number | Promise<number>;
+    const latestSeq = typeof (latestSeqValue as Promise<number>)?.then === "function" ? await latestSeqValue : latestSeqValue as number;
+    let incremental = false;
+    let events: StoredSessionEvent[] = [];
+    let cursorSeq = latestSeq;
+    if (requestedCursor.provided && requestedCursor.valid && requestedCursor.afterSeq !== undefined && requestedCursor.afterSeq <= latestSeq) {
+      const tailValue = this.runtime.core.readEventsSince(session.id, requestedCursor.afterSeq) as ReturnType<AgentCore["readEventsSince"]> | Promise<ReturnType<AgentCore["readEventsSince"]>>;
+      const tail = typeof (tailValue as Promise<ReturnType<AgentCore["readEventsSince"]>>)?.then === "function" ? await tailValue : tailValue as ReturnType<AgentCore["readEventsSince"]>;
+      if (tail.contiguous) {
+        incremental = true;
+        events = tail.events;
+        cursorSeq = tail.latestSeq;
+      }
+    }
+
     // Keep replay BEFORE the response for session/load and session/resume:
     // clients (including Paradev AcpAdapter: acpAdapter.ts:1319-1384) hold
     // `replaying = true` only while the request is in flight and finalize/flush
     // replay state in `finally` as soon as the response arrives.
-    this.replay(session);
-    return legacyLoad && this.negotiatedVersion < 2 ? null : this.sessionResult(session);
+    if (incremental) this.replayEvents(session, events);
+    else this.replay(session);
+
+    if (legacyLoad && this.negotiatedVersion < 2) return null;
+    const base = this.sessionResult(session) as Record<string, unknown>;
+    const baseMeta = isObjectRecord(base._meta) ? base._meta : {};
+    const baseYanhuo = isObjectRecord(baseMeta.yanhuo) ? baseMeta.yanhuo : {};
+    return {
+      ...base,
+      _meta: {
+        ...baseMeta,
+        yanhuo: {
+          ...baseYanhuo,
+          cursor: incremental
+            ? { lastSeq: cursorSeq, incremental: true }
+            : { lastSeq: latestSeq, incremental: false, fallback: "full_replay" },
+        },
+      },
+    };
   }
 
-  private sessionList(params: Record<string, unknown>) {
+  private async sessionList(params: Record<string, unknown>) {
     const cwd = normalizeCwd(typeof params.cwd === "string" ? params.cwd : this.runtime.defaultCwd);
-    const sessions = this.runtime.core.listSessions(cwd).map((session) => ({
+    const rows = await this.runtime.core.listSessions(cwd);
+    const sessions = rows.map((session) => ({
       sessionId: session.sessionId,
       cwd: session.cwd,
       title: session.title || null,
@@ -500,9 +686,9 @@ export class AcpServer {
     return { sessions, nextCursor: null };
   }
 
-  private sessionOptions(params: Record<string, unknown>) {
+  private async sessionOptions(params: Record<string, unknown>) {
     const sessionId = String(params.sessionId ?? "");
-    const session = this.runtime.core.getSession(sessionId);
+    const session = await this.runtime.core.getSession(sessionId);
     if (!session) throw Object.assign(new Error("session not found"), { code: -32002 });
     return { configOptions: this.configOptions(session) };
   }
@@ -520,8 +706,10 @@ export class AcpServer {
     const upToMessageId = typeof forkPoint.messageId === "string" && forkPoint.messageId ? forkPoint.messageId : undefined;
     const mcpConfigs = Array.isArray(params.mcpServers)
       ? acpMcpServerConfigs(params.mcpServers)
-      : this.runtime.sessionMcpServerConfigs?.(sessionId) ?? [];
-    const fork = this.runtime.core.forkSession(sessionId, {
+      : this.runtime.sessionMcpServerConfigs
+        ? await this.runtime.sessionMcpServerConfigs(sessionId)
+        : [];
+    const fork = await this.runtime.core.forkSession(sessionId, {
       cwd,
       ...(upToMessageId ? { upToMessageId } : {}),
     });
@@ -533,13 +721,20 @@ export class AcpServer {
 
   private async sessionPrompt(params: Record<string, unknown>) {
     const sessionId = String(params.sessionId ?? "");
-    const session = this.runtime.core.getSession(sessionId);
+    const session = await this.runtime.core.getSession(sessionId);
     if (!session) throw Object.assign(new Error("unknown session"), { code: -32002 });
-    const text = contentText(params.prompt);
-    if (!text) return { stopReason: "end_turn" };
-    if (this.negotiatedVersion >= 2) return this.sessionPromptInsertion(sessionId, text);
+    const parsed = this.parsePromptOrThrow(session, params.prompt);
+    if (!parsed.text && !parsed.hasImages) return { stopReason: "end_turn" };
+    const idempotencyKey = idempotencyKeyFromParams(params);
+    if (this.negotiatedVersion >= 2) {
+      if (explicitSteeringRequested(params)) return this.sessionPromptSteering(sessionId, parsed.text, params, idempotencyKey);
+      return this.sessionPromptInsertion(sessionId, parsed.text, idempotencyKey, parsed);
+    }
     await this.runtime.prepareTools?.();
-    const result = await this.runtime.core.prompt(sessionId, text);
+    const result = await this.runtime.core.prompt(sessionId, parsed.text, {
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+      ...(parsed.hasImages ? { contentParts: parsed.parts } : {}),
+    });
     if (result.stopReason === "error") {
       throw Object.assign(new Error(result.error || "agent turn failed"), { code: -32603 });
     }
@@ -551,7 +746,105 @@ export class AcpServer {
     };
   }
 
-  private sessionPromptInsertion(sessionId: string, text: string) {
+  private async sessionSteering(params: Record<string, unknown>) {
+    const sessionId = String(params.sessionId ?? "");
+    const session = await this.runtime.core.getSession(sessionId);
+    if (!session) throw Object.assign(new Error("unknown session"), { code: -32002 });
+    const text = contentText(params.prompt) || (typeof params.text === "string" ? params.text.trim() : "");
+    if (!text) throw Object.assign(new Error("steering prompt text is required"), { code: -32602 });
+    const expectedTurnId = expectedTurnIdFromParams(params);
+    const steered = await this.runtime.core.steer(sessionId, text, {
+      ...(expectedTurnId ? { expectedTurnId } : {}),
+      queueWhenIdle: false,
+    });
+    if (steered.status === "stale_turn") {
+      return {
+        outcome: "staleTurn",
+        status: steered.status,
+        injectionId: steered.injectionId,
+        ...(steered.activeTurnId ? { turnId: steered.activeTurnId } : {}),
+      };
+    }
+    if (steered.status === "no_active_turn") {
+      return { outcome: "promptRequired", status: steered.status };
+    }
+    return {
+      outcome: "injected",
+      status: steered.status,
+      injectionId: steered.injectionId,
+      ...(steered.activeTurnId ? { turnId: steered.activeTurnId } : {}),
+    };
+  }
+
+  private async sessionPromptSteering(sessionId: string, text: string, params: Record<string, unknown>, idempotencyKey?: string) {
+    const expectedTurnId = expectedTurnIdFromParams(params);
+    const steered = await this.runtime.core.steer(sessionId, text, {
+      ...(expectedTurnId ? { expectedTurnId } : {}),
+      queueWhenIdle: false,
+    });
+    if (steered.status === "stale_turn") {
+      return {
+        outcome: "staleTurn",
+        status: steered.status,
+        injectionId: steered.injectionId,
+        ...(steered.activeTurnId ? { turnId: steered.activeTurnId } : {}),
+      };
+    }
+    if (steered.status === "no_active_turn") {
+      // v2 clients historically use session/prompt as a queued insertion API.
+      // If an explicitly steered request loses the idle race, preserve that
+      // backward-compatible behavior instead of dropping the user's text.
+      const queued = this.sessionPromptInsertion(sessionId, text, idempotencyKey) as { messageId?: string };
+      return {
+        ...queued,
+        outcome: "queuedTurnBoundary",
+        // core.steer(queueWhenIdle:false) deliberately did not accept or persist
+        // the steering injection in this idle race. Do not expose its unused
+        // injectionId as if a durable steering item existed; the fallback is a
+        // normal queued user prompt for v2 backward compatibility.
+        _meta: { steering: { status: "queued_for_next_turn" } },
+      };
+    }
+    const messageId = randomId("user", 6);
+    this.echoedSteeringInjectionIds.add(steered.injectionId);
+    this.emitSessionUpdate(sessionId, {
+      sessionUpdate: "user_message",
+      messageId,
+      content: [{ type: "text", text }],
+      _meta: {
+        steering: true,
+        injectionId: steered.injectionId,
+        ...(steered.activeTurnId ? { turnId: steered.activeTurnId } : {}),
+      },
+    });
+    return {
+      messageId,
+      outcome: "injected",
+      _meta: {
+        steering: {
+          status: steered.status,
+          injectionId: steered.injectionId,
+          ...(steered.activeTurnId ? { turnId: steered.activeTurnId } : {}),
+        },
+      },
+    };
+  }
+
+  private parsePromptOrThrow(session: SessionRecord, prompt: unknown) {
+    const sessionDir = this.runtime.sessionDir?.(session.id) ?? this.runtime.core.sessionDir?.(session.id);
+    if (!sessionDir) {
+      const text = contentText(prompt);
+      return { text, parts: [] as UserContentPart[], hasImages: false, echoContent: text ? [{ type: "text", text }] : [] };
+    }
+    try {
+      return parseAcpPromptContent(prompt, { cwd: session.cwd, sessionDir });
+    } catch (error) {
+      if (error instanceof PromptImageError) throw error;
+      throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), { code: -32602 });
+    }
+  }
+
+  private sessionPromptInsertion(sessionId: string, text: string, idempotencyKey?: string, parsed?: { parts: UserContentPart[]; hasImages: boolean; echoContent: Array<Record<string, unknown>> }) {
     const messageId = randomId("user", 6);
     const queue = this.queuedMessageIds.get(sessionId) ?? [];
     queue.push(messageId);
@@ -559,13 +852,10 @@ export class AcpServer {
     this.emitSessionUpdate(sessionId, {
       sessionUpdate: "user_message",
       messageId,
-      content: [{ type: "text", text }],
+      content: parsed?.echoContent?.length ? parsed.echoContent : [{ type: "text", text }],
     });
     const turn = (async () => {
-      try {
-        await this.runtime.prepareTools?.();
-        await this.runtime.core.prompt(sessionId, text);
-      } catch (error) {
+      const cleanupMessageTracking = () => {
         const pendingQueue = this.queuedMessageIds.get(sessionId);
         if (pendingQueue) {
           const idx = pendingQueue.indexOf(messageId);
@@ -573,8 +863,38 @@ export class AcpServer {
           if (!pendingQueue.length) this.queuedMessageIds.delete(sessionId);
         }
         if (this.activeMessageIds.get(sessionId) === messageId) this.activeMessageIds.delete(sessionId);
+      };
+      try {
+        await this.runtime.prepareTools?.();
+        const result = await this.runtime.core.prompt(sessionId, text, {
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+          ...(parsed?.hasImages ? { contentParts: parsed.parts } : {}),
+        });
+        if ((result as { deduplicated?: unknown } | undefined)?.deduplicated === true) {
+          // The idempotency key hit a prior execution: no new turn.started will
+          // ever pair this retry's queued message id. Releasing it here keeps the
+          // echo queue aligned with real turns; the terminal state_update closes
+          // the loop for clients tracking this message id, mirroring the original
+          // turn's outcome instead of re-running it.
+          if (this.closed) return;
+          cleanupMessageTracking();
+          this.emitTerminalStateUpdateOnce(sessionId, messageId, {
+            sessionUpdate: "state_update",
+            state: "idle",
+            stopReason: result.stopReason,
+            ...(result.error ? { error: { message: result.error } } : {}),
+            _meta: {
+              messageId,
+              deduplicated: true,
+              ...((result as { turnId?: unknown }).turnId ? { turnId: (result as { turnId?: string }).turnId } : {}),
+            },
+          });
+        }
+      } catch (error) {
+        if (this.closed) return;
+        cleanupMessageTracking();
         process.stderr.write(`[yanhuo-acp] background turn failed: ${errorMessage(error)}\n`);
-        this.emitSessionUpdate(sessionId, {
+        this.emitTerminalStateUpdateOnce(sessionId, messageId, {
           sessionUpdate: "state_update",
           state: "idle",
           stopReason: "error",
@@ -589,20 +909,20 @@ export class AcpServer {
     return { messageId };
   }
 
-  private setMode(params: Record<string, unknown>) {
+  private async setMode(params: Record<string, unknown>) {
     const sessionId = String(params.sessionId ?? "");
     const mode = String(params.modeId ?? "") as PermissionMode;
     if (!["plan", "default", "acceptEdits", "bypassPermissions"].includes(mode)) throw new Error(`invalid mode: ${mode}`);
-    const session = this.runtime.core.setMode(sessionId, mode);
+    const session = await this.runtime.core.setMode(sessionId, mode);
     return { configOptions: this.configOptions(session) };
   }
 
-  private setConfigOption(params: Record<string, unknown>) {
+  private async setConfigOption(params: Record<string, unknown>) {
     const sessionId = String(params.sessionId ?? "");
     const configId = String(params.configId ?? params.id ?? "");
     const rawValue = params.value;
     const value = (typeof rawValue === "string" ? rawValue : String((rawValue as { value?: unknown })?.value ?? rawValue ?? "")).trim();
-    const existing = this.runtime.core.getSession(sessionId);
+    const existing = await this.runtime.core.getSession(sessionId);
     if (!existing) throw Object.assign(new Error("session not found"), { code: -32002 });
     if (configId === "model") {
       if (!value) throw Object.assign(new Error("model value is required"), { code: -32602 });
@@ -622,7 +942,7 @@ export class AcpServer {
         }
       }
       try {
-        this.runtime.core.setModel(sessionId, value);
+        await this.runtime.core.setModel(sessionId, value);
       } catch (error) {
         const message = errorMessage(error);
         if (/provider.*(?:not found|disabled)|unknown provider|model.*not found/i.test(message)) {
@@ -641,14 +961,14 @@ export class AcpServer {
       if (supported.length > 0 && !supported.includes(value as ReasoningEffort)) {
         throw Object.assign(new Error(`unsupported reasoning effort "${value}" for model ${existing.model}; supported: ${supported.join(", ")}`), { code: -32602 });
       }
-      this.runtime.core.setEffort(sessionId, value as ReasoningEffort);
+      await this.runtime.core.setEffort(sessionId, value as ReasoningEffort);
     } else if (configId === "mode") {
       if (!["plan", "default", "acceptEdits", "bypassPermissions"].includes(value)) throw new Error(`invalid mode: ${value}`);
-      this.runtime.core.setMode(sessionId, value as PermissionMode);
+      await this.runtime.core.setMode(sessionId, value as PermissionMode);
     } else {
       throw Object.assign(new Error(`unknown config option: ${configId}`), { code: -32602 });
     }
-    const session = this.runtime.core.getSession(sessionId);
+    const session = await this.runtime.core.getSession(sessionId);
     if (!session) throw Object.assign(new Error("session not found"), { code: -32002 });
     return { configOptions: this.configOptions(session) };
   }
@@ -731,15 +1051,57 @@ export class AcpServer {
   }
 
   private replay(session: SessionRecord): void {
+    this.replayMessages(session, session.messages, "history");
+    this.emitReplayTrailer(session);
+  }
+
+  private replayEvents(session: SessionRecord, events: StoredSessionEvent[]): void {
+    const messages: ConversationMessage[] = [];
+    const replaceMessages = (rows: ConversationMessage[]) => {
+      messages.splice(0, messages.length, ...rows.map((row) => JSON.parse(JSON.stringify(row)) as ConversationMessage));
+    };
+    for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
+      if (event.kind === "message.user" || event.kind === "message.assistant" || event.kind === "message.tool") {
+        const message = event.data.message as ConversationMessage | undefined;
+        if (message) messages.push(JSON.parse(JSON.stringify(message)) as ConversationMessage);
+      } else if (event.kind === "compaction" && Array.isArray(event.data.messages)) {
+        replaceMessages(event.data.messages as ConversationMessage[]);
+      } else if (event.kind === "session.updated") {
+        const patch = event.data.patch as { messages?: ConversationMessage[] } | undefined;
+        if (Array.isArray(patch?.messages)) replaceMessages(patch.messages);
+      }
+    }
+    this.replayMessages(session, messages, "incremental");
+    this.emitReplayTrailer(session);
+  }
+
+  private replayMessages(session: SessionRecord, messages: ConversationMessage[], idPrefix: "history" | "incremental"): void {
     const toolMessages = new Map<string, Extract<ConversationMessage, { role: "tool" }>>();
-    for (const item of session.messages) {
+    const pairedToolCalls = new Set<string>();
+    for (const item of messages) {
       if (item.role === "tool") toolMessages.set(item.toolCallId, item);
     }
-    session.messages.forEach((message, index) => {
+    for (const item of messages) {
+      if (item.role !== "assistant") continue;
+      for (const call of item.toolCalls ?? []) {
+        if (toolMessages.has(call.id)) pairedToolCalls.add(call.id);
+      }
+    }
+    messages.forEach((message, index) => {
       if (message.role === "user") {
-        this.emitSessionUpdate(session.id, { sessionUpdate: "user_message", messageId: `history-user-${index}`, content: [{ type: "text", text: message.content }] });
+        const steering = message.metadata?.steering === true;
+        this.emitSessionUpdate(session.id, {
+          sessionUpdate: "user_message",
+          messageId: `${idPrefix}-user-${index}`,
+          content: Array.isArray(message.content)
+            ? message.content.map((part) => part.type === "text"
+              ? { type: "text", text: part.text }
+              : { type: "image", mimeType: part.mimeType, sha256: part.sha256, byteLength: part.byteLength })
+            : [{ type: "text", text: userContentText(message.content) }],
+          ...(steering ? { _meta: { steering: true, turnId: message.metadata?.turnId, injectionId: message.metadata?.injectionId } } : {}),
+        });
       } else if (message.role === "assistant") {
-        const storedMessageId = typeof message.metadata?.messageId === "string" && message.metadata.messageId ? message.metadata.messageId : `history-message-${index}`;
+        const storedMessageId = typeof message.metadata?.messageId === "string" && message.metadata.messageId ? message.metadata.messageId : `${idPrefix}-message-${index}`;
         if (message.reasoning) this.emitSessionUpdate(session.id, { sessionUpdate: "agent_thought_chunk", messageId: `${storedMessageId}:thought`, content: { type: "text", text: message.reasoning } });
         if (message.content) this.emitSessionUpdate(session.id, { sessionUpdate: "agent_message_chunk", messageId: storedMessageId, content: { type: "text", text: message.content } });
         for (const call of message.toolCalls ?? []) {
@@ -755,8 +1117,24 @@ export class AcpServer {
             rawOutput: toolMessage?.content ?? "",
           });
         }
+      } else if (message.role === "tool" && idPrefix === "incremental" && !pairedToolCalls.has(message.toolCallId)) {
+        // A client cursor can legitimately land after the assistant tool-call
+        // message but before its durable tool result. In that case the tool-call
+        // itself is not part of the incremental tail, but the completion still
+        // must not be dropped merely because there is no assistant message in
+        // this partial replay batch to pair it with.
+        this.emitSessionUpdate(session.id, {
+          sessionUpdate: "tool_call_update",
+          toolCallId: message.toolCallId,
+          name: message.name,
+          status: message.isError ? "failed" : "completed",
+          rawOutput: message.content,
+        });
       }
     });
+  }
+
+  private emitReplayTrailer(session: SessionRecord): void {
     if (session.todos.length) this.emitSessionUpdate(session.id, { sessionUpdate: "plan_update", plan: { type: "todo", planId: `plan-${session.id}`, entries: session.todos } });
     this.emitSessionUpdate(session.id, {
       sessionUpdate: "usage_update",
@@ -769,6 +1147,17 @@ export class AcpServer {
   private forwardEvent(event: AgentEvent): void {
     if (!this.initialized) return;
     if (event.sessionId && !this.sessions.has(event.sessionId)) return;
+    if ((event as { type: string }).type === "turn.steered") {
+      const steered = event as unknown as { sessionId: string; turnId: string; injectionId: string; text: string; step: number };
+      if (this.echoedSteeringInjectionIds.delete(steered.injectionId)) return;
+      this.emitSessionUpdate(steered.sessionId, {
+        sessionUpdate: "user_message",
+        messageId: `steering-${steered.injectionId}`,
+        content: [{ type: "text", text: steered.text }],
+        _meta: { steering: true, turnId: steered.turnId, injectionId: steered.injectionId, step: steered.step },
+      });
+      return;
+    }
     switch (event.type) {
       case "message.delta":
         this.emitSessionUpdate(event.sessionId, {
@@ -873,7 +1262,7 @@ export class AcpServer {
         const messageId = this.activeMessageIds.get(event.sessionId);
         this.activeMessageIds.delete(event.sessionId);
         const sessionModel = this.runtime.core.getSession(event.sessionId)?.model;
-        this.emitSessionUpdate(event.sessionId, {
+        this.emitTerminalStateUpdateOnce(event.sessionId, messageId, {
           sessionUpdate: "state_update",
           state: "idle",
           stopReason: event.stopReason,
@@ -890,7 +1279,7 @@ export class AcpServer {
         const messageId = this.activeMessageIds.get(event.sessionId);
         this.activeMessageIds.delete(event.sessionId);
         const sessionModel = this.runtime.core.getSession(event.sessionId)?.model;
-        this.emitSessionUpdate(event.sessionId, {
+        this.emitTerminalStateUpdateOnce(event.sessionId, messageId, {
           sessionUpdate: "state_update",
           state: "idle",
           stopReason: "cancelled",
@@ -906,7 +1295,7 @@ export class AcpServer {
         const messageId = this.activeMessageIds.get(event.sessionId);
         this.activeMessageIds.delete(event.sessionId);
         const sessionModel = this.runtime.core.getSession(event.sessionId)?.model;
-        this.emitSessionUpdate(event.sessionId, {
+        this.emitTerminalStateUpdateOnce(event.sessionId, messageId, {
           sessionUpdate: "state_update",
           state: "idle",
           stopReason: "error",

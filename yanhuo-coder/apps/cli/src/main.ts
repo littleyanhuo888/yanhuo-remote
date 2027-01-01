@@ -18,6 +18,8 @@ import {
   skillsCommand,
   uninstallCommand,
 } from "./commands";
+import { checkpointsCommand, rewindCommand } from "./checkpointCommands";
+import { attachCommand, daemonCommand, psCommand } from "./daemonCommands";
 import { interactiveCommand } from "./interactive";
 import { cliOutputClosed, installCliOutputHandlers } from "./io";
 import { runTaskCommand } from "./run";
@@ -81,6 +83,16 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         return await uninstallCommand(parsed);
       case "acp":
         return await acpCommand(parsed);
+      case "daemon":
+        return await daemonCommand(parsed);
+      case "ps":
+        return await psCommand(parsed);
+      case "attach":
+        return await attachCommand(parsed);
+      case "checkpoints":
+        return await checkpointsCommand(parsed);
+      case "rewind":
+        return await rewindCommand(parsed);
       case "skills":
         return await skillsCommand(parsed);
       case "mcp":

@@ -65,10 +65,24 @@ type hostChatTurnError struct {
 	LoginCommand string `json:"loginCommand"`
 }
 
+// hostChatTurnUsage mirrors the optional usage object host chat-v3 turn
+// events carry (see packages/chat/src/protocol/envelope.ts upstream). Every
+// field is optional on the wire; zero means "not reported", never a
+// fabricated measurement.
+type hostChatTurnUsage struct {
+	InputTokens           float64 `json:"inputTokens"`
+	CachedInputTokens     float64 `json:"cachedInputTokens"`
+	CacheWriteInputTokens float64 `json:"cacheWriteInputTokens,omitempty"`
+	OutputTokens          float64 `json:"outputTokens"`
+	CostUsd               float64 `json:"costUsd,omitempty"`
+	Granularity           string  `json:"granularity,omitempty"`
+}
+
 type hostChatTurn struct {
 	ID            string             `json:"id"`
 	Status        string             `json:"status"`
 	Error         *hostChatTurnError `json:"error"`
+	Usage         *hostChatTurnUsage `json:"usage,omitempty"`
 	StartedAtMs   float64            `json:"startedAtMs"`
 	CompletedAtMs float64            `json:"completedAtMs"`
 }
@@ -328,6 +342,13 @@ func (c *hostTurnCollection) processEnvelope(envelope *hostChatEnvelope) error {
 		if event.Turn == nil || event.Turn.ID == "" {
 			return nil
 		}
+		// Usage is only attached to some turn events; merge instead of
+		// overwriting so a later bare status flip cannot erase real numbers.
+		if event.Turn.Usage == nil {
+			if previous, seen := c.turns[event.Turn.ID]; seen && previous.Usage != nil {
+				event.Turn.Usage = previous.Usage
+			}
+		}
 		c.turns[event.Turn.ID] = *event.Turn
 		if event.Turn.ID == c.promptTurnID {
 			c.turnStatus = event.Turn.Status
@@ -419,6 +440,24 @@ func joinCollectedText(entries map[string]*hostCollectedText, order []string) st
 
 func (c *hostTurnCollection) answer() string {
 	return joinCollectedText(c.messages, c.messageOrder)
+}
+
+// usage returns the token usage the host reported for the followed turn, or
+// a zero value when the host never reported any. Session-granularity reports
+// are deliberately ignored: attributing whole-session usage to one turn
+// would double-count, and fabricated numbers are worse than none (RFC §3.6).
+func (c *hostTurnCollection) usage() botTurnUsage {
+	if c == nil || c.promptTurnID == "" {
+		return botTurnUsage{}
+	}
+	turn, ok := c.turns[c.promptTurnID]
+	if !ok || turn.Usage == nil {
+		return botTurnUsage{}
+	}
+	if turn.Usage.Granularity == "session" {
+		return botTurnUsage{}
+	}
+	return usageFromHostTurnUsage(turn.Usage)
 }
 
 func (c *hostTurnCollection) thinking() string {
@@ -1499,10 +1538,36 @@ func (s *Server) executeHostWorkspaceTurn(ctx context.Context, request hostWorks
 		if collection == nil {
 			collection = newHostTurnCollection(promptItemID)
 		}
-		cancelHostTurnAfterContext(ctx, client, binding.SessionID, promptItemID, clientID, promptQueued, collection)
+		// Approval-timeout policy (RFC §3.6): reject_and_continue fails
+		// closed — the pending approvals were already rejected inside the
+		// stream consumer — and deliberately leaves the host turn running so
+		// the agent can continue approval-free work and the session stays
+		// attachable. cancel_turn additionally destroys the host turn.
+		skipHostCancel := false
+		if errors.Is(err, errHostApprovalTimeout) {
+			if s.resolveBotApprovalTimeoutPolicyForTurn(ctx, request.TurnID) == botApprovalTimeoutPolicyRejectAndContinue {
+				skipHostCancel = true
+			}
+		}
+		if !skipHostCancel {
+			cancelHostTurnAfterContext(ctx, client, binding.SessionID, promptItemID, clientID, promptQueued, collection)
+		}
 	}
 	if collection != nil && request.Progress != nil {
 		request.Progress(collection.answer(), collection.thinking())
+	}
+	// Record token usage the host reported for this turn. The write is
+	// COALESCE-guarded (idempotent against the reconciler's backfill) and
+	// skipped entirely when the host never reported usage — never fabricated.
+	if collection != nil {
+		if usage := collection.usage(); usage.Present {
+			result.Usage = mergeBotTurnUsage(result.Usage, usage)
+			usageCtx, usageCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			if writeErr := writeBotTurnUsageColumns(usageCtx, s.auth.db, request.TurnID, usage, 0, ""); writeErr != nil {
+				logRequest("host workspace turn %s usage write failed: %v", request.TurnID, writeErr)
+			}
+			usageCancel()
+		}
 	}
 	refreshCtx, refreshCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	refreshHostWorkspaceMetadata(refreshCtx, client, metadata)

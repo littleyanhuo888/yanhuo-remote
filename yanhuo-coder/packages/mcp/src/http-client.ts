@@ -1,7 +1,15 @@
 import { YANHUO_VERSION } from "../../shared/src/version";
-import { isMcpError, McpError, mcpErrorMessage, normalizeMcpRpcError } from "./errors";
+import { isMcpError, McpError, mcpErrorMessage, normalizeMcpRpcError, redactMcpDiagnosticSecrets } from "./errors";
 import { resolveMcpTransport, validateMcpServerConfig } from "./config";
 import { SseParser, SseParserError } from "./sse";
+import {
+  getMcpPrompt,
+  listAllMcpPrompts,
+  listAllMcpResources,
+  listMcpPromptsPage,
+  listMcpResourcesPage,
+  readMcpResource,
+} from "./resourceapi";
 import { callMcpTool, listAllMcpTools, listMcpToolsPage, parseMcpInitializeResult } from "./toolapi";
 import type {
   JsonRpcId,
@@ -11,7 +19,13 @@ import type {
   McpCloseOptions,
   McpInitializeResult,
   McpNotification,
+  McpPrompt,
+  McpPromptGetResult,
+  McpPromptsListPage,
   McpRequestOptions,
+  McpResource,
+  McpResourceReadResult,
+  McpResourcesListPage,
   McpServerConfig,
   McpTool,
   McpToolCallResult,
@@ -63,7 +77,7 @@ function sanitizeErrorBodySnippet(text: string, contentType: string | null): str
   if (type.includes("html") || type.includes("xml")) return undefined;
   if (type.startsWith("image/") || type.startsWith("audio/") || type.startsWith("video/")) return undefined;
   if (type === "application/octet-stream" || type === "application/x-binary") return undefined;
-  const cleaned = text.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "").trim();
+  const cleaned = redactMcpDiagnosticSecrets(text).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "").trim();
   if (!cleaned) return undefined;
   if (cleaned.startsWith("<")) return undefined; // looks like markup even when mislabeled
   const snippet = cleaned.slice(0, ERROR_BODY_SNIPPET_CHARS);
@@ -786,6 +800,30 @@ export class McpHttpClient implements McpClientInterface {
 
   async callTool(name: string, args: Record<string, unknown> = {}, options: McpRequestOptions = {}): Promise<McpToolCallResult> {
     return callMcpTool((m, p, o) => this.request(m, p, o), this.serverName, name, args, options);
+  }
+
+  async listResourcesPage(cursor?: string, options: McpRequestOptions = {}): Promise<McpResourcesListPage> {
+    return listMcpResourcesPage((m, p, o) => this.request(m, p, o), this.serverName, cursor, options);
+  }
+
+  async listResources(options: McpRequestOptions & { maxPages?: number } = {}): Promise<McpResource[]> {
+    return listAllMcpResources((m, p, o) => this.request(m, p, o), this.serverName, options);
+  }
+
+  async readResource(uri: string, options: McpRequestOptions = {}): Promise<McpResourceReadResult> {
+    return readMcpResource((m, p, o) => this.request(m, p, o), this.serverName, uri, options);
+  }
+
+  async listPromptsPage(cursor?: string, options: McpRequestOptions = {}): Promise<McpPromptsListPage> {
+    return listMcpPromptsPage((m, p, o) => this.request(m, p, o), this.serverName, cursor, options);
+  }
+
+  async listPrompts(options: McpRequestOptions & { maxPages?: number } = {}): Promise<McpPrompt[]> {
+    return listAllMcpPrompts((m, p, o) => this.request(m, p, o), this.serverName, options);
+  }
+
+  async getPrompt(name: string, args: Record<string, unknown> = {}, options: McpRequestOptions = {}): Promise<McpPromptGetResult> {
+    return getMcpPrompt((m, p, o) => this.request(m, p, o), this.serverName, name, args, options);
   }
 
   private async performClose(): Promise<void> {

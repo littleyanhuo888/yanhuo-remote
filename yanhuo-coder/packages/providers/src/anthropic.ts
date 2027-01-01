@@ -22,6 +22,8 @@ import {
 	isRecord,
 	jsonObjectOrEmpty,
 } from "./wire-utils";
+import { encodeAnthropicUserBlocks } from "./image-content";
+import { userContentText } from "../../shared/src/index";
 
 export interface AnthropicStreamOptions extends StreamModelStepOptions {
 	http: ProviderHttpClient;
@@ -109,7 +111,7 @@ interface AnthropicWireMessage {
 	content: Array<Record<string, unknown>>;
 }
 
-function convertMessages(messages: ConversationMessage[]): {
+function convertMessages(messages: ConversationMessage[], readImageBlob?: (blobRef: string) => Buffer): {
 	system: string;
 	messages: AnthropicWireMessage[];
 	taskStateBlocks: WeakSet<Record<string, unknown>>;
@@ -131,11 +133,40 @@ function convertMessages(messages: ConversationMessage[]): {
 		}
 		if (message.role === "user") {
 			if (message.content) {
-				const block: Record<string, unknown> = { type: "text", text: message.content };
-				if (message.metadata?.taskState === true) {
-					taskStateBlocks.add(block);
+				// Merged ephemeral task state (core guarantee against consecutive
+				// user-role wire messages) must not become cacheable as one opaque
+				// block: the volatile state would either poison the breakpoint or be
+				// needlessly re-cached every step. Anthropic user messages are
+				// multi-block, so the wire can carry the exact same semantics as the
+				// unmerged form — the real content as a cacheable text block and the
+				// trailing runtime state as a separate non-cacheable block — while
+				// still presenting a single user-role message. The split point is
+				// the last marker occurrence because the merged format guarantees
+				// the state is trailing.
+				if (typeof message.content === "string" && message.metadata?.taskStateMerged === true) {
+					const marker = "\n\n[Yanhuo task state";
+					const splitAt = message.content.lastIndexOf(marker);
+					if (splitAt >= 0) {
+						const realText = message.content.slice(0, splitAt);
+						const stateText = message.content.slice(splitAt + 2);
+						const blocks: Array<Record<string, unknown>> = [];
+						if (realText) blocks.push({ type: "text", text: realText });
+						const stateBlock: Record<string, unknown> = { type: "text", text: stateText };
+						taskStateBlocks.add(stateBlock);
+						blocks.push(stateBlock);
+						appendUserBlocks(blocks);
+						continue;
+					}
 				}
-				appendUserBlocks([block]);
+				const blocks = encodeAnthropicUserBlocks(message.content, readImageBlob);
+				if (Array.isArray(message.content) && message.metadata?.taskStateMerged === true && blocks.length) {
+					const last = blocks[blocks.length - 1];
+					if (last?.type === "text") taskStateBlocks.add(last);
+				} else if (message.metadata?.taskState === true) {
+					for (const block of blocks) taskStateBlocks.add(block);
+				}
+				if (blocks.length) appendUserBlocks(blocks);
+				else if (userContentText(message.content)) appendUserBlocks([{ type: "text", text: userContentText(message.content) }]);
 			}
 			continue;
 		}
@@ -227,7 +258,7 @@ export async function streamAnthropicStep(
 	options: AnthropicStreamOptions,
 ): Promise<StreamerResult> {
 	const { provider, model, capabilities } = options;
-	const converted = convertMessages(options.messages);
+	const converted = convertMessages(options.messages, options.readImageBlob);
 	let thinkingBudget = capabilities.sendReasoning
 		? reasoningBudgetTokens(capabilities.effectiveEffort)
 		: 0;

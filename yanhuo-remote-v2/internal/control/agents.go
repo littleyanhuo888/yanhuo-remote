@@ -307,7 +307,7 @@ func (s *AuthStore) listAgentSessions(ctx context.Context, userID, organizationI
 	if err != nil || !member {
 		return nil, newTRPCError("FORBIDDEN", "Not an organization member", 403)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT s.id,s.agent_id,a.name,s.kind,s.channel_id,s.user_id,s.created_at,s.last_activity_at,EXISTS(SELECT 1 FROM agent_turns t WHERE t.session_id=s.id AND t.status='running') FROM agent_sessions s JOIN agents a ON a.id=s.agent_id WHERE s.organization_id=? AND a.archived_at IS NULL ORDER BY s.last_activity_at DESC`, organizationID)
+	rows, err := s.db.QueryContext(ctx, `SELECT s.id,s.agent_id,a.name,s.kind,s.channel_id,s.user_id,s.created_at,s.last_activity_at,EXISTS(SELECT 1 FROM agent_turns t WHERE t.session_id=s.id AND t.status='running') FROM agent_sessions s JOIN agents a ON a.id=s.agent_id WHERE s.organization_id=? AND a.archived_at IS NULL AND (s.kind<>'dm' OR s.user_id=?) ORDER BY s.last_activity_at DESC`, organizationID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -530,6 +530,14 @@ func (s *Server) sessionForUser(ctx context.Context, userID, sessionID string) (
 	member, err := s.auth.IsOrganizationMember(ctx, userID, row.OrganizationID)
 	if err != nil || !member {
 		return nil, newTRPCError("FORBIDDEN", "Not an organization member", 403)
+	}
+	// DM sessions are personal in BOTH directions: the same privacy invariant
+	// that hides DM prompt text from other org members (agentTurnRows,
+	// chat history) must also stop them writing into the session — an
+	// injected prompt executes with the owner's identity and tools.
+	// 404 rather than 403: the session's existence is itself private.
+	if row.Kind == "dm" && (row.UserID == nil || *row.UserID != userID) {
+		return nil, newTRPCError("NOT_FOUND", "Session not found", 404)
 	}
 	return &row, nil
 }

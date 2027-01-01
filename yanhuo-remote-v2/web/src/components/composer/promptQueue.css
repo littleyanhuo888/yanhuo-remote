@@ -1,0 +1,378 @@
+/* ═══════════════════════════════════════════════════════════════════
+ * PromptQueueBar — chat-v3 prompt 队列的移动端正压缩视图。
+ * 只使用 styles/tokens.css 令牌;交互控件命中区按 --hit-target-min/44px。
+ * ═══════════════════════════════════════════════════════════════════ */
+
+.pqbar {
+  margin: 0 0 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--card);
+  overflow: hidden;
+}
+
+.pqbar-paused {
+  border-color: color-mix(in srgb, var(--amber) 42%, var(--hairline));
+}
+
+/* 头部整行都是展开/收起按钮,本身满足 44px 触摸目标。 */
+.pqbar-head {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px 7px 12px;
+  text-align: left;
+  color: var(--fg);
+}
+
+.pqbar-head:active {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+
+.pqbar-title-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.pqbar-head-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.pqbar-title-row {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.pqbar-title {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.pqbar-paused-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 999px;
+  padding: 2px 7px;
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 13%, transparent);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+.pqbar-next {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+.pqbar-chevron {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+  transition: transform 140ms ease-out;
+}
+
+.pqbar-chevron-open {
+  transform: rotate(180deg);
+}
+
+/* 暂停原因与恢复操作;即使列表收起也保持可见。 */
+.pqbar-pause-line {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 12px;
+  border-top: 1px solid var(--hairline);
+  color: var(--amber);
+}
+
+.pqbar-pause-text {
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.pqbar-resume {
+  flex: 0 0 auto;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 9px;
+  padding: 0 10px;
+  background: color-mix(in srgb, var(--amber) 15%, transparent);
+  color: var(--amber);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pqbar-resume:active:not(:disabled) {
+  background: color-mix(in srgb, var(--amber) 24%, transparent);
+}
+
+.pqbar-resume:disabled {
+  opacity: 0.48;
+}
+
+.pqbar-unsupported,
+.pqbar-error,
+.pqbar-notice,
+.pqbar-empty {
+  padding: 8px 12px;
+  border-top: 1px solid var(--hairline);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.pqbar-unsupported,
+.pqbar-notice,
+.pqbar-empty {
+  color: var(--muted);
+}
+
+.pqbar-error {
+  color: var(--destructive);
+  overflow-wrap: anywhere;
+}
+
+/* 展开列表独立滚动,避免长队列把 composer 顶出屏幕。 */
+.pqbar-list {
+  max-height: min(42dvh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--hairline);
+}
+
+.pqbar-row {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 9px 8px 9px 10px;
+}
+
+.pqbar-row + .pqbar-row {
+  border-top: 1px solid var(--hairline);
+}
+
+.pqbar-row-editing {
+  background: color-mix(in srgb, var(--fg) 3%, transparent);
+}
+
+.pqbar-row-index {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+  background: var(--elev);
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.pqbar-row-main {
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+.pqbar-row-text {
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 19px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.pqbar-row-meta {
+  min-height: 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.pqbar-row-busy {
+  color: var(--amber);
+}
+
+.pqbar-row-actions {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 视觉尺寸 32-36px,hit 类向四外扩 6px,组合命中区不小于 44px。 */
+.pqbar-icon-btn,
+.pqbar-steer {
+  min-height: 34px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.pqbar-icon-btn {
+  width: 34px;
+}
+
+.pqbar-steer {
+  gap: 4px;
+  padding: 0 8px;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pqbar-icon-btn:active:not(:disabled),
+.pqbar-steer:active:not(:disabled) {
+  background: var(--elev);
+  color: var(--fg);
+}
+
+.pqbar-steer:active:not(:disabled) {
+  color: var(--blue);
+}
+
+.pqbar-danger {
+  color: var(--destructive);
+}
+
+.pqbar-icon-btn:disabled,
+.pqbar-steer:disabled,
+.pqbar-small-btn:disabled,
+.pqbar-editor:disabled {
+  opacity: 0.45;
+}
+
+/* 内联编辑器:字号 ≥16px,防止 iOS focus 自动缩放。 */
+.pqbar-editor {
+  width: 100%;
+  min-height: 72px;
+  max-height: 180px;
+  resize: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: none;
+  padding: 8px 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.pqbar-editor:focus {
+  border-color: color-mix(in srgb, var(--fg) 30%, transparent);
+}
+
+.pqbar-field-error {
+  margin-top: 5px;
+  color: var(--destructive);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+.pqbar-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.pqbar-small-btn {
+  min-height: 44px;
+  border-radius: 9px;
+  padding: 0 12px;
+  background: var(--elev);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.pqbar-small-btn:active:not(:disabled) {
+  background: var(--secondary);
+  color: var(--fg);
+}
+
+.pqbar-save {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.pqbar-save:active:not(:disabled) {
+  background: var(--fg);
+  color: var(--bg);
+  opacity: 0.86;
+}
+
+/* 不支持 color-mix 的旧 WebView:先给纯色兜底,再让现代声明覆盖。 */
+@supports not (background: color-mix(in srgb, red 50%, blue)) {
+  .pqbar-head:active,
+  .pqbar-row-editing {
+    background: var(--elev);
+  }
+
+  .pqbar-paused {
+    border-color: var(--amber);
+  }
+
+  .pqbar-paused-chip,
+  .pqbar-resume {
+    background: var(--elev);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pqbar-chevron {
+    transition: none;
+  }
+}

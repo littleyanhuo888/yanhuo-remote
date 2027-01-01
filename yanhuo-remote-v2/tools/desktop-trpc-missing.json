@@ -1,0 +1,1397 @@
+{
+  "generatedAt": "2026-12-31T06:23:22.225Z",
+  "methodology": "needed=trpc./cloudTrpc./apiTrpcClient. references in yanhuo-desktop non-test source (all control-plane clients; host-service uses workspaceTrpc/electronTrpc, not captured); three-segment procedures joined for known nested namespaces; implemented=case literals in controld trpc.go; type-only references not captured",
+  "counts": {
+    "needed": 250,
+    "implementedTotal": 131,
+    "covered": 98,
+    "missing": 152,
+    "missingRealGaps": 102,
+    "missingSaasExempt": 50
+  },
+  "missing": [
+    {
+      "procedure": "agentCredential.list",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\agent-accounts\\hooks\\useAgentCredential\\useAgentCredential.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatSession\\components\\SessionView\\hooks\\useAgentSignIn\\useAgentSignIn.ts"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "agentCredential.pollChatgptSignIn",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\agent-accounts\\components\\AgentAccountsSettings\\components\\CloudAuthDialog\\components\\ChatgptSignIn\\ChatgptSignIn.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatSession\\components\\SessionView\\hooks\\useAgentSignIn\\useAgentSignIn.ts"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "agentCredential.remove",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\agent-accounts\\hooks\\useAgentCredential\\useAgentCredential.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "agentCredential.set",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\agent-accounts\\hooks\\useAgentCredential\\useAgentCredential.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatSession\\components\\SessionView\\hooks\\useAgentSignIn\\useAgentSignIn.ts"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "agentCredential.setManual",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\agent-accounts\\hooks\\useAgentCredential\\useAgentCredential.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "agentCredential.startChatgptSignIn",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\agent-accounts\\components\\AgentAccountsSettings\\components\\CloudAuthDialog\\components\\ChatgptSignIn\\ChatgptSignIn.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatSession\\components\\SessionView\\hooks\\useAgentSignIn\\useAgentSignIn.ts"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "attachment.createUpload",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\components\\RichText\\utils\\uploadFile\\uploadFile.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\DashboardNewWorkspaceModal\\components\\DashboardNewWorkspaceForm\\PromptGroup\\hooks\\useUploadAttachments\\store.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelComposer\\utils\\uploadChannelFile\\uploadChannelFile.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\utils\\createAttachmentDeps\\createAttachmentDeps.ts"
+      ],
+      "referenceCount": 4
+    },
+    {
+      "procedure": "attachment.resolve",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\components\\RichText\\utils\\uploadFile\\uploadFile.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "attachment.resolveEach",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatSession\\components\\Transcript\\hooks\\useAttachmentSource\\useAttachmentSource.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "billing.cloudUsage",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\billing\\components\\BillingOverview\\components\\CloudUsageCard\\CloudUsageCard.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "billing.details",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\billing\\components\\BillingOverview\\components\\BillingDetails\\BillingDetails.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "billing.environmentUsage",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\CreateEnvironmentFlow\\CreateEnvironmentFlow.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\environments\\components\\EnvironmentsSettings\\EnvironmentsSettings.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "billing.invoices",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\billing\\components\\BillingOverview\\components\\RecentInvoices\\RecentInvoices.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "billing.outstandingInvoice",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\components\\SidebarCardSlot\\cards\\usePaymentFailedCard\\usePaymentFailedCard.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\billing\\components\\BillingOverview\\BillingOverview.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "billing.portal",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\billing\\components\\BillingOverview\\components\\BillingDetails\\BillingDetails.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "channel.markAllRead",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\DashboardSidebar\\components\\DashboardSidebarChannelsSection\\components\\MarkAllReadShortcut\\MarkAllReadShortcut.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "channel.setNotify",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelScreen\\ChannelScreen.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\DashboardSidebar\\components\\DashboardSidebarChannelsSection\\components\\ChannelContextMenu\\ChannelContextMenu.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "channel.setRole",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelDetailsDialog\\components\\MembersTab\\MembersTab.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "channel.setSuppressBroadcasts",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelScreen\\ChannelScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "channelTask.add",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelTasksTab\\ChannelTasksTab.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordView\\components\\TaskRecordSide\\components\\ChannelProperty\\ChannelProperty.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "channelTask.forTask",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordView\\components\\TaskRecordSide\\components\\ChannelProperty\\ChannelProperty.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "channelTask.linearProject",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelTasksTab\\ChannelTasksTab.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "channelTask.project",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelTasksTab\\ChannelTasksTab.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "channelTask.remove",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordView\\components\\TaskRecordSide\\components\\ChannelProperty\\ChannelProperty.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "channelTask.setLinearProject",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelTasksTab\\ChannelTasksTab.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "channelTask.setProject",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelTasksTab\\ChannelTasksTab.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "channelThread.follow",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelPanel\\components\\ThreadPane\\ThreadPane.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "channelThread.markUnread",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelPanel\\components\\ThreadPane\\ThreadPane.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "chatMove.latest",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatPane\\components\\AcpChatPane\\components\\MoveProgress\\MoveProgress.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "chatMove.retry",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatPane\\components\\AcpChatPane\\components\\MoveProgress\\MoveProgress.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "chatMove.waitingOnHost",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\useResumeMovesToThisComputer\\useResumeMovesToThisComputer.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloud.boots",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\cloud-usage\\workspaces\\$workspaceId\\components\\CloudWorkspaceSettings\\CloudWorkspaceSettings.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloud.periods",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\hooks\\useCloudUsageEnabled\\useCloudUsageEnabled.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\billing\\components\\BillingOverview\\components\\CloudUsageCard\\CloudUsageCard.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\cloud-usage\\components\\CloudUsageGate\\CloudUsageGate.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\cloud-usage\\hooks\\useCloudUsagePeriod\\useCloudUsagePeriod.ts"
+      ],
+      "referenceCount": 4
+    },
+    {
+      "procedure": "cloud.usage",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\cloud-usage\\components\\CloudUsageSettings\\CloudUsageSettings.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\cloud-usage\\workspaces\\$workspaceId\\components\\CloudWorkspaceSettings\\CloudWorkspaceSettings.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\cloud-usage\\workspaces\\components\\CloudWorkspacesSettings\\CloudWorkspacesSettings.tsx"
+      ],
+      "referenceCount": 3
+    },
+    {
+      "procedure": "cloudWorkspace.access",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\utils\\sandboxAccess\\sandboxAccess.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.activity",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\components\\CloudWorkspaceRecordScreen\\CloudWorkspaceRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.addLabel",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\hooks\\useCloudWorkspaceRecordMutations\\useCloudWorkspaceRecordMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.applySignIns",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatSession\\components\\SessionView\\hooks\\useAgentSignIn\\useAgentSignIn.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.attachFiles",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\utils\\createAttachmentDeps\\createAttachmentDeps.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.create",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useCreateCloudWorkspace\\useCreateCloudWorkspace.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.delete",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\hooks\\host-service\\useDestroyWorkspace\\useDestroyWorkspace.ts",
+        "apps\\desktop\\src\\renderer\\hooks\\useArchivingCloudWorkspaceIds\\useArchivingCloudWorkspaceIds.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\useArchiveCloudWorkspace\\useArchiveCloudWorkspace.ts"
+      ],
+      "referenceCount": 3
+    },
+    {
+      "procedure": "cloudWorkspace.generateDescription",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\components\\CloudWorkspaceRecordScreen\\CloudWorkspaceRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.get",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\components\\CloudWorkspaceRecordScreen\\CloudWorkspaceRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.labels",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\components\\CloudWorkspacesView\\CloudWorkspacesView.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.list",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\hooks\\useCloudWorkspaces\\useCloudWorkspaces.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useOptimisticActions\\useOptimisticActions.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\automations\\$automationId\\components\\TriggersCard\\TriggersCard.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\components\\CloudWorkspacesView\\CloudWorkspacesView.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\hooks\\useArchivedCloudWorkspace\\useArchivedCloudWorkspace.ts"
+      ],
+      "referenceCount": 6
+    },
+    {
+      "procedure": "cloudWorkspace.machineSizes",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useMachineSizeOptions\\useMachineSizeOptions.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.pullRequests",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\useCloudPullRequests\\useCloudPullRequests.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.removeLabel",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\hooks\\useCloudWorkspaceRecordMutations\\useCloudWorkspaceRecordMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.rename",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useOptimisticActions\\useOptimisticActions.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\hooks\\useCloudWorkspaceRecordMutations\\useCloudWorkspaceRecordMutations.ts"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "cloudWorkspace.restart",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\providers\\WorkspaceProvider\\components\\WorkspaceHostGate\\components\\AgentCredentialsChangedBanner\\AgentCredentialsChangedBanner.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.setDescription",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\hooks\\useCloudWorkspaceRecordMutations\\useCloudWorkspaceRecordMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.setMachineSize",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useChangeMachineSize\\useChangeMachineSize.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.setProject",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\hooks\\useCloudWorkspaceRecordMutations\\useCloudWorkspaceRecordMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.setTags",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useOptimisticActions\\useOptimisticActions.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.setVisibility",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\useSetCloudWorkspaceVisibility\\useSetCloudWorkspaceVisibility.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.sharing",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\CloudWorkspaceShareButton\\CloudWorkspaceShareButton.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.tasks",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordScreen\\TaskRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.unarchive",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\useUnarchiveCloudWorkspace\\useUnarchiveCloudWorkspace.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "cloudWorkspace.unlinkTask",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\hooks\\useCloudWorkspaceRecordMutations\\useCloudWorkspaceRecordMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "connectors.connectApiKey",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\components\\ConnectorSection\\hooks\\useConnector\\useConnector.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "connectors.disconnect",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\components\\ConnectorSection\\hooks\\useConnector\\useConnector.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "connectors.get",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\components\\ConnectorSection\\hooks\\useConnector\\useConnector.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "connectors.rename",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\components\\ConnectorSection\\hooks\\useConnector\\useConnector.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "connectors.status",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\components\\ConnectorSection\\hooks\\useConnector\\useConnector.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "data.httpStatus",
+      "classification": "real-gap",
+      "referencedBy": [
+        "packages\\cli\\src\\commands\\feedback\\submit\\command.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "environment.archive",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\EnvironmentView.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\environments\\components\\EnvironmentsSettings\\EnvironmentsSettings.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "environment.builds",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\components\\EnvironmentHistory\\EnvironmentHistory.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "environment.get",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\EnvironmentView.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatSession\\components\\ChatLink\\components\\EnvironmentLinkLabel\\EnvironmentLinkLabel.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatSession\\components\\SetupSessionHeader\\SetupSessionHeader.tsx"
+      ],
+      "referenceCount": 3
+    },
+    {
+      "procedure": "environment.linkProject",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\components\\EnvironmentProjectLinks\\EnvironmentProjectLinks.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "environment.promote",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\SaveAsEnvironmentMount\\components\\SaveAsEnvironmentDialog\\SaveAsEnvironmentDialog.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\SaveCheckpointDialog\\SaveCheckpointDialog.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "environment.promotePreview",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\SaveAsEnvironmentMount\\components\\SaveAsEnvironmentDialog\\SaveAsEnvironmentDialog.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "environment.rebuild",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\components\\EnvironmentHistory\\EnvironmentHistory.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "environment.restore",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\components\\EnvironmentHistory\\EnvironmentHistory.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "environment.secrets",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\components\\EnvironmentVariables\\components\\AddVariablesForm\\AddVariablesForm.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\components\\EnvironmentVariables\\components\\EditSecretDialog\\EditSecretDialog.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\components\\EnvironmentVariables\\components\\EnvironmentVariablesList\\components\\SecretRow\\SecretRow.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\components\\EnvironmentVariables\\components\\EnvironmentVariablesList\\EnvironmentVariablesList.tsx"
+      ],
+      "referenceCount": 4
+    },
+    {
+      "procedure": "environment.unlinkProject",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\components\\EnvironmentProjectLinks\\EnvironmentProjectLinks.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "environment.update",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\components\\EnvironmentConfig\\EnvironmentConfig.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\EnvironmentView\\EnvironmentView.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "integration.connectionStatus",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\automations\\components\\providers\\useProviderConnections.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "integration.github",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\CreateEnvironmentFlow\\components\\PickRepositoriesStep\\PickRepositoriesStep.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\CreateEnvironmentFlow\\CreateEnvironmentFlow.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\DashboardNewWorkspaceModal\\components\\NewWorkspaceScreen\\hooks\\useGitHubRepositoryProjects\\useGitHubRepositoryProjects.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\integrations\\components\\IntegrationsSettings\\IntegrationsSettings.tsx"
+      ],
+      "referenceCount": 4
+    },
+    {
+      "procedure": "integration.google",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\integrations\\components\\IntegrationsSettings\\IntegrationsSettings.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "integration.linear",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\integrations\\components\\IntegrationsSettings\\IntegrationsSettings.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\organization\\components\\OrganizationSettings\\OrganizationSettings.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelTasksTab\\ChannelTasksTab.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\components\\TasksView\\components\\LinearIssuesContent\\hooks\\useLinearIssues\\useLinearIssues.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\components\\TasksView\\components\\TasksTopBar\\components\\CreateLinearIssueDialog\\CreateLinearIssueDialog.tsx"
+      ],
+      "referenceCount": 9
+    },
+    {
+      "procedure": "integration.microsoftTeams",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\integrations\\components\\IntegrationsSettings\\IntegrationsSettings.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "integration.notion",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\integrations\\components\\IntegrationsSettings\\IntegrationsSettings.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "integration.sentry",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\integrations\\components\\IntegrationsSettings\\IntegrationsSettings.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "integration.triggerOptions",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\automations\\components\\providers\\useProviderOptions.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "leaderboard.join",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useLeaderboardOptIn\\useLeaderboardOptIn.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "leaderboard.leave",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useLeaderboardOptIn\\useLeaderboardOptIn.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "leaderboard.me",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useLeaderboardOptIn\\useLeaderboardOptIn.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "leaderboard.previewRank",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useLeaderboardJoinPreview\\useLeaderboardJoinPreview.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "leaderboard.public",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\account\\components\\AccountSettings\\components\\LeaderboardSection\\components\\ProfileFields\\ProfileFields.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\usage\\components\\LeaderboardCard\\LeaderboardCard.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "leaderboard.publish",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\lib\\leaderboard\\publishUsage.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "leaderboard.suggestedHandle",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useLeaderboardJoinPreview\\useLeaderboardJoinPreview.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "leaderboard.updateProfile",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\account\\components\\AccountSettings\\components\\LeaderboardSection\\components\\ProfileFields\\ProfileFields.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "organization.leave",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\members\\components\\MembersSettings\\components\\MemberActions\\MemberActions.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "organization.listInvitations",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\members\\components\\PendingInvitations\\PendingInvitations.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "organization.memberRemovalEffects",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\members\\components\\MembersSettings\\components\\MemberActions\\MemberActions.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "organization.uploadLogo",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\organization\\components\\OrganizationSettings\\OrganizationSettings.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.access",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePageHeaderData\\usePageHeaderData.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.counts",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\pages\\components\\PagesView\\components\\PagesList\\PagesList.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.delete",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePageHeaderData\\usePageHeaderData.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\pages\\components\\PagesView\\components\\PagesList\\PagesList.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "page.duplicate",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePageHeaderData\\usePageHeaderData.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\pages\\components\\PagesView\\components\\PagesList\\PagesList.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "page.get",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\PagePaneHeaderExtras\\components\\PageWatcherMenu\\components\\PageWatcherPopover\\PageWatcherPopover.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.list",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\components\\CloudWorkspaceRecordScreen\\CloudWorkspaceRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.listPaginated",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePagesList\\usePagesList.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.preview",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatSession\\components\\PageLinkCard\\PageLinkCard.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.pull",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\PageViewer\\PageViewer.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePageHeaderData\\usePageHeaderData.ts"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "page.setArchived",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\pages\\components\\PagesView\\components\\PagesList\\PagesList.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.setOrganizationRole",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePageHeaderData\\usePageHeaderData.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.setSharedVersion",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePageHeaderData\\usePageHeaderData.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.setVisibility",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePageHeaderData\\usePageHeaderData.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.sharing",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePageHeaderData\\usePageHeaderData.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.update",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePageHeaderData\\usePageHeaderData.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "page.versions",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePageHeaderData\\usePageHeaderData.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "pageComment.markRead",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\PageViewer\\components\\MarkCommentsRead\\MarkCommentsRead.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "plugins.install",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePluginMutations\\usePluginMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "plugins.organization",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\AddPluginSourceDialog\\AddPluginSourceDialog.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\plugins\\components\\OrganizationPluginsSettings\\components\\PluginAccessTable\\PluginAccessTable.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\plugins\\components\\OrganizationPluginsSettings\\components\\PluginSources\\PluginSources.tsx"
+      ],
+      "referenceCount": 3
+    },
+    {
+      "procedure": "plugins.setEnabled",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePluginMutations\\usePluginMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "plugins.slackLinkPreview",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\hooks\\usePaneRegistry\\components\\ChatSession\\components\\WebsiteHoverCard\\components\\SlackHoverCard\\SlackHoverCard.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "plugins.uninstall",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\hooks\\usePluginMutations\\usePluginMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "suggestion.accept",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\hooks\\useCloudWorkspaceRecordMutations\\useCloudWorkspaceRecordMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "suggestion.dismiss",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\hooks\\useCloudWorkspaceRecordMutations\\useCloudWorkspaceRecordMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "suggestion.listForCloudWorkspace",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\components\\CloudWorkspaceRecordScreen\\CloudWorkspaceRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "support.submitPrompt",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\TopBar\\components\\OrganizationDropdown\\components\\SubmitPromptDialog\\SubmitPromptDialog.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "task.byId",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useOptimisticActions\\useOptimisticActions.ts",
+        "apps\\desktop\\src\\renderer\\stores\\new-workspace-prompt-context\\fetchers.ts"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "task.byIdOrSlug",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useOptimisticActions\\useOptimisticActions.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelPanel\\components\\TaskTabPreview\\TaskTabPreview.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\DashboardSidebar\\components\\DashboardSidebarWorkspaceItem\\components\\DashboardSidebarWorkspaceHoverCardContent\\components\\LinkedTaskSection\\LinkedTaskSection.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordScreen\\TaskRecordScreen.tsx"
+      ],
+      "referenceCount": 4
+    },
+    {
+      "procedure": "task.bySlug",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useOptimisticActions\\useOptimisticActions.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "task.create",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\CreateTaskDialog\\CreateTaskDialog.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "task.delete",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useOptimisticActions\\useOptimisticActions.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "task.importFromLinear",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\hooks\\useLinearIssueActions\\useLinearIssueActions.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "task.importSource",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordScreen\\TaskRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "task.list",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useOptimisticActions\\useOptimisticActions.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "task.listPage",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\commandPalette\\ui\\LinkTask\\LinkTaskFrame.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useOptimisticActions\\useOptimisticActions.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\NavigationControls\\components\\HistoryDropdown\\hooks\\useRecentTasks\\useRecentTasks.ts",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\components\\TasksView\\hooks\\useTasksData\\useTasksData.tsx"
+      ],
+      "referenceCount": 4
+    },
+    {
+      "procedure": "task.statuses",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\commandPalette\\ui\\LinkTask\\LinkTaskFrame.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelPanel\\components\\TaskTabPreview\\TaskTabPreview.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\CreateTaskDialog\\CreateTaskDialog.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\DashboardSidebar\\components\\DashboardSidebarWorkspaceItem\\components\\DashboardSidebarWorkspaceHoverCardContent\\components\\LinkedTaskSection\\LinkedTaskSection.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\components\\NavigationControls\\components\\HistoryDropdown\\hooks\\useRecentTasks\\useRecentTasks.ts"
+      ],
+      "referenceCount": 10
+    },
+    {
+      "procedure": "task.update",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\hooks\\useOptimisticActions\\useOptimisticActions.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "taskLabel.list",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\components\\CloudWorkspaceRecordScreen\\CloudWorkspaceRecordScreen.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\components\\CloudWorkspacesView\\CloudWorkspacesView.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordScreen\\TaskRecordScreen.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\components\\TasksView\\components\\TasksTopBar\\components\\LabelFilter\\LabelFilter.tsx"
+      ],
+      "referenceCount": 4
+    },
+    {
+      "procedure": "taskProject.addTask",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\projects\\$projectId\\components\\ProjectRecordScreen\\ProjectRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "taskProject.create",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelTasksTab\\ChannelTasksTab.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\components\\CloudWorkspaceRecordScreen\\CloudWorkspaceRecordScreen.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\projects\\components\\ProjectsView\\ProjectsView.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordScreen\\TaskRecordScreen.tsx"
+      ],
+      "referenceCount": 4
+    },
+    {
+      "procedure": "taskProject.get",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\projects\\$projectId\\components\\ProjectRecordScreen\\ProjectRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "taskProject.list",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\channels\\$channelId\\components\\ChannelTasksTab\\ChannelTasksTab.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\$workspaceId\\components\\CloudWorkspaceRecordScreen\\CloudWorkspaceRecordScreen.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\cloud-workspaces\\components\\CloudWorkspacesView\\CloudWorkspacesView.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\projects\\components\\ProjectsView\\ProjectsView.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordScreen\\TaskRecordScreen.tsx"
+      ],
+      "referenceCount": 5
+    },
+    {
+      "procedure": "taskProject.update",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\projects\\$projectId\\components\\ProjectRecordScreen\\ProjectRecordScreen.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\projects\\components\\ProjectsView\\ProjectsView.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "taskRecord.addLabel",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\hooks\\useTaskLabelMutations\\useTaskLabelMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "taskRecord.labels",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordScreen\\TaskRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "taskRecord.project",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordScreen\\TaskRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "taskRecord.removeLabel",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\hooks\\useTaskLabelMutations\\useTaskLabelMutations.ts"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "taskRecord.timeline",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\tasks\\$taskId\\components\\TaskRecordScreen\\TaskRecordScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "team.addMember",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\teams\\$teamId\\components\\TeamDetailSettings\\components\\AddMemberButton\\AddMemberButton.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "team.removeMember",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\teams\\$teamId\\components\\TeamDetailSettings\\components\\AddMemberButton\\AddMemberButton.tsx",
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\teams\\$teamId\\components\\TeamDetailSettings\\TeamDetailSettings.tsx"
+      ],
+      "referenceCount": 2
+    },
+    {
+      "procedure": "team.setTaskKey",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\teams\\$teamId\\components\\TeamDetailSettings\\TeamDetailSettings.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "user.completeOnboarding",
+      "classification": "saas-exempt",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\onboarding\\project\\page.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "user.deleteAccount",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\settings\\account\\components\\AccountSettings\\AccountSettings.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "user.reactivateAccount",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\components\\PendingDeletionScreen\\PendingDeletionScreen.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "workspaceMove.abandon",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\components\\WorkspaceMoveBanner\\WorkspaceMoveBanner.tsx"
+      ],
+      "referenceCount": 1
+    },
+    {
+      "procedure": "workspaceMove.latest",
+      "classification": "real-gap",
+      "referencedBy": [
+        "apps\\desktop\\src\\renderer\\routes\\_authenticated\\_dashboard\\workspace\\$workspaceId\\components\\WorkspaceMoveBanner\\WorkspaceMoveBanner.tsx"
+      ],
+      "referenceCount": 1
+    }
+  ],
+  "covered": [
+    "agent.activity",
+    "agent.archive",
+    "agent.create",
+    "agent.get",
+    "agent.interruptTurn",
+    "agent.list",
+    "agent.listSessions",
+    "agent.openDirectMessage",
+    "agent.pause",
+    "agent.promptSession",
+    "agent.respondToApproval",
+    "agent.resume",
+    "agent.sessionStream",
+    "agent.update",
+    "agentRoutine.delete",
+    "agentRoutine.list",
+    "agentRoutine.runNow",
+    "agentRoutine.update",
+    "apiKey.create",
+    "apiKey.list",
+    "apiKey.revoke",
+    "automation.archive",
+    "automation.create",
+    "automation.deleteArchived",
+    "automation.get",
+    "automation.getPrompt",
+    "automation.latestRuns",
+    "automation.list",
+    "automation.listOrgRuns",
+    "automation.orgRunStats",
+    "automation.rotateWebhookSecret",
+    "automation.runNow",
+    "automation.runPayload",
+    "automation.setEnabled",
+    "automation.setGroup",
+    "automation.unarchive",
+    "automation.update",
+    "automation.versions.getContent",
+    "automation.versions.list",
+    "automation.versions.restore",
+    "billing.activePlan",
+    "channel.addMembers",
+    "channel.archive",
+    "channel.create",
+    "channel.get",
+    "channel.join",
+    "channel.leave",
+    "channel.list",
+    "channel.markRead",
+    "channel.markUnread",
+    "channel.members",
+    "channel.removeMember",
+    "channel.setMuted",
+    "channel.update",
+    "channelMessage.delete",
+    "channelMessage.edit",
+    "channelMessage.list",
+    "channelMessage.react",
+    "channelMessage.send",
+    "channelMessage.thread",
+    "channelNotificationPrefs.get",
+    "channelNotificationPrefs.update",
+    "channelTask.list",
+    "channelThread.list",
+    "channelThread.markRead",
+    "chatHistory.ofWorkspace",
+    "chatHistory.search",
+    "cloudWorkspace.repositories",
+    "environment.create",
+    "environment.list",
+    "githubUser.connect",
+    "githubUser.disconnect",
+    "githubUser.get",
+    "host.addMember",
+    "host.delete",
+    "host.listMembers",
+    "host.relayEndpoint",
+    "host.removeMember",
+    "host.rename",
+    "host.roster",
+    "host.setCloudWorkspaceAccess",
+    "host.setMemberRole",
+    "integration.list",
+    "organization.create",
+    "organization.list",
+    "organization.listMembers",
+    "organization.listTeams",
+    "organization.removeMember",
+    "organization.update",
+    "organization.updateMemberRole",
+    "plugins.list",
+    "user.myOrganization",
+    "user.updateLocale",
+    "user.updateProfile",
+    "user.uploadAvatar",
+    "userSettings.get",
+    "userSettings.update",
+    "voice.transcribe"
+  ]
+}

@@ -457,6 +457,9 @@ type botGenerationResult struct {
 	// HostSession is set by takeover turns that found no running host turn;
 	// it is the host-derived snapshot returned to the bot client.
 	HostSession *hostSessionSummary
+	// Usage carries token/cost accounting when — and only when — the
+	// executor or provider actually reported it. Never fabricated.
+	Usage botTurnUsage
 }
 
 func (s *Server) generateBotReplyWithTools(ctx context.Context, agentID, channelID, input string, threadRootID *string, messageID string, progress func(string, string)) (*botGenerationResult, error) {

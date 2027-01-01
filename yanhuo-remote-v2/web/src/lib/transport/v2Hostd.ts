@@ -1,6 +1,7 @@
 import { callHostRpc, listHosts as listRelayHosts, renameHost as renameRelayHost, deleteHost as deleteRelayHost, type ConnectionSettings } from '../api';
 import { RealtimeEventSource } from '../realtime';
 import type { JournalEvent, SessionRecord } from '../types';
+import { CloudProcedureMissingError } from './cloud';
 import type {
   CloudCursor,
   CloudEnvelope,
@@ -254,5 +255,79 @@ export class V2HostdTransport implements RemoteTransport {
     // The legacy relay has no per-user event channel; the App's own host poll
     // and journal stream remain the source of truth.
     return () => {};
+  }
+
+  // ── chat-v3 Wave 3 procedures ──────────────────────────────────────────
+  // The legacy hostd journal protocol has no chat-v3 surface at all: these
+  // procedures do not exist on this transport, so they fail honestly as
+  // CloudProcedureMissingError rather than emulating behavior the host cannot
+  // perform (feature surfaces degrade instead of retry-looping).
+
+  private missingChatV3(procedure: string): never {
+    throw new CloudProcedureMissingError(`旧版 hostd 不支持 chat-v3 功能（${procedure}）。`, procedure);
+  }
+
+  async getQueue(): Promise<never> {
+    return this.missingChatV3('getQueue');
+  }
+
+  async removeQueuedPrompt(): Promise<never> {
+    return this.missingChatV3('removeQueuedPrompt');
+  }
+
+  async steerQueuedPrompt(): Promise<never> {
+    return this.missingChatV3('steerQueuedPrompt');
+  }
+
+  async updateQueuedPrompt(): Promise<never> {
+    return this.missingChatV3('updateQueuedPrompt');
+  }
+
+  async resumeQueue(): Promise<never> {
+    return this.missingChatV3('resumeQueue');
+  }
+
+  async respondToUsageLimit(): Promise<never> {
+    return this.missingChatV3('respondToUsageLimit');
+  }
+
+  async stopBackgroundTask(): Promise<never> {
+    return this.missingChatV3('stopBackgroundTask');
+  }
+
+  async steerSubagent(): Promise<never> {
+    return this.missingChatV3('steerSubagent');
+  }
+
+  async backgroundSubagent(): Promise<never> {
+    return this.missingChatV3('backgroundSubagent');
+  }
+
+  async respondToApprovalForm(): Promise<never> {
+    return this.missingChatV3('respondToApproval');
+  }
+
+  async respondToApprovalDecision(): Promise<never> {
+    return this.missingChatV3('respondToApproval');
+  }
+
+  async forkSession(): Promise<never> {
+    return this.missingChatV3('forkSession');
+  }
+
+  async rewindSession(): Promise<never> {
+    return this.missingChatV3('rewindSession');
+  }
+
+  async undoTurnFiles(): Promise<never> {
+    return this.missingChatV3('undoTurnFiles');
+  }
+
+  async getTurnChanges(): Promise<never> {
+    return this.missingChatV3('getTurnChanges');
+  }
+
+  async getOutline(): Promise<never> {
+    return this.missingChatV3('getOutline');
   }
 }

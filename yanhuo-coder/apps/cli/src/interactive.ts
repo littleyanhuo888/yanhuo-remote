@@ -818,6 +818,80 @@ export async function handleSlashCommand(
         return { session, exit: false };
       }
     }
+    case "steer": {
+      if (!argument) {
+        print("Usage: /steer <instruction>. Steering is injected at the next safe model-step boundary; when no turn is active it is queued for the next turn.");
+        return { session, exit: false };
+      }
+      try {
+        const steered = runtime.core.steer(session.id, argument);
+        if (steered.status === "stale_turn") print(`Steering rejected: active turn mismatch (${steered.activeTurnId ?? "none"}).`);
+        else if (steered.status === "no_active_turn") print("No active turn; steering was not queued.");
+        else print(`Steering ${steered.status === "queued_for_next_turn" ? "queued for the next turn" : "queued for injection"} (${steered.injectionId}).`);
+      } catch (error) {
+        print(`Steering failed: ${errorMessage(error)}`);
+      }
+      return { session, exit: false };
+    }
+    case "checkpoints": {
+      try {
+        const checkpoints = runtime.core.listCheckpoints(session.id);
+        if (!checkpoints.length) {
+          print("No turn checkpoints for this session.");
+          return { session, exit: false };
+        }
+        print("Turn checkpoints:");
+        for (const checkpoint of checkpoints.slice(-20)) {
+          const diff = checkpoint.diffSummary;
+          const changes = diff ? `${diff.totalChanges} changes (+${diff.added}/~${diff.modified}/-${diff.deleted})` : "diff unavailable";
+          print(`  ${checkpoint.turnId}  ${checkpoint.status}  ${checkpoint.completedAt ?? checkpoint.createdAt}  ${changes}`);
+        }
+        print("Use /undo [turn-id] [--yes] to restore files to the pre-turn checkpoint.");
+      } catch (error) {
+        print(`Could not list checkpoints: ${errorMessage(error)}`);
+      }
+      return { session, exit: false };
+    }
+    case "undo": {
+      try {
+        const parts = argument.split(/\s+/).filter(Boolean);
+        const yes = parts.includes("--yes") || parts.includes("--force");
+        const turnArg = parts.find((part) => !part.startsWith("--"));
+        const checkpoints = runtime.core.listCheckpoints(session.id).filter((checkpoint) => checkpoint.status === "completed");
+        const checkpoint = turnArg
+          ? checkpoints.find((item) => item.turnId === turnArg || item.turnId.startsWith(turnArg))
+          : checkpoints.at(-1);
+        if (!checkpoint) {
+          print(turnArg ? `No completed checkpoint matches ${turnArg}.` : "No completed checkpoints for this session.");
+          return { session, exit: false };
+        }
+        const plan = runtime.core.rewindToCheckpoint(session.id, checkpoint.turnId, { dryRun: true, restoreFiles: true });
+        if (plan.status === "conflict" || plan.conflicts.length) {
+          print(`Refusing undo for ${checkpoint.turnId}: external modifications conflict.`);
+          for (const conflict of plan.conflicts.slice(0, 10)) print(`  ${conflict.path}: ${conflict.detail}`);
+          print("Use the CLI rewind command with --force only after inspecting these files.");
+          return { session, exit: false };
+        }
+        if (!yes) {
+          const answer = await prompter.questionDetailed(`Restore ${plan.operations.length} file operation(s) from before turn ${checkpoint.turnId}? [y/N] `);
+          if (answer.cancelled || !/^y(?:es)?$/i.test(answer.answer.trim())) {
+            print("Undo cancelled.");
+            return { session, exit: false };
+          }
+        }
+        const result = runtime.core.rewindToCheckpoint(session.id, checkpoint.turnId, { restoreFiles: true });
+        if (!result.ok) {
+          print(`Undo failed: ${result.error ?? result.status}`);
+          return { session, exit: false };
+        }
+        print(`Undo restored files for turn ${checkpoint.turnId} (${result.completedOperations.length}/${result.operations.length} operations).`);
+        const reloaded = runtime.core.loadSession(session.id);
+        return { session: reloaded ?? session, exit: false };
+      } catch (error) {
+        print(`Undo failed: ${errorMessage(error)}`);
+        return { session, exit: false };
+      }
+    }
     case "diff":
       print(formatGitDiffReport(cwd, argument, capabilities));
       return { session, exit: false };
@@ -1202,6 +1276,46 @@ export async function interactiveCommand(parsed: ParsedInvocation, resumeRequest
         const controller = new AbortController();
         activeController = controller;
         titleController.set("Yanhuo Coder · 执行中…");
+        const onTurnSigint = () => {
+          if (!cancellationNotified) {
+            activeRenderer.clearSpinner();
+            process.stderr.write("\n[取消] 正在中止当前回合…\n");
+            cancellationNotified = true;
+          }
+          controller.abort(new Error("cancelled by user"));
+        };
+        process.on("SIGINT", onTurnSigint);
+        const stopMidturnInput = prompter.captureBackgroundLines((line) => {
+          const midturn = line.trim();
+          if (!midturn) return;
+          activeRenderer.clearSpinner();
+          if (midturn === "/cancel") {
+            controller.abort(new Error("cancelled by user"));
+            process.stderr.write("\n[取消] 正在中止当前回合…\n");
+            return;
+          }
+          if (midturn === "/steer" || midturn.startsWith("/steer ")) {
+            const instruction = midturn.slice("/steer".length).trim();
+            if (!instruction) {
+              process.stderr.write("\n[steer] 用法: /steer <instruction>\n");
+              return;
+            }
+            try {
+              const steered = runtime.core.steer(session.id, instruction);
+              if (steered.status === "stale_turn") {
+                process.stderr.write(`\n[steer] 活跃回合不匹配，未注入 (${steered.activeTurnId ?? "none"})\n`);
+              } else if (steered.status === "no_active_turn") {
+                process.stderr.write("\n[steer] 当前没有活跃回合，未排队\n");
+              } else {
+                process.stderr.write(`\n[steer] 已在下一安全模型步骤边界排队注入 (${steered.injectionId}, queue=${steered.queueLength})\n`);
+              }
+            } catch (error) {
+              process.stderr.write(`\n[steer] 注入失败: ${errorMessage(error)}\n`);
+            }
+            return;
+          }
+          process.stderr.write("\n[输入未排队] 回合进行中仅支持 /steer <instruction> 或 /cancel；请在回合结束后提交其他输入。\n");
+        });
         try {
           await runtime.core.prompt(session.id, expanded.prompt, { signal: controller.signal });
           activeRenderer.finish();
@@ -1210,6 +1324,8 @@ export async function interactiveCommand(parsed: ParsedInvocation, resumeRequest
           activeRenderer.clearSpinner();
           process.stderr.write(`回合失败: ${errorMessage(error)}\n`);
         } finally {
+          process.removeListener("SIGINT", onTurnSigint);
+          stopMidturnInput();
           activeRenderer.clearSpinner();
           titleController.set("Yanhuo Coder · 就绪");
           activeController = null;

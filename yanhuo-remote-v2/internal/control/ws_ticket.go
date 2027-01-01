@@ -73,18 +73,25 @@ func (st *wsTicketStore) consume(ticket string) (wsTicketEntry, bool) {
 	return entry, true
 }
 
+// stripRelayCredentialQuery removes transport credentials that clients present
+// to controld for relay authentication before the query is forwarded inside
+// stream:dial / proxied HTTP paths. ticket is single-use and already consumed;
+// token is the caller's control-plane JWT — the host never needs it in the
+// query: relayed WS dials have their token overwritten with the host-service
+// secret by the tunnel client, and host HTTP auth rides the Authorization
+// header or the PSK fallback. Parse errors still yield the partially-parsed
+// values (url.ParseQuery keeps going), so stripping survives malformed input
+// instead of leaking the raw credential-bearing query.
 func stripTicketQuery(rawQuery string) string {
 	if rawQuery == "" {
 		return ""
 	}
-	values, err := url.ParseQuery(rawQuery)
-	if err != nil {
-		return rawQuery
-	}
-	if !values.Has("ticket") {
+	values, _ := url.ParseQuery(rawQuery)
+	if !values.Has("ticket") && !values.Has("token") {
 		return rawQuery
 	}
 	values.Del("ticket")
+	values.Del("token")
 	return values.Encode()
 }
 

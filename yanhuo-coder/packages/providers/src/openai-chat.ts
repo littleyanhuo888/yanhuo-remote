@@ -26,16 +26,20 @@ import {
 	isRecord,
 	openAiUsage,
 } from "./wire-utils";
+import { encodeOpenAiChatUserContent } from "./image-content";
 
 export interface OpenAiChatStreamOptions extends StreamModelStepOptions {
 	http: ProviderHttpClient;
 	capabilities: ModelCapabilities;
 }
 
-function convertMessages(messages: ConversationMessage[]): Array<Record<string, unknown>> {
+function convertMessages(messages: ConversationMessage[], readImageBlob?: (blobRef: string) => Buffer): Array<Record<string, unknown>> {
 	return messages.map((message) => {
-		if (message.role === "system" || message.role === "user") {
+		if (message.role === "system") {
 			return { role: message.role, content: message.content };
+		}
+		if (message.role === "user") {
+			return { role: message.role, content: encodeOpenAiChatUserContent(message.content, readImageBlob) };
 		}
 		if (message.role === "assistant") {
 			return {
@@ -126,7 +130,7 @@ export async function streamOpenAiChatStep(
 
 	const payload: Record<string, unknown> = {
 		model,
-		messages: convertMessages(options.messages),
+		messages: convertMessages(options.messages, options.readImageBlob),
 		stream: true,
 		stream_options: { include_usage: true },
 	};

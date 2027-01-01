@@ -10,3 +10,6 @@
 .tmp-test/
 
 /build/
+
+# epic wave2 build residue (R4 audit finding) — untracked, reproducible via go build; prevents accidental distribution
+controld.exe

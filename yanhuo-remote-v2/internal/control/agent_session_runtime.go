@@ -99,7 +99,32 @@ func (h *agentSessionHub) remove(sessionID string, client *realtimeClient) {
 	h.mu.Unlock()
 }
 
+// allClients snapshots every subscriber across all sessions. Drain and
+// shutdown paths use it: agent-session streams are user realtime sockets and
+// must receive the same server_draining notice / close as /v2 realtime clients.
+func (h *agentSessionHub) allClients() []*realtimeClient {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	clients := make([]*realtimeClient, 0)
+	seen := make(map[*realtimeClient]bool)
+	for _, set := range h.subscribers {
+		for client := range set {
+			if !seen[client] {
+				seen[client] = true
+				clients = append(clients, client)
+			}
+		}
+	}
+	return clients
+}
+
 func (h *agentSessionHub) broadcast(sessionID string, envelope map[string]any) {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	clients := make([]*realtimeClient, 0, len(h.subscribers[sessionID]))
 	for client := range h.subscribers[sessionID] {
@@ -676,11 +701,19 @@ func (s *Server) handleAgentSessionStream(w http.ResponseWriter, r *http.Request
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if s.Draining() {
+		http.Error(w, "server draining", http.StatusServiceUnavailable)
+		return
+	}
 	conn, err := acceptRelayWebSocket(w, r)
 	if err != nil {
 		return
 	}
 	client := &realtimeClient{conn: conn}
+	if s.Draining() {
+		_ = conn.Close(websocket.StatusGoingAway, "server draining")
+		return
+	}
 	s.agentHub.add(sessionID, client)
 	defer func() {
 		s.agentHub.remove(sessionID, client)

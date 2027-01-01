@@ -39,6 +39,14 @@ export interface ChatComposerProps {
   onNotify?: (message: string) => void;
   /** 当前会话可用斜杠指令(可带或不带前导 `/`,组件内会归一化);缺省/空数组时补全不启用。 */
   availableCommands?: string[];
+  /**
+   * 外部文本插入请求(如文件 sheet 的路径引用)。nonce 变化即消费一次:
+   * 追加到当前草稿尾部(必要处补空格/换行),聚焦输入框并走常规草稿持久化。
+   * 同一 nonce 重复渲染不重复插入。
+   */
+  insertion?: { text: string; nonce: number };
+  /** 插入消费确认:composer 实际追加一次后回调,上层据此清除 insertion state(防 remount 重放)。 */
+  onInsertionConsumed?: () => void;
 }
 
 /* ── 规格常量(补丁 03)── */
@@ -166,6 +174,8 @@ export function ChatComposer(props: ChatComposerProps) {
     onSetConfig,
     onNotify,
     availableCommands,
+    insertion,
+    onInsertionConsumed,
   } = props;
 
   const [text, setText] = useState('');
@@ -288,6 +298,42 @@ export function ChatComposer(props: ChatComposerProps) {
       saveDraft(sessionRef.current, textRef.current);
     }
   }
+
+  /* ═══ 外部插入消费(文件 sheet 路径引用等):nonce 变化即追加一次。
+   * 追加而非替换——用户未发送的草稿神圣不可覆盖;末尾无空白时补一个空格分隔。 */
+  const consumedInsertionRef = useRef<number>(0);
+  useEffect(() => {
+    if (!insertion || insertion.nonce === consumedInsertionRef.current) {
+      return;
+    }
+    consumedInsertionRef.current = insertion.nonce;
+    const snippet = insertion.text;
+    if (!snippet) {
+      return;
+    }
+    // textRef 是发送/草稿的权威镜像(见 attemptSend/queueDraftSave):
+    // 必须与 setText 同步写,否则插入后未再敲键盘时引用被静默丢弃。
+    const joiner = textRef.current.length === 0 || /\s$/.test(textRef.current) ? '' : ' ';
+    const next = textRef.current + joiner + snippet;
+    textRef.current = next;
+    setText(next);
+    queueDraftSave();
+    // 消费确认:上层清除 insertion state——composer remount 时 consumedInsertionRef
+    // 归零,若 state 不清,同一 nonce 会跨 remount/跨会话重放(泄漏进另一会话草稿)。
+    onInsertionConsumed?.();
+    const area = inputRef.current;
+    if (area) {
+      area.focus();
+      window.requestAnimationFrame(() => {
+        try {
+          area.setSelectionRange(area.value.length, area.value.length);
+        } catch {
+          /* jsdom/只读输入下静默降级 */
+        }
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [insertion?.nonce]);
 
   // 挂载与 sessionId 变化时恢复草稿;离开本会话(切换/卸载)前把现值落回。
   // 图片附件不跨会话携带(blob 预览无法持久化):cleanup 里统一丢弃并 revoke。

@@ -19,6 +19,9 @@ export type StoredEventKind =
   | "session.updated"
   | "turn.started"
   | "turn.completed"
+  | "turn.steered"
+  | "checkpoint.started"
+  | "checkpoint.completed"
   | "message.user"
   | "message.assistant"
   | "message.tool"
@@ -104,12 +107,18 @@ export function looksLikeEvent(value: unknown): value is StoredSessionEvent {
   return (
     typeof event.seq === "number" &&
     Number.isSafeInteger(event.seq) &&
+    event.seq > 0 &&
     typeof event.id === "string" &&
+    event.id.length > 0 &&
     typeof event.sessionId === "string" &&
+    event.sessionId.length > 0 &&
     typeof event.kind === "string" &&
+    event.kind.length > 0 &&
     typeof event.at === "string" &&
+    event.at.length > 0 &&
     !!event.data &&
-    typeof event.data === "object"
+    typeof event.data === "object" &&
+    !Array.isArray(event.data)
   );
 }
 
@@ -136,12 +145,25 @@ function parseLines(text: string, file: string, sessionId: string | null, tolera
       if (index === lines.length - 1) break;
       throw new JournalCorruptionError(`corrupt session event log: ${file} (blank line ${index + 1})`, file, index);
     }
+    let event: StoredSessionEvent;
     try {
-      const event = JSON.parse(line) as StoredSessionEvent;
-      if (event && typeof event.seq === "number" && (!sessionId || event.sessionId === sessionId)) out.push(event);
+      event = JSON.parse(line) as StoredSessionEvent;
     } catch {
       if (index === lines.length - 1 && tolerateTornTail) break;
       throw new JournalCorruptionError(`corrupt session event log: ${file} (line ${index + 1})`, file, index);
+    }
+    if (looksLikeEvent(event)) {
+      if (!sessionId || event.sessionId === sessionId) out.push(event);
+      continue;
+    }
+    // Syntactically valid JSON that lacks the event envelope is corruption, not
+    // a torn write: a partial write cannot produce valid complete JSON. Foreign-
+    // session lines remain ignorable for defensive reuse of the reader, but
+    // malformed lines in the target journal must be loud rather than being
+    // applied as no-op events.
+    const maybeForeign = event && typeof event === "object" && typeof (event as { sessionId?: unknown }).sessionId === "string" && sessionId && (event as { sessionId?: unknown }).sessionId !== sessionId;
+    if (!maybeForeign) {
+      throw new JournalCorruptionError(`corrupt session event log: ${file} (invalid event envelope on line ${index + 1})`, file, index);
     }
   }
   return out;
@@ -281,10 +303,19 @@ export function repairTornTail(file: string): TailRepairResult {
     if (tail.length === 0) return result;
     const absoluteTailStart = stat.size - buffer.length + tailStart;
     let complete = false;
+    let validJson = false;
     try {
       complete = looksLikeEvent(JSON.parse(tail.toString("utf8")));
+      validJson = true;
     } catch {
       complete = false;
+    }
+    if (validJson && !complete) {
+      // A proper prefix of a well-formed event object cannot itself be valid
+      // JSON: the object only becomes parseable at its final closing brace. A
+      // syntactically valid but malformed tail is therefore corruption/tamper
+      // evidence, not a torn write, and must not be silently truncated away.
+      throw new JournalCorruptionError(`corrupt session event log: ${file} (invalid final event envelope)`, file, 0);
     }
     if (complete) {
       // The event payload is intact; only the terminating newline is missing.
@@ -308,12 +339,41 @@ export function repairTornTail(file: string): TailRepairResult {
  * Returns the end-of-file position info after the append, used by the store to
  * keep its high-water cache validation metadata fresh without an extra stat.
  */
+/**
+ * Append failure annotated with whether any bytes from this attempt may have
+ * reached the journal. Open/setup failures are unambiguous and must not force
+ * the store to forget its last accepted high-water mark; write/fsync/close
+ * failures are ambiguous because a partial or complete line may already exist.
+ */
+export class JournalAppendError extends Error {
+  constructor(
+    message: string,
+    readonly bytesMayBeDurable: boolean,
+    override readonly cause?: unknown,
+  ) {
+    super(message);
+    this.name = "JournalAppendError";
+  }
+}
+
 export function appendJournalLineDurable(filePath: string, line: string): AppendDurableResult {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const fd = fs.openSync(filePath, "a", 0o600);
+  let fd: number | null = null;
+  let result: AppendDurableResult | null = null;
+  let failure: unknown = null;
+  let bytesMayBeDurable = false;
   try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fd = fs.openSync(filePath, "a", 0o600);
+    // Windows can sometimes open a directory handle where POSIX would fail at
+    // open(2). Reject non-files before flipping the write-phase ambiguity bit:
+    // no journal bytes can have been written through such a descriptor.
+    if (!fs.fstatSync(fd).isFile()) throw new Error(`journal append path is not a file: ${filePath}`);
     if (process.platform !== "win32") fs.fchmodSync(fd, 0o600);
     const buffer = Buffer.from(line.endsWith("\n") ? line : `${line}\n`, "utf8");
+    // From the first write attempt onward a throwing write may already have
+    // persisted a prefix. fsync/fstat/close failures are likewise ambiguous even
+    // though the complete application-level line was handed to the filesystem.
+    bytesMayBeDurable = true;
     let written = 0;
     while (written < buffer.length) {
       const chunk = fs.writeSync(fd, buffer, written, buffer.length - written, null);
@@ -322,10 +382,22 @@ export function appendJournalLineDurable(filePath: string, line: string): Append
     }
     fs.fsyncSync(fd);
     const stat = fs.fstatSync(fd);
-    return { endSize: stat.size, endMtimeMs: stat.mtimeMs };
-  } finally {
-    fs.closeSync(fd);
+    result = { endSize: stat.size, endMtimeMs: stat.mtimeMs };
+  } catch (error) {
+    failure = error;
   }
+  if (fd !== null) {
+    try {
+      fs.closeSync(fd);
+    } catch (error) {
+      if (!failure) failure = error;
+    }
+  }
+  if (failure) {
+    const causeMessage = failure instanceof Error ? failure.message : String(failure);
+    throw new JournalAppendError(`failed to append durable journal line to ${filePath}: ${causeMessage}`, bytesMayBeDurable, failure);
+  }
+  return result!;
 }
 
 /**
@@ -358,10 +430,19 @@ export function rotateJournal(sessionDir: string, activeFile: string, lastSeq: n
   return { file: target, lastSeq };
 }
 
+function sameJournalEvent(left: StoredSessionEvent, right: StoredSessionEvent): boolean {
+  // Parsed key order is part of the original JSON line for both copies. Byte-identical
+  // rotation artifacts therefore compare equal here, while a same-seq event with a
+  // different id/kind/timestamp/payload is still treated as conflicting history.
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
 /**
  * Read every event of a session journal in seq order: all archive segments
- * (chained) followed by the active journal. Duplicate seqs indicate overlapping writers or journal tampering and are
- * rejected instead of silently discarding one writer's message.
+ * (chained) followed by the active journal. Identical duplicate seqs are deduped:
+ * they can occur when a crash/manual repair leaves the same already-rotated prefix
+ * at the front of the active file. Conflicting duplicates still indicate overlapping
+ * writers or journal tampering and are rejected instead of silently choosing a winner.
  */
 export function readAllJournalEvents(
   sessionDir: string,
@@ -370,14 +451,16 @@ export function readAllJournalEvents(
 ): StoredSessionEvent[] {
   const afterSeq = options.afterSeq ?? 0;
   const out: StoredSessionEvent[] = [];
-  const seen = new Set<number>();
+  const seen = new Map<number, StoredSessionEvent>();
   const push = (events: StoredSessionEvent[]) => {
     for (const event of events) {
       if (event.seq <= afterSeq) continue;
-      if (seen.has(event.seq)) {
-        throw new Error(`duplicate journal sequence ${event.seq}${options.sessionId ? ` in session ${options.sessionId}` : ""}`);
+      const existing = seen.get(event.seq);
+      if (existing) {
+        if (sameJournalEvent(existing, event)) continue;
+        throw new Error(`conflicting duplicate journal sequence ${event.seq}${options.sessionId ? ` in session ${options.sessionId}` : ""}`);
       }
-      seen.add(event.seq);
+      seen.set(event.seq, event);
       out.push(event);
     }
   };

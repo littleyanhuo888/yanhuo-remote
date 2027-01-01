@@ -484,9 +484,15 @@ func (g *Guard) checkOrg(ctx context.Context, orgID string) (int, int) {
 			log.Printf("[hostguard:%s] %d consecutive health failures; restarting", orgID, fails)
 			g.killUnhealthy(orgID, pid, cfg)
 			g.recordFailure(orgID, fmt.Sprintf("%d consecutive health check failures: %v", fails, err))
+			// The stopping flag and the pid zeroing must become visible in one
+			// atomic lock section: if the waiter goroutine could observe
+			// stopping=false while pid still matches, it would record a
+			// spurious "exited unexpectedly" failure for a deliberate kill.
 			g.mu.Lock()
+			m.stopping = false
 			m.consecutiveFailures = 0
 			m.pid = 0
+			m.proc = nil
 			m.adopted = false
 			m.runningSessions = 0
 			m.awaitingSessions = 0
@@ -532,6 +538,29 @@ func (g *Guard) startOrAdoptLockedOrg(ctx context.Context, orgID string, cfg Lau
 				log.Printf("[hostguard:%s] adopted healthy host-service pid=%d port=%d", orgID, manifest.PID, port)
 				return res
 			}
+			// The manifest process is alive but unhealthy. Spawning now would
+			// launch a duplicate host-service for the same organization (and
+			// race it for the port), so track the existing process instead and
+			// let the standard health-failure path restart it: it receives the
+			// same startup grace a fresh spawn would, and only after grace plus
+			// consecutive failed probes is it killed and replaced.
+			g.mu.Lock()
+			m := g.ensureOrgEntryLocked(orgID, cfg)
+			if m.pid <= 1 {
+				m.pid = manifest.PID
+				m.proc = nil
+				m.adopted = true
+				m.everHealthy = false
+				m.startedAt = time.Now()
+				m.consecutiveFailures = 0
+				m.state = "starting"
+				m.updatedAt = time.Now()
+				g.mu.Unlock()
+				log.Printf("[hostguard:%s] manifest pid=%d alive but unhealthy; tracking for supervised restart instead of spawning a duplicate", orgID, manifest.PID)
+				return nil
+			}
+			g.mu.Unlock()
+			return nil
 		}
 	}
 
@@ -753,19 +782,17 @@ func (g *Guard) writeResumeMarker(orgID string, cfg LaunchConfig) {
 	}
 }
 
+// killUnhealthy marks the org as stopping and tears the process down. It
+// deliberately does NOT clear the stopping flag on return: the caller must
+// clear it in the same atomic lock section that zeroes the tracked pid, or
+// the waiter goroutine can observe stopping=false with a matching pid and
+// count a deliberate kill as a crash.
 func (g *Guard) killUnhealthy(orgID string, pid int, cfg LaunchConfig) {
 	g.mu.Lock()
 	if m, ok := g.orgs[orgID]; ok {
 		m.stopping = true
 	}
 	g.mu.Unlock()
-	defer func() {
-		g.mu.Lock()
-		if m, ok := g.orgs[orgID]; ok {
-			m.stopping = false
-		}
-		g.mu.Unlock()
-	}()
 	_ = g.callHostShutdown(context.Background(), cfg.Port, cfg.Secret, false)
 	deadline := time.Now().Add(2 * time.Second)
 	for g.opts.IsAlive(pid) && time.Now().Before(deadline) {

@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	buildOpenAiPromptCacheKey,
 	createProviderStreamer,
+	openAiPromptCacheSupportKey,
 	isProviderRequestError,
 	ProviderHttpClient,
+	resetOpenAiPromptCacheState,
 } from "../../packages/providers/src/index";
 import type { ProviderConfig } from "../../packages/shared/src/index";
 import { anthropicAuthHeaders } from "../../packages/providers/src/anthropic";
@@ -16,6 +19,8 @@ import {
 const closers: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
+	resetOpenAiPromptCacheState();
+	delete process.env.YANHUO_DISABLE_PROMPT_CACHE;
 	while (closers.length) await closers.pop()!();
 });
 
@@ -276,6 +281,165 @@ describe("provider streaming", () => {
 		expect(JSON.parse(result.toolCalls[0]!.argumentsJson)).toEqual({ path: "src/a.ts" });
 		expect(result.usage.inputTokens).toBe(15);
 		expect(result.transport).toBe("responses");
+	});
+
+	test("builds bounded deterministic OpenAI prompt cache keys from the real routing inputs", () => {
+		const target = provider("http://provider.invalid/v1", "openai-responses");
+		const base = {
+			sessionId: "session-a",
+			provider: target,
+			model: "m",
+			systemPrompt: "system prompt",
+		};
+		const key = buildOpenAiPromptCacheKey(base);
+		if (!key) throw new Error("expected a prompt cache key for a real session id");
+		expect(key).toMatch(/^[0-9a-f]{64}$/);
+		expect(buildOpenAiPromptCacheKey(base)).toBe(key);
+		expect(buildOpenAiPromptCacheKey({ ...base, sessionId: "session-b" })).not.toBe(key);
+		expect(buildOpenAiPromptCacheKey({ ...base, model: "other-model" })).not.toBe(key);
+		expect(buildOpenAiPromptCacheKey({ ...base, systemPrompt: "different system" })).not.toBe(key);
+		expect(buildOpenAiPromptCacheKey({ ...base, sessionId: undefined })).toBeUndefined();
+	});
+
+	test("normalizes prompt-cache downgrade endpoint keys without leaking credentials or case-folding paths", () => {
+		const withCredentials = provider("https://user:secret@EXAMPLE.com/API/", "openai-responses");
+		const normalized = provider("https://example.com/API", "openai-responses");
+		expect(openAiPromptCacheSupportKey(withCredentials, "m")).toBe(openAiPromptCacheSupportKey(normalized, "m"));
+		expect(openAiPromptCacheSupportKey(withCredentials, "m")).not.toContain("secret");
+		expect(openAiPromptCacheSupportKey({ ...normalized, id: "another-local-alias" }, "m")).toBe(openAiPromptCacheSupportKey(normalized, "m"));
+		const caseChangedPath = provider("https://example.com/api", "openai-responses");
+		expect(openAiPromptCacheSupportKey(caseChangedPath, "m")).not.toBe(openAiPromptCacheSupportKey(normalized, "m"));
+	});
+
+	test("sends prompt_cache_key only for OpenAI Responses requests with a real session id", async () => {
+		const frame = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
+		const server = await startMockModelServer((request) => ({
+			sse: [
+				frame({ type: "response.output_text.delta", delta: "cached routing" }),
+				frame({ type: "response.completed", response: { status: "completed", output: [] } }),
+			],
+		}));
+		closers.push(server.close);
+		const target = provider(server.baseUrl, "openai-responses");
+		const result = await createProviderStreamer().streamModelStep({
+			...streamOptions(target),
+			sessionId: "session-a",
+		});
+		expect(result.text).toBe("cached routing");
+		const body = server.requests[0]?.body as Record<string, unknown>;
+		expect(body.prompt_cache_key).toBe(buildOpenAiPromptCacheKey({
+			sessionId: "session-a",
+			provider: target,
+			model: "m",
+			systemPrompt: "system",
+		}));
+		expect(typeof body.prompt_cache_key).toBe("string");
+		expect((body.prompt_cache_key as string).length).toBe(64);
+	});
+
+	test("omits prompt_cache_key without session id or when caching is explicitly disabled", async () => {
+		const frame = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
+		const server = await startMockModelServer(() => ({
+			sse: [
+				frame({ type: "response.output_text.delta", delta: "no key" }),
+				frame({ type: "response.completed", response: { status: "completed", output: [] } }),
+			],
+		}));
+		closers.push(server.close);
+		const target = provider(server.baseUrl, "openai-responses");
+		await createProviderStreamer().streamModelStep(streamOptions(target));
+		expect("prompt_cache_key" in (server.requests[0]?.body as Record<string, unknown>)).toBe(false);
+
+		process.env.YANHUO_DISABLE_PROMPT_CACHE = "1";
+		await createProviderStreamer().streamModelStep({ ...streamOptions(target), sessionId: "session-a" });
+		expect("prompt_cache_key" in (server.requests[1]?.body as Record<string, unknown>)).toBe(false);
+	});
+
+	test("drops unsupported prompt_cache_key once, remembers the downgrade, and preserves cached usage", async () => {
+		const frame = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
+		const server = await startMockModelServer((request) => {
+			const body = request.body as Record<string, unknown>;
+			if (request.count === 1) {
+				expect(typeof body.prompt_cache_key).toBe("string");
+				return { status: 400, json: { error: { message: "unsupported parameter: prompt_cache_key" } } };
+			}
+			expect("prompt_cache_key" in body).toBe(false);
+			return {
+				sse: [
+					frame({ type: "response.output_text.delta", delta: "cache-free" }),
+					frame({
+						type: "response.completed",
+						response: {
+							status: "completed",
+							usage: { input_tokens: 90, output_tokens: 7, input_tokens_details: { cached_tokens: 41 } },
+							output: [],
+						},
+					}),
+				],
+			};
+		});
+		closers.push(server.close);
+		const target = provider(server.baseUrl, "openai-responses");
+		const first = await createProviderStreamer().streamModelStep({ ...streamOptions(target), sessionId: "session-a" });
+		expect(first.text).toBe("cache-free");
+		expect(first.usage.cachedReadTokens).toBe(41);
+		expect(server.requests).toHaveLength(2);
+
+		const second = await createProviderStreamer().streamModelStep({ ...streamOptions(target), sessionId: "session-a" });
+		expect(second.text).toBe("cache-free");
+		expect(server.requests).toHaveLength(3);
+		expect(server.requests.map((request) => "prompt_cache_key" in (request.body as Record<string, unknown>))).toEqual([true, false, false]);
+	});
+
+	test("does not downgrade or remember prompt-cache failure for unrelated HTTP 400 errors", async () => {
+		const server = await startMockModelServer(() => ({
+			status: 400,
+			json: { error: { message: "input messages are malformed" } },
+		}));
+		closers.push(server.close);
+		const target = provider(server.baseUrl, "openai-responses");
+		await expect(createProviderStreamer().streamModelStep({ ...streamOptions(target), sessionId: "session-a" })).rejects.toThrow("input messages are malformed");
+		expect(server.requests).toHaveLength(1);
+		expect("prompt_cache_key" in (server.requests[0]?.body as Record<string, unknown>)).toBe(true);
+		await expect(createProviderStreamer().streamModelStep({ ...streamOptions(target), sessionId: "session-a" })).rejects.toThrow("input messages are malformed");
+		expect(server.requests).toHaveLength(2);
+		expect("prompt_cache_key" in (server.requests[1]?.body as Record<string, unknown>)).toBe(true);
+	});
+
+	test("does not treat a malformed prompt_cache_key value as evidence the parameter is unsupported", async () => {
+		const server = await startMockModelServer(() => ({
+			status: 400,
+			json: { error: { message: "invalid value for prompt_cache_key" } },
+		}));
+		closers.push(server.close);
+		const target = provider(server.baseUrl, "openai-responses");
+		await expect(createProviderStreamer().streamModelStep({ ...streamOptions(target), sessionId: "session-a" })).rejects.toThrow("invalid value for prompt_cache_key");
+		expect(server.requests).toHaveLength(1);
+		await expect(createProviderStreamer().streamModelStep({ ...streamOptions(target), sessionId: "session-a" })).rejects.toThrow("invalid value for prompt_cache_key");
+		expect(server.requests).toHaveLength(2);
+		expect(server.requests.map((request) => "prompt_cache_key" in (request.body as Record<string, unknown>))).toEqual([true, true]);
+	});
+
+	test("passes cached token details through OpenAI chat usage", async () => {
+		const frame = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
+		const server = await startMockModelServer(() => ({
+			sse: [
+				frame({ choices: [{ delta: { content: "chat cached" } }] }),
+				frame({
+					choices: [{ delta: {} }],
+					usage: {
+						prompt_tokens: 77,
+						completion_tokens: 6,
+						prompt_tokens_details: { cached_tokens: 33 },
+					},
+				}),
+				"data: [DONE]\n\n",
+			],
+		}));
+		closers.push(server.close);
+		const result = await createProviderStreamer().streamModelStep(streamOptions(provider(server.baseUrl, "openai-chat")));
+		expect(result.text).toBe("chat cached");
+		expect(result.usage).toMatchObject({ inputTokens: 77, outputTokens: 6, cachedReadTokens: 33 });
 	});
 
 	test("falls back from Responses to chat completions only for the same provider on 404/405", async () => {

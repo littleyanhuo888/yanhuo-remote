@@ -11,8 +11,9 @@ import (
 )
 
 type trpcCallResult struct {
-	value any
-	err   error
+	value     any
+	err       error
+	procedure string
 }
 
 func (s *Server) handleTRPC(w http.ResponseWriter, r *http.Request) {
@@ -20,12 +21,12 @@ func (s *Server) handleTRPC(w http.ResponseWriter, r *http.Request) {
 	paths := strings.Split(path, ",")
 	sess, user, err := s.session(r)
 	if err != nil {
-		writeTRPCError(w, r, 401, "UNAUTHORIZED", "UNAUTHORIZED", len(paths))
+		writeTRPCError(w, r, 401, "UNAUTHORIZED", "UNAUTHORIZED", paths)
 		return
 	}
 	inputs, err := parseTRPCInputs(r, len(paths))
 	if err != nil {
-		writeTRPCError(w, r, 400, "BAD_REQUEST", "invalid batched tRPC input", len(paths))
+		writeTRPCError(w, r, 400, "BAD_REQUEST", "invalid batched tRPC input", paths)
 		return
 	}
 	results := make([]trpcCallResult, len(paths))
@@ -36,7 +37,7 @@ func (s *Server) handleTRPC(w http.ResponseWriter, r *http.Request) {
 		} else {
 			logRequest("trpc %s", procedure)
 		}
-		results[i] = trpcCallResult{value: value, err: err}
+		results[i] = trpcCallResult{value: value, err: err, procedure: procedure}
 	}
 	if wantsTRPCStream(r) {
 		writeTRPCStreamResults(w, results)
@@ -158,21 +159,48 @@ func trpcErrorExtra(err error) map[string]any {
 }
 
 func trpcErrorShape(procedure, code, message string, httpStatus int, extra ...map[string]any) map[string]any {
+	// Mirror tRPC's TRPC_ERROR_CODES_BY_KEY. Server-side 5xx keys deliberately
+	// share -32603 upstream, while 4xx keys use the implementation-specific
+	// -320xx value whose suffix is the HTTP status. Automation and organization
+	// procedures expose PRECONDITION_FAILED/TOO_MANY_REQUESTS on the desktop
+	// wire, so partial numeric mapping here would be observable contract drift.
 	jsonRPCCode := -32603
 	switch code {
+	case "PARSE_ERROR":
+		jsonRPCCode = -32700
 	case "BAD_REQUEST":
 		jsonRPCCode = -32600
 	case "UNAUTHORIZED":
 		jsonRPCCode = -32001
+	case "PAYMENT_REQUIRED":
+		jsonRPCCode = -32002
 	case "FORBIDDEN":
 		jsonRPCCode = -32003
 	case "NOT_FOUND":
 		jsonRPCCode = -32004
+	case "METHOD_NOT_SUPPORTED":
+		jsonRPCCode = -32005
+	case "TIMEOUT":
+		jsonRPCCode = -32008
 	case "CONFLICT":
 		jsonRPCCode = -32009
+	case "PRECONDITION_FAILED":
+		jsonRPCCode = -32012
+	case "PAYLOAD_TOO_LARGE":
+		jsonRPCCode = -32013
+	case "UNSUPPORTED_MEDIA_TYPE":
+		jsonRPCCode = -32015
+	case "UNPROCESSABLE_CONTENT":
+		jsonRPCCode = -32022
+	case "PRECONDITION_REQUIRED":
+		jsonRPCCode = -32028
+	case "TOO_MANY_REQUESTS":
+		jsonRPCCode = -32029
+	case "CLIENT_CLOSED_REQUEST":
+		jsonRPCCode = -32099
 	}
 	data := map[string]any{
-		"code": code, "httpStatus": httpStatus, "path": procedure, "stack": nil,
+		"code": code, "httpStatus": httpStatus, "path": procedure,
 	}
 	if len(extra) > 0 {
 		for k, v := range extra[0] {
@@ -186,8 +214,33 @@ func trpcErrorShape(procedure, code, message string, httpStatus int, extra ...ma
 	}
 }
 
+// trpcResponseHTTPStatus mirrors @trpc/server's getHTTPStatusCode: successes
+// are 200, a homogeneous error batch uses that error's HTTP status, and mixed
+// outcomes use 207 Multi-Status. The envelopes remain the authoritative tRPC
+// payload; the status is still observable by links, proxies, and tests.
+func trpcResponseHTTPStatus(results []trpcCallResult) int {
+	if len(results) == 0 {
+		return 200
+	}
+	statuses := map[int]bool{}
+	for _, result := range results {
+		status := 200
+		if result.err != nil {
+			_, _, status = trpcErrorDetails(result.err)
+		}
+		statuses[status] = true
+	}
+	if len(statuses) != 1 {
+		return 207
+	}
+	for status := range statuses {
+		return status
+	}
+	return 200
+}
+
 func writeTRPCBatchResults(w http.ResponseWriter, batched bool, results []trpcCallResult) {
-	writeTRPCBatchResultsWithStatus(w, batched, results, 200)
+	writeTRPCBatchResultsWithStatus(w, batched, results, trpcResponseHTTPStatus(results))
 }
 
 func writeTRPCBatchResultsWithStatus(w http.ResponseWriter, batched bool, results []trpcCallResult, status int) {
@@ -207,13 +260,13 @@ func writeTRPCBatchResultsWithStatus(w http.ResponseWriter, batched bool, result
 func trpcResultEnvelope(result trpcCallResult) map[string]any {
 	if result.err != nil {
 		code, message, status := trpcErrorDetails(result.err)
-		return map[string]any{"error": map[string]any{"json": trpcErrorShape("", code, message, status, trpcErrorExtra(result.err))}}
+		return map[string]any{"error": map[string]any{"json": trpcErrorShape(result.procedure, code, message, status, trpcErrorExtra(result.err))}}
 	}
 	return map[string]any{"result": map[string]any{"data": superJSONData(result.value)}}
 }
 
 func writeTRPCStreamResults(w http.ResponseWriter, results []trpcCallResult) {
-	writeTRPCStreamResultsWithStatus(w, results, 200)
+	writeTRPCStreamResultsWithStatus(w, results, trpcResponseHTTPStatus(results))
 }
 
 func writeTRPCStreamResultsWithStatus(w http.ResponseWriter, results []trpcCallResult, status int) {
@@ -232,7 +285,7 @@ func writeTRPCStreamResultsWithStatus(w http.ResponseWriter, results []trpcCallR
 		dataIndex := outerIndex + 2
 		if result.err != nil {
 			code, message, status := trpcErrorDetails(result.err)
-			shape := trpcErrorShape("", code, message, status, trpcErrorExtra(result.err))
+			shape := trpcErrorShape(result.procedure, code, message, status, trpcErrorExtra(result.err))
 			writeTRPCStreamLine(w, []any{outerIndex, 0, []any{[]any{map[string]any{"error": shape}}}}, nil)
 			continue
 		}
@@ -256,19 +309,28 @@ func writeTRPCStreamLine(w http.ResponseWriter, jsonValue any, meta map[string][
 	_, _ = w.Write([]byte("\n"))
 }
 
-func writeTRPCError(w http.ResponseWriter, r *http.Request, status int, code, message string, count int) {
-	if count < 1 {
-		count = 1
+func writeTRPCError(w http.ResponseWriter, r *http.Request, status int, code, message string, paths []string) {
+	if len(paths) == 0 {
+		paths = []string{""}
 	}
-	results := make([]trpcCallResult, count)
-	for i := range results {
-		results[i] = trpcCallResult{err: newTRPCError(code, message, status)}
+	results := make([]trpcCallResult, len(paths))
+	for i, procedure := range paths {
+		results[i] = trpcCallResult{err: newTRPCError(code, message, status), procedure: procedure}
 	}
 	if wantsTRPCStream(r) {
 		writeTRPCStreamResultsWithStatus(w, results, status)
 		return
 	}
 	writeTRPCBatchResultsWithStatus(w, r.URL.Query().Get("batch") == "1", results, status)
+}
+
+func requireActiveOrganizationSelected(organizationID string) error {
+	if organizationID == "" {
+		// Upstream requireActiveOrgId uses FORBIDDEN for a missing active org;
+		// this is part of the desktop-visible error-code contract.
+		return newTRPCError("FORBIDDEN", "No active organization selected", 403)
+	}
+	return nil
 }
 
 // cloudContentWriteProcedures persist user content (prompts, chat bodies) or
@@ -290,6 +352,18 @@ var cloudContentWriteProcedures = map[string]bool{
 	"githubUser.connect": true, "githubUser.disconnect": true,
 	"integration.github.triggerSync": true, "integration.github.disconnect": true,
 	"user.uploadAvatar": true,
+	// The v3 compatibility procedures below are local-control-plane features.
+	// Their rows contain prompts, chat bodies, run input/output, or webhook
+	// credentials, so a public cloud relay must not accept writes for them.
+	"chatHistory.push":  true,
+	"automation.create": true, "automation.update": true,
+	"automation.setGroup": true, "automation.setPrompt": true,
+	"automation.archive": true, "automation.unarchive": true,
+	"automation.delete": true, "automation.deleteArchived": true, "automation.setEnabled": true,
+	"automation.runNow": true, "automation.rotateWebhookSecret": true,
+	"automation.setTriggerSecret": true, "automation.versions.restore": true,
+	"agentRoutine.update": true, "agentRoutine.delete": true,
+	"agentRoutine.runNow": true,
 }
 
 func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.RawMessage, sess *Session, user *User) (any, error) {
@@ -300,9 +374,50 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 		return nil, newTRPCError("FORBIDDEN", "云端中继模式不存储会话正文与第三方凭据，该功能仅在桌面本机模式可用。", 403)
 	}
 	switch procedure {
+	case "chatHistory.ofWorkspace":
+		return s.chatHistoryOfWorkspaceAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "chatHistory.events":
+		return s.chatHistoryEventsAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "chatHistory.search":
+		return s.chatHistorySearchAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "chatHistory.sessions":
+		return s.chatHistorySessionsAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "chatHistory.searchAndFilter":
+		return s.chatHistorySearchAndFilterAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "chatHistory.push":
+		return s.chatHistoryPushAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "chatHistory.syncEnabled":
+		return s.chatHistorySyncEnabledAPI(), nil
+	case "apiKey.create":
+		return s.apiKeyCreateAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "apiKey.list":
+		return s.apiKeyListAPI(ctx, user, sess.ActiveOrganizationID)
+	case "apiKey.revoke":
+		return s.apiKeyRevokeAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "host.addMember":
+		return s.hostAddMemberAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "host.removeMember":
+		return s.hostRemoveMemberAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "host.setMemberRole":
+		return s.hostSetMemberRoleAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "host.setCloudWorkspaceAccess":
+		return s.hostSetCloudWorkspaceAccessAPI(ctx, user, input)
 	case "organization.list":
 		return s.auth.OrganizationsForUser(ctx, user.ID)
+	case "organization.create":
+		return organizationCreateAPI(s, ctx, user, input)
+	case "organization.update":
+		return organizationUpdateAPI(s, ctx, user, input)
+	case "organization.listTeams":
+		return organizationListTeamsAPI(s, ctx, user, sess.ActiveOrganizationID)
+	case "organization.updateMemberRole":
+		return organizationUpdateMemberRoleAPI(s, ctx, user, input)
+	case "organization.removeMember":
+		return organizationRemoveMemberAPI(s, ctx, user, input)
 	case "organization.listMembers":
+		if err := requireActiveOrganizationSelected(sess.ActiveOrganizationID); err != nil {
+			return nil, err
+		}
 		member, err := s.auth.IsOrganizationMember(ctx, user.ID, sess.ActiveOrganizationID)
 		if err != nil {
 			return nil, err
@@ -310,7 +425,21 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 		if !member {
 			return nil, newTRPCError("FORBIDDEN", "Not a member of this organization", 403)
 		}
-		return s.auth.ListOrganizationMembers(ctx, sess.ActiveOrganizationID)
+		members, err := s.auth.ListOrganizationMembers(ctx, sess.ActiveOrganizationID)
+		if err != nil {
+			return nil, err
+		}
+		includeDeactivated, _ := input["includeDeactivated"].(bool)
+		if includeDeactivated {
+			return members, nil
+		}
+		activeMembers := make([]OrganizationMemberRow, 0, len(members))
+		for _, member := range members {
+			if member.User == nil || member.User.DeletionRequestedAt == nil {
+				activeMembers = append(activeMembers, member)
+			}
+		}
+		return activeMembers, nil
 	case "organization.getActiveFromJwt", "organization.getByIdFromJwt":
 		targetID := sess.ActiveOrganizationID
 		if procedure == "organization.getByIdFromJwt" {
@@ -336,8 +465,58 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 			experimentalChat = &value
 		}
 		return s.auth.UpdateUserSettings(ctx, user.ID, experimentalChat)
+	case "automation.list":
+		return automationListAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.get":
+		return automationGetAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.getPrompt":
+		return automationGetPromptAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.create":
+		return automationCreateAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.update":
+		return automationUpdateAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.setGroup":
+		return automationSetGroupAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.setPrompt":
+		return automationSetPromptAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.delete":
+		return automationArchiveAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.archive":
+		return automationArchiveAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.unarchive":
+		return automationUnarchiveAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.deleteArchived":
+		return automationDeleteArchivedAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.setEnabled":
+		return automationSetEnabledAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.runNow":
+		return automationRunNowAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.rotateWebhookSecret":
+		triggerID, err := automationTriggerInputID(input, "triggerId")
+		if err != nil {
+			return nil, err
+		}
+		return s.automationRotateWebhookSecretAPI(ctx, user, sess.ActiveOrganizationID, triggerID)
+	case "automation.setTriggerSecret":
+		return s.automationSetTriggerSecretAPI(ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.listRuns":
+		return automationListRunsAPI(s, ctx, user, sess.ActiveOrganizationID, input)
 	case "automation.latestRuns":
-		return []any{}, nil
+		return automationLatestRunsAPI(s, ctx, user, sess.ActiveOrganizationID)
+	case "automation.listOrgRuns":
+		return automationListOrgRunsAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.orgRunStats":
+		return automationOrgRunStatsAPI(s, ctx, user, sess.ActiveOrganizationID)
+	case "automation.runPayload":
+		return automationRunPayloadAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.versions.list":
+		return automationVersionsListAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.versions.getContent":
+		return automationVersionsGetContentAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.versions.restore":
+		return automationVersionsRestoreAPI(s, ctx, user, sess.ActiveOrganizationID, input)
+	case "automation.validateRrule":
+		return automationValidateRRuleAPI(ctx, input)
 	case "billing.activePlan":
 		return map[string]any{
 			"organizationId":  sess.ActiveOrganizationID,
@@ -959,7 +1138,7 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 			}
 		}
 		if chatSessionID := strings.TrimSpace(inputString(input, "chatSessionId")); chatSessionID != "" {
-			return s.promptAgentSessionOnHostSession(ctx, user.ID, sessionID, promptID, text, chatSessionID, workspaceTarget)
+			return s.promptAgentSessionInThreadDurable(ctx, user.ID, sessionID, promptID, text, workspaceTarget, chatSessionID, nil)
 		}
 		if _, isCmd := parseBotCommand(text); isCmd {
 			return s.handleBotInboundMessageAPI(ctx, user.ID, map[string]any{
@@ -969,7 +1148,7 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 				"executionTarget": input["executionTarget"],
 			})
 		}
-		return s.promptAgentSessionWithTarget(ctx, user.ID, sessionID, promptID, text, workspaceTarget)
+		return s.promptAgentSessionInThreadDurable(ctx, user.ID, sessionID, promptID, text, workspaceTarget, "", nil)
 	case "agent.attachHostSession":
 		return s.attachHostSessionAPI(ctx, user.ID, input)
 	case "agent.listHostSessions":
@@ -996,6 +1175,12 @@ func (s *Server) dispatchTRPC(r *http.Request, procedure string, inputRaw json.R
 			return nil, err
 		}
 		return s.agentRoutinesAPI(ctx, user.ID, agentID)
+	case "agentRoutine.update":
+		return s.agentRoutineUpdateAPI(ctx, user.ID, input)
+	case "agentRoutine.delete":
+		return s.agentRoutineDeleteAPI(ctx, user.ID, input)
+	case "agentRoutine.runNow":
+		return s.agentRoutineRunNowAPI(ctx, user.ID, input)
 	case "githubUser.get":
 		return s.githubUserGet(ctx, sess)
 	case "githubUser.connect":

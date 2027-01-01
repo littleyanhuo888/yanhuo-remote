@@ -153,6 +153,34 @@ describe('ControlCloudTransport tRPC wire format', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body as string)[0]).toMatchObject({workspaceId:'w',harness:'yanhuo-coder-acp'});
   });
 
+  it('lists additive installedChatAgents fields and sends harness plus agentConfigId', async () => {
+    const fetchMock = vi.fn(async (url: string, _init: RequestInit) => {
+      if (String(url).includes('agents.installedChatAgents')) {
+        return jsonResponse([{ result: { data: { json: [
+          { id: 'yanhuo-coder', label: 'Yanhuo Coder', harness: 'yanhuo-coder-acp', available: true },
+          { id: 'cfg-custom', label: 'Third Party', harness: 'custom-acp:cfg-custom', agentConfigId: 'cfg-custom', custom: true, available: false, unavailableReason: 'command not found' },
+        ] } } }]);
+      }
+      return jsonResponse([{ result: { data: { json: { sessionId: 's-new' } } } }]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { cloudTransport } = await import('./cloud');
+    const agents = await cloudTransport.listAgents('org:b');
+    expect(agents).toEqual([
+      { id: 'yanhuo-coder', label: 'Yanhuo Coder', harness: 'yanhuo-coder-acp', available: true },
+      { id: 'cfg-custom', label: 'Third Party', harness: 'custom-acp:cfg-custom', agentConfigId: 'cfg-custom', custom: true, available: false, unavailableReason: 'command not found' },
+    ]);
+    await cloudTransport.createSession('org:b', 'w');
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body as string)[0]).toMatchObject({ workspaceId: 'w', harness: 'yanhuo-coder-acp' });
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body as string)[0].agentConfigId).toBeUndefined();
+    await cloudTransport.createSession('org:b', 'w', 'custom-acp:cfg-custom', 'cfg-custom');
+    expect(JSON.parse(fetchMock.mock.calls[2]![1].body as string)[0]).toMatchObject({
+      workspaceId: 'w',
+      harness: 'custom-acp:cfg-custom',
+      agentConfigId: 'cfg-custom',
+    });
+  });
+
   it('uploads images only to the selected host and keeps retry IDs stable',async()=>{
     const fetchMock=vi.fn(async (url:string,_init:RequestInit)=>jsonResponse([{result:{data:url.includes('attachments.upload')?{json:{attachmentId:'file'}}:{ok:true}}}]));
     vi.stubGlobal('fetch',fetchMock);

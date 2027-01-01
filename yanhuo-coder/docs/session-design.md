@@ -95,6 +95,16 @@ seq 单调性是这些 API 的基石：追加永远取 `lastSeq + 1`，轮转不
 
 `export()` 输出 `{ format: "yanhuo-coder-session-events-v1", ... }` 的完整事件包——**跨归档段重组全量历史**，格式与轮转前完全一致，消费者无感。供跨机器搬运/归档。ACP 侧的 `session/fork`（`apps/acp/src/server.ts`）就是它的协议暴露——对应旧桌面端 `forkAtMessage: true` 能力（见 acp-compatibility.md）。
 
+### 7.1 运行时安全边界契约（AgentCore 层）
+
+以下契约由 `packages/core` 强制执行，`tests/unit/turn-lifecycle-hardening.test.ts` 逐条回归：
+
+- **默认 fork 边界**：`AgentCore.forkSession` 不传 `upToSeq`/`upToMessageId` 时，复制边界自动取**最后一个完全配对的日志位置**——没有任何未关闭的 turn、且所有 assistant tool call 都有持久 tool result。进行中的 turn（含它的 user prompt）整体不进副本，副本 reopen 后必然通过 `validateToolMessagePairing`。显式指定的边界完全由调用者负责（AIR 消息点契约）；无效的 `upToMessageId` 报错并列出当前有效的 fork 点 id。
+- **rewind 活跃守卫**：`rewindToCheckpoint` 只允许在 session 静止时执行。turn 进行中、或 prompt/compact 工作仍排在串行链里时直接抛错（含 dryRun）——否则 restore 会在运行中的 tool executor 脚下改写文件、`truncateMessages` 会与实时追加的 tool result 交错，永久性破坏配对。调用方必须先 cancel 并等待 prompt settle。
+- **幂等键去重**：`prompt` 携带 `idempotencyKey` 时，core 层保证 exactly-once——进行中/排队中的同键重试直接挂载到原执行（返回 `deduplicated: true` 的同一结果）；已完成的同键重试从持久日志重建终局（真实 text/messageId/usage），绝不重新执行、不重复追加 user 消息。被崩溃打断（interrupted）的键消耗不复用：返回命名原 turn 的响亮错误，提示换新键重试。不带键的 prompt 完全不受影响（零扫描开销）。
+- **临时任务态合并**：注入模型的 `[Yanhuo task state]` 运行态绝不产生连续 user 消息——尾部已是 user 消息时合并进该消息（原文在前、分隔符 `\n\n`、任务态尾随），尾部是 tool/assistant 时才追加独立 user 消息。合并只存在于请求级视图，永不写入 `session.messages` 或日志。Anthropic 线路层会把合并块拆回"可缓存正文 + 不可缓存状态"两块，prompt-cache 断点不会落在易失状态上。
+- **取消后游离执行诊断**：tool 执行Promise的取消在 JS 里是协作式的，core 无法强制。一旦 executor 在 turn 已报告取消/超时后仍然 settle（超出取消握手宽窗口、且拒绝原因不是 abort 本身），core 发出响亮的 `tool.post_cancel_completion` 诊断事件并写 stderr，指名 tool call——让"取消后落盘"这类副作用至少可观测。该事件类型刻意不在 shared 包的封闭 `AgentEvent` 联合内（该包由他人维护），按已知类型 switch 的监听器会自然忽略它。
+
 ## 8. Legacy 只读导入
 
 `importLegacy` 路径读取旧系统 `~/.yanhuo/coder-sessions/*.json`（整 session 单 JSON、`yc-` 前缀 id）并转换为事件流导入。**只读源文件，绝不回写**；导入产物是新 id 的独立 session。限制（如实）：旧格式没有事件/seq 概念，导入是单点快照转换——`session.created` + 消息序列批量落盘，丢失原始的逐步时间线。这是 audit 文档"legacy sessions read-only"要求的落地。

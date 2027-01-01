@@ -1,0 +1,165 @@
+{
+ "generatedAt": "2027-01-01T07:19:27.342Z",
+ "total": 3,
+ "pass": 3,
+ "fail": 0,
+ "blocked": 0,
+ "results": [
+  {
+   "id": "s13",
+   "title": "custom external CLI via ACP full chain (probe/session/approval/model/resume)",
+   "status": "PASS",
+   "durationMs": 13593,
+   "evidence": {
+    "configId": "07a8350b-28d9-4669-bc18-f6562f3b736f",
+    "harness": "custom-acp:07a8350b-28d9-4669-bc18-f6562f3b736f",
+    "probe": {
+     "ok": true,
+     "protocolVersion": 2,
+     "models": [
+      {
+       "id": "fake-model",
+       "label": "Fake Model"
+      },
+      {
+       "id": "fake-model-2",
+       "label": "Fake Model 2"
+      },
+      {
+       "id": "fake-model",
+       "label": "Fake Model"
+      },
+      {
+       "id": "fake-model-2",
+       "label": "Fake Model 2"
+      }
+     ],
+     "modes": [
+      {
+       "id": "ask",
+       "label": "Ask"
+      },
+      {
+       "id": "auto",
+       "label": "Auto"
+      },
+      {
+       "id": "ask",
+       "label": "Ask"
+      },
+      {
+       "id": "auto",
+       "label": "Auto"
+      }
+     ],
+     "steps": [
+      {
+       "id": "resolve-executable",
+       "ok": true,
+       "detail": "C:\\Users\\华为\\AppData\\Local\\Temp\\e2ev3-s13custom-M0g9dd\\fake-acp\\fake-third-party-acp.cmd",
+       "durationMs": 188
+      },
+      {
+       "id": "spawn",
+       "ok": true,
+       "detail": "pid 43728",
+       "durationMs": 36
+      },
+      {
+       "id": "initialize",
+       "ok": true,
+       "durationMs": 191
+      },
+      {
+       "id": "session-new",
+       "ok": true,
+       "durationMs": 12
+      },
+      {
+       "id": "cleanup",
+       "ok": true,
+       "durationMs": 371
+      }
+     ],
+     "probeSpawnCount": 1
+    },
+    "firstTurnId": "0d1991cc-9dc4-4c32-9a74-aeaf16714ac7",
+    "approvalId": "approval:tool-1",
+    "switchedModel": "fake-model-2",
+    "resumedSessionId": "96e6995e-ffdc-4aa5-831e-dfb8ac5bfdea",
+    "leftoverProcesses": 0,
+    "spawnCount": 3
+   }
+  },
+  {
+   "id": "s14",
+   "title": "phone cloud via controld tunnel (installedChatAgents + custom ACP turn)",
+   "status": "PASS",
+   "durationMs": 11617,
+   "evidence": {
+    "hostId": "0f8fcc43-a694-41b4-9c7e-bf4bda32fde2:mobfef6c3e3a82a4bb195a1",
+    "configId": "d337b8e9-c868-4c5d-a4dd-3d59656aa679",
+    "harness": "custom-acp:d337b8e9-c868-4c5d-a4dd-3d59656aa679",
+    "installedHarnesses": [
+     {
+      "id": "yanhuo-coder",
+      "harness": "yanhuo-coder-acp",
+      "agentConfigId": null
+     },
+     {
+      "id": "claude",
+      "harness": "claude-acp",
+      "agentConfigId": null
+     },
+     {
+      "id": "codex",
+      "harness": "codex-acp",
+      "agentConfigId": null
+     },
+     {
+      "id": "gemini",
+      "harness": "gemini-acp",
+      "agentConfigId": null
+     },
+     {
+      "id": "opencode",
+      "harness": "opencode-acp",
+      "agentConfigId": null
+     },
+     {
+      "id": "d337b8e9-c868-4c5d-a4dd-3d59656aa679",
+      "harness": "custom-acp:d337b8e9-c868-4c5d-a4dd-3d59656aa679",
+      "agentConfigId": "d337b8e9-c868-4c5d-a4dd-3d59656aa679"
+     }
+    ],
+    "sessionId": "53ac1690-1eaf-4589-8815-4a871e9c5d9a",
+    "turnId": "bfff8753-0a2a-42be-9c71-acd0500d649a",
+    "approvalId": "approval:tool-1",
+    "createSessionWire": {
+     "harness": "custom-acp:d337b8e9-c868-4c5d-a4dd-3d59656aa679",
+     "agentConfigId": "d337b8e9-c868-4c5d-a4dd-3d59656aa679"
+    }
+   }
+  },
+  {
+   "id": "s15",
+   "title": "yanhuo-coder v0.3.x image prompt via acp --daemon + incremental resume",
+   "status": "PASS",
+   "durationMs": 19227,
+   "evidence": {
+    "sessionId": "6aa524cd-a0aa-4bdf-a8f7-8e1ad54337a7",
+    "firstTurnId": "22c0e0a6-513f-44a4-b5f8-6044292752bb",
+    "secondTurnId": "c596b214-9d3e-4581-b4a1-ef4da6e273fe",
+    "imagePayloadBytes": 70,
+    "mockImagePayload": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "cursorAfterFirst": {
+     "epoch": "2d7eb49d-cb7d-462a-8f6b-3b5ecedd1ba8",
+     "seq": 15
+    },
+    "incrementalResume": "no pre-cursor replay; second turn completed",
+    "daemon": "yanhuo.exe acp --daemon",
+    "promptCapabilitiesImage": true
+   }
+  }
+ ]
+}

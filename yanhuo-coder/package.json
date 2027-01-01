@@ -1,6 +1,6 @@
 {
   "name": "yanhuo-coder",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Yanhuo Coder independent coding agent CLI with native ACP support",
   "type": "module",
   "private": true,

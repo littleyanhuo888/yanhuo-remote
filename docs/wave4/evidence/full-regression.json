@@ -1,0 +1,2908 @@
+{
+ "generatedAt": "2026-12-31T16:38:27.940Z",
+ "total": 13,
+ "pass": 13,
+ "fail": 0,
+ "blocked": 0,
+ "results": [
+  {
+   "id": "s01",
+   "title": "daemon ACP v2 incremental resume (reconstructed)",
+   "status": "PASS",
+   "durationMs": 4699,
+   "evidence": {
+    "firstSeq": 12,
+    "incrementalLastSeq": 18,
+    "replayOrdering": "response-after-replay verified",
+    "duplicates": "none"
+   }
+  },
+  {
+   "id": "s02",
+   "title": "dual-client concurrent approval race",
+   "status": "PASS",
+   "durationMs": 8016,
+   "evidence": {
+    "sessionId": "yc-3304a0057f74c247",
+    "fanout": "both ACP clients received the same permission request",
+    "winnerDecision": "A allow_once",
+    "loserDecision": "B reject_once (post-resolution, no effect)",
+    "lateRespondStatus": "already_resolved",
+    "toolExecutions": 1,
+    "modelRequests": 2,
+    "note": "ACP stdio 层不直接暴露后答方已决状态(facade 吞掉 already_resolved);已决状态在 daemon 控制面 approval/respond 明确返回,scenario 以真实第三客户端验证"
+   }
+  },
+  {
+   "id": "s03",
+   "title": "mid-turn steering injection",
+   "status": "PASS",
+   "durationMs": 7429,
+   "evidence": {
+    "sessionId": "yc-4194632b411761c0",
+    "turnId": "turn-c1b84d9738ef",
+    "injectionId": "steer-dbf2068fbb25",
+    "steeringPosition": "user message index 4 after tool result index 3",
+    "artifact": "steered.txt written with exact steered content",
+    "modelRequests": 3
+   }
+  },
+  {
+   "id": "s04",
+   "title": "turn checkpoint create/diff/rewind (git+non-git)",
+   "status": "PASS",
+   "durationMs": 6915,
+   "evidence": {
+    "flows": [
+     {
+      "kind": "plain",
+      "sessionId": "yc-f5af6befd81b6e95",
+      "turnId": "turn-b098d9b67ec9",
+      "checkpoint": "created(completed) + diff.json verified (1 modified/1 added)",
+      "dryRun": "planned without mutation",
+      "conflictProtection": "externally_modified conflict refused without force; files untouched",
+      "rewind": "restored"
+     },
+     {
+      "kind": "git",
+      "sessionId": "yc-a8d6b72ab72d1238",
+      "turnId": "turn-e99ac67d2731",
+      "checkpoint": "created(completed) + diff.json verified (1 modified/1 added)",
+      "dryRun": "planned without mutation",
+      "conflictProtection": "externally_modified conflict refused without force; files untouched",
+      "rewind": "restored"
+     }
+    ],
+    "note": "ACP 协议面无 checkpoint 方法(源码事实);checkpoint 自动捕获,CLI checkpoints/rewind 为用户面"
+   }
+  },
+  {
+   "id": "s05",
+   "title": "MCP SSE+streamable-HTTP reconnect circuit breaker",
+   "status": "PASS",
+   "durationMs": 22738,
+   "evidence": {
+    "sessionId": "yc-53e9d363fa345cdb",
+    "phaseA": {
+     "sse": "echo round-trip ok (server init=1)",
+     "http": "echo round-trip ok (server init=1)"
+    },
+    "phaseB": {
+     "sse": "probes 1-3 connectivity failures, probe 4 circuit_open fast-fail (熔断打开)",
+     "http": "probes 1-3 connectivity failures, probe 4 circuit_open fast-fail (熔断打开 — wave4 修复后语义)"
+    },
+    "phaseC": {
+     "http": "recovered through half-open after breaker open window: session_expired 404 → re-initialize → echo ok (elapsed since open=14889ms, fast-fail probes while open=24)",
+     "sse": "recovered through half-open probe after breaker open window (elapsed since open=16803ms, fast-fail probes while open=0)"
+    }
+   }
+  },
+  {
+   "id": "s06",
+   "title": "relay make-before-break tunnel hot-swap",
+   "status": "PASS",
+   "durationMs": 4378,
+   "evidence": {
+    "slowBytes": 102400,
+    "slowIntegrity": "byte-exact",
+    "firstChunkBeforeReplacementBytes": 4096,
+    "replacementEvidence": {
+     "postReplacementServedBy": "s06-gen-b",
+     "generationANewDerivationsAfterReplacement": 0,
+     "generationACloseCode": 4409
+    },
+    "breakBeforeMake": {
+     "gapStatus": 503,
+     "gapBody": "relay: no-host",
+     "recoveredBy": "s06-gen-c"
+    },
+    "dialCounts": {
+     "a": 1,
+     "b": 1,
+     "c": 1
+    }
+   }
+  },
+  {
+   "id": "s07",
+   "title": "controld crash-restart durable bot reconciler",
+   "status": "PASS",
+   "durationMs": 5765,
+   "evidence": {
+    "restartPersistence": {
+     "sameDataDir": true,
+     "sameHomeDir": true,
+     "samePort": true,
+     "crashMethod": "taskkill /T /F via existing supervised kill path"
+    },
+    "caseACompletedWhileDown": {
+     "promptId": "s07-a-4cf5ebab-35fb-4fc6-bb5e-860aeb7a6752",
+     "turnId": "0453dd79-0a4e-47d0-b086-7884d4d1ce16",
+     "inboxStatus": "completed",
+     "turnStatus": "completed",
+     "answer": "case A completed while controld was down",
+     "attempts": 1,
+     "chatSessionId": "chat-1",
+     "hostTurnId": "host-turn-1",
+     "hostPromptItemId": "prompt-item-1",
+     "inputTokens": 1234,
+     "outputTokens": 56
+    },
+    "caseBRunningReattached": {
+     "promptId": "s07-b-a8ef455a-3e3c-4c18-bd38-5e45da93d019",
+     "turnId": "753f1f94-bbb6-4a54-80b7-21c4a15a1b77",
+     "inboxStatus": "completed",
+     "turnStatus": "completed",
+     "answer": "case B reattached and completed after restart",
+     "attempts": 1,
+     "chatSessionId": "chat-2",
+     "hostTurnId": "host-turn-2",
+     "hostPromptItemId": "prompt-item-2",
+     "streamAttemptsBeforeCrash": 2,
+     "streamAttemptsAfterReattach": 3,
+     "reattachQuery": "deltas=text&nestedSubagents=1&since=epoch-2%3A0",
+     "inputTokens": 1234,
+     "outputTokens": 56
+    },
+    "promptIdDuplicates": {
+     "inFlightDuplicateBResponse": {
+      "deduplicated": true,
+      "inboxStatus": "executing",
+      "promptId": "s07-b-a8ef455a-3e3c-4c18-bd38-5e45da93d019",
+      "sessionId": "7af40ff3-fb56-4793-8269-3f3277983539",
+      "turnId": "753f1f94-bbb6-4a54-80b7-21c4a15a1b77"
+     },
+     "duplicateAResponse": {
+      "deduplicated": true,
+      "inboxFinished": true,
+      "inboxStatus": "completed",
+      "promptId": "s07-a-4cf5ebab-35fb-4fc6-bb5e-860aeb7a6752",
+      "sessionId": "7b391fc9-da52-49f0-80fd-8908c49a9044",
+      "turnId": "0453dd79-0a4e-47d0-b086-7884d4d1ce16"
+     },
+     "duplicateBResponse": {
+      "deduplicated": true,
+      "inboxFinished": true,
+      "inboxStatus": "completed",
+      "promptId": "s07-b-a8ef455a-3e3c-4c18-bd38-5e45da93d019",
+      "sessionId": "7af40ff3-fb56-4793-8269-3f3277983539",
+      "turnId": "753f1f94-bbb6-4a54-80b7-21c4a15a1b77"
+     },
+     "hostPromptExecutionCount": 2,
+     "hostPromptRpcCount": 2,
+     "hostCreateSessionCount": 2,
+     "expectedHostPromptExecutions": 2
+    },
+    "hostJournalLinkage": {
+     "a": {
+      "clientId": "yanhuo-bot-0453dd79-0a4e-47d0-b086-7884d4d1ce16",
+      "hostTurnId": "host-turn-1",
+      "promptItemId": "prompt-item-1"
+     },
+     "b": {
+      "clientId": "yanhuo-bot-753f1f94-bbb6-4a54-80b7-21c4a15a1b77",
+      "hostTurnId": "host-turn-2",
+      "promptItemId": "prompt-item-2"
+     }
+    },
+    "crashEvidence": {
+     "streamAttemptsAtCrash": 2,
+     "promptExecutionsAtCrash": 2,
+     "promptRpcAtCrash": 2,
+     "chatSessionA": "chat-1",
+     "chatSessionB": "chat-2",
+     "hostTurnA": "host-turn-1",
+     "hostTurnB": "host-turn-2"
+    }
+   }
+  },
+  {
+   "id": "s08",
+   "title": "self-hosted tRPC full chain (apiKey/chatHistory/host.addMember/automation)",
+   "status": "PASS",
+   "durationMs": 4235,
+   "evidence": {
+    "baseUrl": "http://127.0.0.1:26218",
+    "orgId": "defe317f-1e6c-4a6a-bd81-e97f810653da",
+    "hostId": "defe317f-1e6c-4a6a-bd81-e97f810653da:s08-machine-f110e948",
+    "hostSharing": "host.ensure -> fixture org membership -> host.addMember -> member host.checkAccess allowed=true",
+    "apiKey": {
+     "createUseRevoke": "verified",
+     "keyId": "d316c0bc-5bbd-4f96-aced-ede08572a0b3",
+     "revokedStatus": 401,
+     "lastRequestObserved": true
+    },
+    "chatHistory": {
+     "pushAckedSeq": 4,
+     "searchHitSessionId": "95af6249-d664-4894-8c30-2ab1b4368eae",
+     "searchHitKind": "agent_message"
+    },
+    "automation": {
+     "automationId": "f9186680-fc5b-4615-9452-30d1bfd4619d",
+     "runNow": "PRECONDITION_FAILED/host_offline honestly asserted; no fake success",
+     "runStatus": "skipped_offline",
+     "orgRunStats": {
+      "missed": 1,
+      "succeeded": 0,
+      "failed": 0
+     }
+    },
+    "fixtureNote": "organization membership row was inserted directly into real SQLite only because controld exposes no invite/add-org-member API; all asserted feature behavior used real HTTP/tRPC"
+   }
+  },
+  {
+   "id": "s09",
+   "title": "tenant isolation negative security matrix",
+   "status": "PASS",
+   "durationMs": 9687,
+   "evidence": {
+    "baseUrl": "http://127.0.0.1:19120",
+    "orgA": "a6fb4eb2-17af-433e-bf9e-a910ff83f4fe",
+    "orgB": "418cc663-d641-419e-92de-a8dd6fe6f085",
+    "hostId": "a6fb4eb2-17af-433e-bf9e-a910ff83f4fe:s09-machine-f656bd81",
+    "positive": {
+     "organizationSetActiveOwnOrg": 200,
+     "relayProxyHealth": 200,
+     "presence": {
+      "status": 200,
+      "online": true
+     },
+     "diagnostics": {
+      "status": 200,
+      "online": true
+     },
+     "hostList": "tenant A sees own machine",
+     "apiKey": "tenant A key authenticates and remains after tenant B revoke 404",
+     "automation": {
+      "get": true,
+      "runStatus": "skipped_offline",
+      "missedRuns": 1
+     },
+     "chatHistory": {
+      "searchHitSessionId": "912ba74e-1d9c-478f-b20d-dc10ce567dcc"
+     }
+    },
+    "negativeMatrix": {
+     "POST /api/auth/organization/set-active invalid token": 401,
+     "POST /api/auth/organization/set-active orgA as tenant B": 403,
+     "GET /api/mobile/hosts?organizationId=orgA": 403,
+     "PATCH /api/mobile/hosts/{orgA:machine}": 404,
+     "DELETE /api/mobile/hosts/{orgA:machine}": 404,
+     "GET /hosts/{orgA:machine}/trpc/health.check": 403,
+     "GET /presence?hostIds={orgA:machine}": 200,
+     "GET /api/mobile/hosts/{orgA:machine}/diagnostics": 404,
+     "host.list organizationId=orgA": 403,
+     "host.setCloudWorkspaceAccess orgA": 403,
+     "apiKey.revoke cross-user key": 404,
+     "automation.get cross-tenant id": 404,
+     "automation.runNow cross-tenant id": 404,
+     "automation.listRuns cross-tenant id": 404,
+     "chatHistory.sessions organizationId=orgA": 403,
+     "chatHistory.search organizationId=orgA": 403,
+     "chatHistory.events cross-tenant session": 404
+    },
+    "sourceSemantics": "REST/mobile diagnostics+host item are 404 non-enumeration; explicit org list/search/access checks are 403; owner-scoped apiKey/automation object access is 404 non-enumeration; presence omits unauthorized hosts with HTTP 200",
+    "relayEvidence": "positive /hosts/trpc/health.check traversed real controld /v2/control + /v2/dial relay into an isolated real bun host-service process"
+   }
+  },
+  {
+   "id": "s10",
+   "title": "mobile cloud chat protocol (ws-ticket/stream/approval/outbox)",
+   "status": "PASS",
+   "durationMs": 71861,
+   "evidence": {
+    "hostId": "5a95be4a-2978-46bb-8cbb-520960e59e1b:mob89360304b09a4c78945e",
+    "workspaceId": "233c7e22-0e78-589c-b22e-a6e8d3d9ac0e",
+    "sessionId": "13e8d635-b2a8-4b81-98db-f340e2fadb99",
+    "turnId": "b57d7061-a288-4ac5-b468-0423817f5d0b",
+    "approvalId": "approval:call-mobile-write",
+    "promptItemId": "a6f239c5-251b-4adf-ab54-28c5c76e72ff",
+    "modelRequests": 4,
+    "wsTicket": {
+     "ttlMs": 59999,
+     "cacheControl": "no-store",
+     "firstUse": "101/native-open",
+     "reuseStatus": 401,
+     "missingStatus": 401,
+     "crossTenantStatus": 403,
+     "expiredStatus": 401,
+     "expiryWaitMs": 60499
+    },
+    "stream": {
+     "initialEnvelopes": 44,
+     "cursorBeforeApproval": {
+      "epoch": "7a87e561-1dda-43fa-8eb4-3d869d856bd2",
+      "seq": 14
+     },
+     "resyncEnvelopes": 29,
+     "invalidCursorResetObserved": true,
+     "textDeltaCombined": "created s10 approval file"
+    },
+    "offlineResend": {
+     "createSessionSameSession": true,
+     "duplicatePromptSameItem": true,
+     "durableUserMessageRows": 2,
+     "distinctDurableUserMessages": 1
+    },
+    "realMobileOfflineOutbox": {
+     "module": "yanhuo-remote-v2/web/src/lib/transport/offlineOutbox.ts (imported directly, not reimplemented)",
+     "persistence": "memory",
+     "networkFaultInjection": "local HTTP proxy destroyed real TCP connections while offline; upstream controld remained unmocked",
+     "recordsBeforeSend": 2,
+     "retryableRowsAfterCut": 2,
+     "attemptsAfterCut": [
+      1,
+      1
+     ],
+     "fifoModelOrder": [
+      "A",
+      "B"
+     ],
+     "modelUserTextProbe": [
+      "S10_OFFLINE_OUTBOX_A: replay after reconnect\n\n[Yanhuo task state - ephemeral runtime context]\n\nThis is runtime state generated by the harness, not a new user instruction or requirement.\n\nDeterministic task state:\nUser requirements and constraints:\n1. Initial goal: Create s10-approval-target.txt with the exact requested content.\n2. User requirement or correction: S10_OFFLINE_OUTBOX_A: replay after reconnect\n3. Latest request: S10_OFFLINE_OUTBOX_A: replay after reconnect\nFiles mentioned or modifie",
+      "S10_OFFLINE_OUTBOX_B: replay after reconnect\n\n[Yanhuo task state - ephemeral runtime context]\n\nThis is runtime state generated by the harness, not a new user instruction or requirement.\n\nDeterministic task state:\nUser requirements and constraints:\n1. Initial goal: Create s10-approval-target.txt with the exact requested content.\n2. User requirement or correction: S10_OFFLINE_OUTBOX_A: replay after reconnect\n3. User requirement or correction: S10_OFFLINE_OUTBOX_B: replay after reconnect\n4. Latest "
+     ],
+     "replayedClientIds": [
+      "8ad53ff1-b864-4899-9422-d489562337a0",
+      "11c3a754-c522-4493-8953-168b5c76bfee"
+     ],
+     "durableDistinctUserMessages": 2,
+     "proxyStats": {
+      "requests": 4,
+      "forwarded": 2,
+      "offlineCuts": 2,
+      "upstreamErrors": 0,
+      "responses": 2
+     },
+     "transportWire": "ControlCloudTransport.prompt-equivalent chat-v3 mutation, no-image branch",
+     "nodeHostBridge": "minimal window.setTimeout/clearTimeout bridge only; outbox storage/replay/idempotency logic unchanged"
+    },
+    "file": {
+     "path": "s10-approval-target.txt",
+     "content": "created through the mobile approval path\n"
+    },
+    "boundary": "mock replaces only the external paid model API; controld relay/tunnel/host-service/yanhuo.exe ACP/git workspace are real"
+   }
+  },
+  {
+   "id": "s11",
+   "title": "mobile git/files/terminal full chain + turn checkpoint undo",
+   "status": "PASS",
+   "durationMs": 25869,
+   "evidence": {
+    "hostId": "fdcc6cde-3f29-4e1c-aba6-1490df10a74a:mob4a141aec362c4ecd91b1",
+    "workspaceId": "79857b1f-f344-597f-bccb-118e7ddbd046",
+    "worktreePath": "C:\\Users\\华为\\AppData\\Local\\Temp\\e2ev3-s11mobile-HDk8Tj\\projects\\s11-mobile-workbench",
+    "sessionId": "6d9a8287-f2a7-4122-a66e-0249a818b21e",
+    "turnId": "d909b6a1-ceec-4773-80da-f895796d0671",
+    "files": {
+     "baselineRevisionConflict": "conflict",
+     "metadataRevisionMatched": true
+    },
+    "git": {
+     "initialCommitHash": "67f764ada91cbf645ab2591541b2f01a54ffebfa",
+     "headBranch": "main",
+     "stagedUnstagedRoundTrip": true
+    },
+    "terminal": {
+     "terminalId": "4128ba6a-8734-4aea-8c72-68908e578118",
+     "initialOutputObserved": true,
+     "sendOutputObserved": true,
+     "snapshotCols": 100,
+     "transcriptSource": "stream",
+     "killStatus": "disposed"
+    },
+    "checkpoint": {
+     "before": "dfc6ef678c2c68b44f2fbceb7c9cbbbf8738acd8",
+     "after": "b37af9acc204532082c9182a3c29012d9027bbca",
+     "files": [
+      {
+       "path": "baseline.txt",
+       "status": "modified",
+       "additions": 1,
+       "deletions": 1
+      },
+      {
+       "path": "checkpoint-added.txt",
+       "status": "added",
+       "additions": 1,
+       "deletions": 0
+      }
+     ],
+     "undo": {
+      "status": "undone",
+      "restored": [
+       "baseline.txt",
+       "checkpoint-added.txt"
+      ],
+      "skipped": []
+     },
+     "undoneVisibleAfterUndo": true,
+     "attempts": 1,
+     "degradationNote": "before-snapshot has a 5s capture budget in product (gitCheckpoints CAPTURE_TIMEOUT_MS); attempts>1 means environmental degradation occurred and was retried with full real pipeline each time"
+    },
+    "modelRequests": 3,
+    "boundary": "mock replaces only the external paid model API; relayed host tRPC, filesystem, git worker, ConPTY terminal, yanhuo.exe ACP and checkpoint git refs are real"
+   }
+  },
+  {
+   "id": "s12",
+   "title": "soak steady-state 5min memory/handles/error-rate under churn+reconnects",
+   "status": "PASS",
+   "durationMs": 345208,
+   "evidence": {
+    "durationMs": 300000,
+    "elapsedMs": 334598,
+    "config": {
+     "terminalWorkers": 3,
+     "reconnectIntervalMs": 60000,
+     "sampleIntervalMs": 5000,
+     "chatEnabled": true,
+     "chatWorkers": 2,
+     "yanhuoUseDaemon": true
+    },
+    "errorSemantics": "tunnel-dependent failures inside a reconnect window (kill -> tunnel reconnected + consecutive health.check ok) are EXPECTED and excluded from error rate. Multi-step cycles whose lifetime overlaps any window are crash-window casualties (tainted): counted as windowFailures, excluded from both numerator and denominator — e.g. createSession can return success milliseconds before the kill while the initialCommand (typed by host-service after shell boot) is never typed, so no post-recovery wait can ever observe its marker. Cycles entirely outside windows count as steady state: if the transport never truly recovers, all post-window cycles still fail and expose it. controld direct endpoints (/healthz, /api/health, host.list, relay diagnostics) are hard requirements at all times since controld never restarts.",
+    "counters": {
+     "terminalCycles": 82,
+     "terminalSessionsCreated": 86,
+     "terminalStreamBytesPeak": 865,
+     "fsCycles": 141,
+     "diagPolls": 56,
+     "chatCycles": 28,
+     "chatTurnsCompleted": 28,
+     "chatStreamPongs": 28,
+     "chatStreamEnvelopes": 724,
+     "chatSubagentToolCallsCompleted": 28,
+     "reconnects": 4,
+     "recoveryLatenciesMs": [
+      3711,
+      1133,
+      1113,
+      1118
+     ],
+     "adoptedSessionsAfterRestart": [
+      {
+       "generation": 2,
+       "liveSessions": 2
+      },
+      {
+       "generation": 3,
+       "liveSessions": 2
+      },
+      {
+       "generation": 4,
+       "liveSessions": 4
+      },
+      {
+       "generation": 5,
+       "liveSessions": 2
+      }
+     ],
+     "modelRequestsServed": 90,
+     "reapedSessions": 15
+    },
+    "ledger": {
+     "steadyOps": 581,
+     "steadyErrors": 0,
+     "steadyErrorRate": 0,
+     "windowFailures": 38,
+     "windows": [
+      {
+       "reason": "host-service process restart",
+       "openedAt": 1798734484462,
+       "closedAt": 1798734491097,
+       "durationMs": 6635,
+       "failures": 6
+      },
+      {
+       "reason": "host-service process restart",
+       "openedAt": 1798734553865,
+       "closedAt": 1798734558140,
+       "durationMs": 4275,
+       "failures": 11
+      },
+      {
+       "reason": "host-service process restart",
+       "openedAt": 1798734619373,
+       "closedAt": 1798734623467,
+       "durationMs": 4094,
+       "failures": 10
+      },
+      {
+       "reason": "host-service process restart",
+       "openedAt": 1798734682555,
+       "closedAt": 1798734690433,
+       "durationMs": 7878,
+       "failures": 11
+      }
+     ],
+     "steadyErrorSample": []
+    },
+    "relayDiagnostics": {
+     "activeStreamsPeak": 6,
+     "activeStreamsLast": 4,
+     "onlineViews": 53
+    },
+    "liveSessions": {
+     "timeline": [
+      {
+       "t": 12,
+       "n": 3
+      },
+      {
+       "t": 18,
+       "n": 0
+      },
+      {
+       "t": 21,
+       "n": 3
+      },
+      {
+       "t": 28,
+       "n": 0
+      },
+      {
+       "t": 31,
+       "n": 3
+      },
+      {
+       "t": 34,
+       "n": 1
+      },
+      {
+       "t": 37,
+       "n": 2
+      },
+      {
+       "t": 43,
+       "n": 0
+      },
+      {
+       "t": 46,
+       "n": 1
+      },
+      {
+       "t": 55,
+       "n": 0
+      },
+      {
+       "t": 58,
+       "n": 2
+      },
+      {
+       "t": 66,
+       "n": 0
+      },
+      {
+       "t": 74,
+       "n": 2
+      },
+      {
+       "t": 82,
+       "n": 0
+      },
+      {
+       "t": 85,
+       "n": 0
+      },
+      {
+       "t": 94,
+       "n": 1
+      },
+      {
+       "t": 100,
+       "n": 2
+      },
+      {
+       "t": 105,
+       "n": 0
+      },
+      {
+       "t": 111,
+       "n": 2
+      },
+      {
+       "t": 114,
+       "n": 2
+      },
+      {
+       "t": 119,
+       "n": 1
+      },
+      {
+       "t": 122,
+       "n": 1
+      },
+      {
+       "t": 130,
+       "n": 1
+      },
+      {
+       "t": 136,
+       "n": 1
+      },
+      {
+       "t": 146,
+       "n": 2
+      },
+      {
+       "t": 150,
+       "n": 1
+      },
+      {
+       "t": 155,
+       "n": 2
+      },
+      {
+       "t": 159,
+       "n": 1
+      },
+      {
+       "t": 167,
+       "n": 0
+      },
+      {
+       "t": 173,
+       "n": 2
+      },
+      {
+       "t": 176,
+       "n": 1
+      },
+      {
+       "t": 186,
+       "n": 0
+      },
+      {
+       "t": 195,
+       "n": 0
+      },
+      {
+       "t": 201,
+       "n": 2
+      },
+      {
+       "t": 204,
+       "n": 2
+      },
+      {
+       "t": 212,
+       "n": 2
+      },
+      {
+       "t": 216,
+       "n": 0
+      },
+      {
+       "t": 222,
+       "n": 2
+      },
+      {
+       "t": 225,
+       "n": 0
+      },
+      {
+       "t": 230,
+       "n": 2
+      },
+      {
+       "t": 233,
+       "n": 1
+      },
+      {
+       "t": 240,
+       "n": 1
+      },
+      {
+       "t": 243,
+       "n": 2
+      },
+      {
+       "t": 249,
+       "n": 1
+      },
+      {
+       "t": 254,
+       "n": 0
+      },
+      {
+       "t": 259,
+       "n": 3
+      },
+      {
+       "t": 264,
+       "n": 0
+      },
+      {
+       "t": 271,
+       "n": 1
+      },
+      {
+       "t": 281,
+       "n": 1
+      },
+      {
+       "t": 289,
+       "n": 1
+      },
+      {
+       "t": 294,
+       "n": 0
+      },
+      {
+       "t": 302,
+       "n": 0
+      },
+      {
+       "t": 311,
+       "n": 0
+      }
+     ],
+     "peak": 3,
+     "last": 0
+    },
+    "memory": {
+     "analyze": {
+      "controld": {
+       "startAvg": 25010176,
+       "endAvg": 26995371,
+       "growthRatio": 1.079,
+       "handleGrowth": 16
+      },
+      "pty-daemon": {
+       "startAvg": 79633067,
+       "endAvg": 83914752,
+       "growthRatio": 1.054,
+       "handleGrowth": 59
+      },
+      "yanhuo": {
+       "startAvg": 58145178,
+       "endAvg": 69311829,
+       "growthRatio": 1.192,
+       "handleGrowth": -2
+      }
+     },
+     "plateau": {
+      "controld": 1.023,
+      "ptyDaemon": 0.914
+     },
+     "series": {
+      "controld": {
+       "samples": 34,
+       "firstRss": 23179264,
+       "lastRss": 27062272,
+       "peakRss": 27414528,
+       "firstHandles": 216,
+       "lastHandles": 230,
+       "peakHandles": 246,
+       "firstThreads": 14,
+       "lastThreads": 17,
+       "peakThreads": 17
+      },
+      "ptyDaemon": {
+       "samples": 34,
+       "firstRss": 79749120,
+       "lastRss": 64229376,
+       "peakRss": 105197568,
+       "firstHandles": 219,
+       "lastHandles": 249,
+       "peakHandles": 314,
+       "firstThreads": 25,
+       "lastThreads": 18,
+       "peakThreads": 29
+      },
+      "yanhuo": {
+       "samples": 33,
+       "firstRss": 50880512,
+       "lastRss": 69316608,
+       "peakRss": 73289728,
+       "firstHandles": 156,
+       "lastHandles": 156,
+       "peakHandles": 171,
+       "firstThreads": 30,
+       "lastThreads": 24,
+       "peakThreads": 32
+      }
+     },
+     "hostServiceGenerations": {
+      "hostsvc-gen1": {
+       "samples": 7,
+       "headAvgRss": 171143168,
+       "tailAvgRss": 197249024,
+       "growthRatio": 1.153,
+       "peakRss": 199540736
+      },
+      "hostsvc-gen2": {
+       "samples": 7,
+       "headAvgRss": 176642048,
+       "tailAvgRss": 199854080,
+       "growthRatio": 1.131,
+       "peakRss": 202485760
+      },
+      "hostsvc-gen3": {
+       "samples": 6,
+       "headAvgRss": 177426432,
+       "tailAvgRss": 197660672,
+       "growthRatio": 1.114,
+       "peakRss": 197660672
+      },
+      "hostsvc-gen4": {
+       "samples": 6,
+       "headAvgRss": 180305920,
+       "tailAvgRss": 189071360,
+       "growthRatio": 1.049,
+       "peakRss": 189071360
+      },
+      "hostsvc-gen5": {
+       "samples": 5,
+       "headAvgRss": 178372608,
+       "tailAvgRss": 183992320,
+       "growthRatio": 1.032,
+       "peakRss": 184709120
+      }
+     }
+    },
+    "pidEvents": [
+     {
+      "at": 1798734425707,
+      "kind": "pty-daemon-found",
+      "pid": 18340,
+      "all": [
+       18340,
+       18284
+      ]
+     },
+     {
+      "at": 1798734426911,
+      "kind": "yanhuo-found",
+      "pid": 43012,
+      "all": [
+       43012
+      ]
+     },
+     {
+      "at": 1798734435784,
+      "kind": "yanhuo-lost",
+      "pid": 43012,
+      "seen": [
+       33376,
+       15108
+      ]
+     }
+    ],
+    "sampleCount": 34,
+    "sampleTimeline": [
+     {
+      "t": 0,
+      "controld": "22MB/216h",
+      "pty-daemon": "76MB/219h",
+      "hostsvc-gen1": "156MB/262h"
+     },
+     {
+      "t": 9,
+      "controld": "23MB/206h",
+      "pty-daemon": "59MB/190h",
+      "yanhuo": "49MB/156h",
+      "hostsvc-gen1": "171MB/251h"
+     },
+     {
+      "t": 18,
+      "controld": "24MB/218h",
+      "pty-daemon": "74MB/216h",
+      "yanhuo": "57MB/162h",
+      "hostsvc-gen1": "173MB/274h"
+     },
+     {
+      "t": 27,
+      "controld": "24MB/218h",
+      "pty-daemon": "88MB/239h",
+      "yanhuo": "58MB/165h",
+      "hostsvc-gen1": "178MB/269h"
+     },
+     {
+      "t": 37,
+      "controld": "25MB/219h",
+      "pty-daemon": "90MB/241h",
+      "yanhuo": "57MB/167h",
+      "hostsvc-gen1": "181MB/283h"
+     },
+     {
+      "t": 46,
+      "controld": "25MB/224h",
+      "pty-daemon": "68MB/200h",
+      "yanhuo": "57MB/165h",
+      "hostsvc-gen1": "186MB/271h"
+     },
+     {
+      "t": 55,
+      "controld": "25MB/226h",
+      "pty-daemon": "81MB/226h",
+      "yanhuo": "58MB/165h",
+      "hostsvc-gen1": "190MB/269h"
+     },
+     {
+      "t": 63,
+      "controld": "25MB/246h",
+      "pty-daemon": "95MB/249h",
+      "yanhuo": "58MB/163h",
+      "hostsvc-gen2": "164MB/292h"
+     },
+     {
+      "t": 73,
+      "controld": "25MB/232h",
+      "pty-daemon": "71MB/208h",
+      "yanhuo": "60MB/165h",
+      "hostsvc-gen2": "173MB/248h"
+     },
+     {
+      "t": 81,
+      "controld": "24MB/235h",
+      "pty-daemon": "95MB/259h",
+      "yanhuo": "61MB/166h",
+      "hostsvc-gen2": "176MB/249h"
+     },
+     {
+      "t": 90,
+      "controld": "25MB/234h",
+      "pty-daemon": "84MB/233h",
+      "yanhuo": "63MB/168h",
+      "hostsvc-gen2": "179MB/260h"
+     },
+     {
+      "t": 99,
+      "controld": "25MB/238h",
+      "pty-daemon": "96MB/263h",
+      "yanhuo": "63MB/166h",
+      "hostsvc-gen2": "186MB/275h"
+     },
+     {
+      "t": 108,
+      "controld": "24MB/236h",
+      "pty-daemon": "85MB/252h",
+      "yanhuo": "65MB/166h",
+      "hostsvc-gen2": "188MB/283h"
+     },
+     {
+      "t": 117,
+      "controld": "25MB/238h",
+      "pty-daemon": "98MB/268h",
+      "yanhuo": "64MB/166h",
+      "hostsvc-gen2": "193MB/267h"
+     },
+     {
+      "t": 126,
+      "controld": "25MB/232h",
+      "pty-daemon": "83MB/242h",
+      "yanhuo": "66MB/167h"
+     },
+     {
+      "t": 135,
+      "controld": "25MB/243h",
+      "pty-daemon": "83MB/259h",
+      "yanhuo": "68MB/170h",
+      "hostsvc-gen3": "169MB/269h"
+     },
+     {
+      "t": 145,
+      "controld": "26MB/234h",
+      "pty-daemon": "95MB/270h",
+      "yanhuo": "62MB/165h",
+      "hostsvc-gen3": "185MB/286h"
+     },
+     {
+      "t": 155,
+      "controld": "25MB/238h",
+      "pty-daemon": "84MB/263h",
+      "yanhuo": "65MB/171h",
+      "hostsvc-gen3": "179MB/271h"
+     },
+     {
+      "t": 164,
+      "controld": "26MB/235h",
+      "pty-daemon": "85MB/259h",
+      "yanhuo": "63MB/167h",
+      "hostsvc-gen3": "182MB/266h"
+     },
+     {
+      "t": 173,
+      "controld": "25MB/237h",
+      "pty-daemon": "85MB/262h",
+      "yanhuo": "64MB/171h",
+      "hostsvc-gen3": "185MB/271h"
+     },
+     {
+      "t": 182,
+      "controld": "25MB/238h",
+      "pty-daemon": "87MB/272h",
+      "yanhuo": "64MB/169h",
+      "hostsvc-gen3": "189MB/270h"
+     },
+     {
+      "t": 192,
+      "controld": "25MB/233h",
+      "pty-daemon": "87MB/259h",
+      "yanhuo": "70MB/160h"
+     },
+     {
+      "t": 201,
+      "controld": "26MB/240h",
+      "pty-daemon": "97MB/294h",
+      "yanhuo": "65MB/164h",
+      "hostsvc-gen4": "172MB/288h"
+     },
+     {
+      "t": 210,
+      "controld": "26MB/240h",
+      "pty-daemon": "99MB/295h",
+      "yanhuo": "65MB/170h",
+      "hostsvc-gen4": "174MB/273h"
+     },
+     {
+      "t": 220,
+      "controld": "26MB/239h",
+      "pty-daemon": "97MB/293h",
+      "yanhuo": "65MB/166h",
+      "hostsvc-gen4": "175MB/265h"
+     },
+     {
+      "t": 229,
+      "controld": "25MB/236h",
+      "pty-daemon": "74MB/271h",
+      "yanhuo": "65MB/163h",
+      "hostsvc-gen4": "176MB/258h"
+     },
+     {
+      "t": 240,
+      "controld": "26MB/237h",
+      "pty-daemon": "86MB/277h",
+      "yanhuo": "66MB/162h",
+      "hostsvc-gen4": "178MB/258h"
+     },
+     {
+      "t": 249,
+      "controld": "25MB/238h",
+      "pty-daemon": "100MB/301h",
+      "yanhuo": "66MB/163h",
+      "hostsvc-gen4": "180MB/262h"
+     },
+     {
+      "t": 259,
+      "controld": "26MB/231h",
+      "pty-daemon": "76MB/258h",
+      "yanhuo": "66MB/163h"
+     },
+     {
+      "t": 268,
+      "controld": "25MB/231h",
+      "pty-daemon": "87MB/283h",
+      "yanhuo": "65MB/163h",
+      "hostsvc-gen5": "170MB/290h"
+     },
+     {
+      "t": 278,
+      "controld": "26MB/234h",
+      "pty-daemon": "89MB/277h",
+      "yanhuo": "66MB/169h",
+      "hostsvc-gen5": "172MB/256h"
+     },
+     {
+      "t": 290,
+      "controld": "26MB/239h",
+      "pty-daemon": "94MB/314h",
+      "yanhuo": "68MB/155h",
+      "hostsvc-gen5": "175MB/259h"
+     },
+     {
+      "t": 301,
+      "controld": "26MB/234h",
+      "pty-daemon": "72MB/276h",
+      "yanhuo": "65MB/162h",
+      "hostsvc-gen5": "176MB/248h"
+     },
+     {
+      "t": 311,
+      "controld": "26MB/230h",
+      "pty-daemon": "61MB/249h",
+      "yanhuo": "66MB/156h",
+      "hostsvc-gen5": "175MB/240h"
+     }
+    ],
+    "hostServiceLogs": {
+     "gen1": {
+      "totalLines": 21,
+      "interesting": [],
+      "tail": [
+       "2026-12-31T16:27:04.418Z [supervisor] bootstrap OK (org, pid, version, update pending): 85309e5e-af40-4269-a50f-736706039178 18340 0.3.10 false",
+       "2026-12-31T16:27:04.469Z [host-service] merged login-shell PATH entries into process env (count): 12",
+       "2026-12-31T16:28:04.188Z [host-service:vitals] {\"at\":\"2026-12-31T16:28:04.187Z\",\"pid\":42304,\"uptimeSeconds\":62,\"memoryMb\":{\"rss\":191.6,\"heapUsed\":42.8,\"heapTotal\":39.5,\"external\":15.9,\"arrayBuffers\":1",
+       "2026-12-31T16:27:03.949Z [host-service:db] Initialized (db, migrations): C:\\Users\\华为\\AppData\\Local\\Temp\\e2ev3-s12soak-5I94Uq\\hostdb\\host.db D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-de"
+      ]
+     },
+     "gen2": {
+      "totalLines": 23,
+      "interesting": [],
+      "tail": [
+       "2026-12-31T16:28:07.917Z [terminal] adopted existing daemon session e7fce487-9087-49a4-a910-f9ebdf7f7e53 pid=11916",
+       "2026-12-31T16:28:07.944Z [terminal] adopted existing daemon session 61748121-f12b-4edd-8799-f8f06f7b0c86 pid=29028",
+       "2026-12-31T16:29:07.159Z [host-service:vitals] {\"at\":\"2026-12-31T16:29:07.158Z\",\"pid\":6680,\"uptimeSeconds\":62,\"memoryMb\":{\"rss\":194,\"heapUsed\":42.9,\"heapTotal\":40,\"external\":16.2,\"arrayBuffers\":1.2},\"",
+       "2026-12-31T16:28:06.957Z [host-service:db] Initialized (db, migrations): C:\\Users\\华为\\AppData\\Local\\Temp\\e2ev3-s12soak-5I94Uq\\hostdb\\host.db D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-de"
+      ]
+     },
+     "gen3": {
+      "totalLines": 22,
+      "interesting": [],
+      "tail": [
+       "2026-12-31T16:29:16.910Z [host-service:tunnel] control connected for 85309e5e-af40-4269-a50f-736706039178:6cfc64e9f3d829c0c7dde3ceeb30bffe",
+       "2026-12-31T16:29:17.093Z [host-service] merged login-shell PATH entries into process env (count): 12",
+       "2026-12-31T16:30:16.787Z [host-service:vitals] {\"at\":\"2026-12-31T16:30:16.787Z\",\"pid\":18240,\"uptimeSeconds\":62,\"memoryMb\":{\"rss\":188.9,\"heapUsed\":45.3,\"heapTotal\":38.1,\"external\":17.2,\"arrayBuffers\":0",
+       "2026-12-31T16:29:16.578Z [host-service:db] Initialized (db, migrations): C:\\Users\\华为\\AppData\\Local\\Temp\\e2ev3-s12soak-5I94Uq\\hostdb\\host.db D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-de"
+      ]
+     },
+     "gen4": {
+      "totalLines": 26,
+      "interesting": [
+       "error: timed out waiting for yanhuo daemon to start",
+       "error: timed out waiting for yanhuo daemon to start"
+      ],
+      "tail": [
+       "2026-12-31T16:30:39.151Z [acp] acp agent exited (code 1)",
+       "error: timed out waiting for yanhuo daemon to start",
+       "2026-12-31T16:30:39.213Z [acp] acp agent exited (code 1)",
+       "error: timed out waiting for yanhuo daemon to start"
+      ]
+     },
+     "gen5": {
+      "totalLines": 27,
+      "interesting": [
+       "error: timed out waiting for yanhuo daemon to start",
+       "error: timed out waiting for yanhuo daemon to start"
+      ],
+      "tail": [
+       "2026-12-31T16:31:46.410Z [acp] acp agent exited (code 1)",
+       "error: timed out waiting for yanhuo daemon to start",
+       "2026-12-31T16:31:46.668Z [acp] acp agent exited (code 1)",
+       "error: timed out waiting for yanhuo daemon to start"
+      ]
+     }
+    },
+    "subagentEvidence": {
+     "delegations": 30,
+     "childModelTurns": 30,
+     "parentFinalModelTurns": 30,
+     "journalCompletedToolCalls": 28,
+     "cleanupSemantics": "foreground delegate_subagent sessions reach a terminal/completed state before the parent turn completes; parent chat session is then closed through real chat-v3 closeSession"
+    },
+    "modelRequests": [
+     {
+      "t": 13,
+      "count": 1,
+      "ping": "w1-1-e0e6e5",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 13,
+      "count": 2,
+      "ping": "w2-1-cf4ca1",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 13,
+      "count": 3,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 14,
+      "count": 4,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 14,
+      "count": 5,
+      "ping": "w1-1-e0e6e5",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 14,
+      "count": 6,
+      "ping": "w2-1-cf4ca1",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 28,
+      "count": 7,
+      "ping": "w2-2-d1b1f9",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 28,
+      "count": 8,
+      "ping": "w1-2-c324fb",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 29,
+      "count": 9,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 29,
+      "count": 10,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 29,
+      "count": 11,
+      "ping": "w2-2-d1b1f9",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 29,
+      "count": 12,
+      "ping": "w1-2-c324fb",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 37,
+      "count": 13,
+      "ping": "w2-3-1ed31e",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 38,
+      "count": 14,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 38,
+      "count": 15,
+      "ping": "w2-3-1ed31e",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 40,
+      "count": 16,
+      "ping": "w1-3-886464",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 40,
+      "count": 17,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 41,
+      "count": 18,
+      "ping": "w1-3-886464",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 46,
+      "count": 19,
+      "ping": "w2-4-3288ae",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 47,
+      "count": 20,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 47,
+      "count": 21,
+      "ping": "w2-4-3288ae",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 48,
+      "count": 22,
+      "ping": "w1-4-744f54",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 48,
+      "count": 23,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 49,
+      "count": 24,
+      "ping": "w1-4-744f54",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 56,
+      "count": 25,
+      "ping": "w2-5-5fafeb",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 56,
+      "count": 26,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 57,
+      "count": 27,
+      "ping": "w2-5-5fafeb",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 59,
+      "count": 28,
+      "ping": "w1-5-d79a58",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 60,
+      "count": 29,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 60,
+      "count": 30,
+      "ping": "w1-5-d79a58",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 65,
+      "count": 31,
+      "ping": "w2-6-24c0a0",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 65,
+      "count": 32,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 66,
+      "count": 33,
+      "ping": "w2-6-24c0a0",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 74,
+      "count": 34,
+      "ping": "w1-6-ffbaa4",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 75,
+      "count": 35,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 76,
+      "count": 36,
+      "ping": "w2-7-180963",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 76,
+      "count": 37,
+      "ping": "w1-6-ffbaa4",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 76,
+      "count": 38,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 77,
+      "count": 39,
+      "ping": "w2-7-180963",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 85,
+      "count": 40,
+      "ping": "w2-8-8e30fd",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 85,
+      "count": 41,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 86,
+      "count": 42,
+      "ping": "w2-8-8e30fd",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 86,
+      "count": 43,
+      "ping": "w1-7-d63f62",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 87,
+      "count": 44,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 88,
+      "count": 45,
+      "ping": "w1-7-d63f62",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 93,
+      "count": 46,
+      "ping": "w2-9-ebe074",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 94,
+      "count": 47,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 94,
+      "count": 48,
+      "ping": "w2-9-ebe074",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 95,
+      "count": 49,
+      "ping": "w1-8-08c75a",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 96,
+      "count": 50,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 96,
+      "count": 51,
+      "ping": "w1-8-08c75a",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 100,
+      "count": 52,
+      "ping": "w2-10-86e227",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 101,
+      "count": 53,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 102,
+      "count": 54,
+      "ping": "w2-10-86e227",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 103,
+      "count": 55,
+      "ping": "w1-9-edef62",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 104,
+      "count": 56,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 104,
+      "count": 57,
+      "ping": "w1-9-edef62",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 110,
+      "count": 58,
+      "ping": "w2-11-3eb3a1",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 111,
+      "count": 59,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 111,
+      "count": 60,
+      "ping": "w2-11-3eb3a1",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 115,
+      "count": 61,
+      "ping": "w1-10-26d3ef",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 118,
+      "count": 62,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 119,
+      "count": 63,
+      "ping": "w1-10-26d3ef",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 120,
+      "count": 64,
+      "ping": "w2-12-65c187",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 121,
+      "count": 65,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 122,
+      "count": 66,
+      "ping": "w2-12-65c187",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 128,
+      "count": 67,
+      "ping": "w1-11-6d4984",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 129,
+      "count": 68,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 130,
+      "count": 69,
+      "ping": "w1-11-6d4984",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 133,
+      "count": 70,
+      "ping": "w2-13-eebb6b",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 136,
+      "count": 71,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 137,
+      "count": 72,
+      "ping": "w2-13-eebb6b",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 145,
+      "count": 73,
+      "ping": "w1-12-e07005",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 145,
+      "count": 74,
+      "ping": "w2-14-f0dcec",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 147,
+      "count": 75,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 147,
+      "count": 76,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 149,
+      "count": 77,
+      "ping": "w1-12-e07005",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 149,
+      "count": 78,
+      "ping": "w2-14-f0dcec",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 164,
+      "count": 79,
+      "ping": "w2-15-4cf1fd",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 164,
+      "count": 80,
+      "ping": "w1-13-3f4a4a",
+      "kind": "parent-initial"
+     }
+    ],
+    "failuresBeforeAssert": []
+   }
+  },
+  {
+   "id": "s12",
+   "title": "5-minute steady-state concurrency soak",
+   "status": "PASS",
+   "durationMs": 344707,
+   "evidence": {
+    "durationMs": 300000,
+    "elapsedMs": 335019,
+    "config": {
+     "terminalWorkers": 3,
+     "reconnectIntervalMs": 60000,
+     "sampleIntervalMs": 5000,
+     "chatEnabled": true,
+     "chatWorkers": 2,
+     "yanhuoUseDaemon": true
+    },
+    "errorSemantics": "tunnel-dependent failures inside a reconnect window (kill -> tunnel reconnected + consecutive health.check ok) are EXPECTED and excluded from error rate. Multi-step cycles whose lifetime overlaps any window are crash-window casualties (tainted): counted as windowFailures, excluded from both numerator and denominator — e.g. createSession can return success milliseconds before the kill while the initialCommand (typed by host-service after shell boot) is never typed, so no post-recovery wait can ever observe its marker. Cycles entirely outside windows count as steady state: if the transport never truly recovers, all post-window cycles still fail and expose it. controld direct endpoints (/healthz, /api/health, host.list, relay diagnostics) are hard requirements at all times since controld never restarts.",
+    "counters": {
+     "terminalCycles": 80,
+     "terminalSessionsCreated": 88,
+     "terminalStreamBytesPeak": 840,
+     "fsCycles": 140,
+     "diagPolls": 55,
+     "chatCycles": 31,
+     "chatTurnsCompleted": 31,
+     "chatStreamPongs": 31,
+     "chatStreamEnvelopes": 797,
+     "chatSubagentToolCallsCompleted": 31,
+     "reconnects": 4,
+     "recoveryLatenciesMs": [
+      1099,
+      1079,
+      1096,
+      1084
+     ],
+     "adoptedSessionsAfterRestart": [
+      {
+       "generation": 2,
+       "liveSessions": 4
+      },
+      {
+       "generation": 3,
+       "liveSessions": 1
+      },
+      {
+       "generation": 4,
+       "liveSessions": 3
+      },
+      {
+       "generation": 5,
+       "liveSessions": 3
+      }
+     ],
+     "modelRequestsServed": 96,
+     "reapedSessions": 15
+    },
+    "ledger": {
+     "steadyOps": 576,
+     "steadyErrors": 0,
+     "steadyErrorRate": 0,
+     "windowFailures": 36,
+     "windows": [
+      {
+       "reason": "host-service process restart",
+       "openedAt": 1798734832437,
+       "closedAt": 1798734836964,
+       "durationMs": 4527,
+       "failures": 10
+      },
+      {
+       "reason": "host-service process restart",
+       "openedAt": 1798734900967,
+       "closedAt": 1798734905165,
+       "durationMs": 4198,
+       "failures": 10
+      },
+      {
+       "reason": "host-service process restart",
+       "openedAt": 1798734964294,
+       "closedAt": 1798734969134,
+       "durationMs": 4840,
+       "failures": 8
+      },
+      {
+       "reason": "host-service process restart",
+       "openedAt": 1798735031973,
+       "closedAt": 1798735035592,
+       "durationMs": 3619,
+       "failures": 8
+      }
+     ],
+     "steadyErrorSample": []
+    },
+    "relayDiagnostics": {
+     "activeStreamsPeak": 7,
+     "activeStreamsLast": 5,
+     "onlineViews": 53
+    },
+    "liveSessions": {
+     "timeline": [
+      {
+       "t": 13,
+       "n": 2
+      },
+      {
+       "t": 20,
+       "n": 0
+      },
+      {
+       "t": 23,
+       "n": 3
+      },
+      {
+       "t": 29,
+       "n": 0
+      },
+      {
+       "t": 32,
+       "n": 3
+      },
+      {
+       "t": 39,
+       "n": 0
+      },
+      {
+       "t": 42,
+       "n": 3
+      },
+      {
+       "t": 50,
+       "n": 0
+      },
+      {
+       "t": 60,
+       "n": 0
+      },
+      {
+       "t": 64,
+       "n": 0
+      },
+      {
+       "t": 73,
+       "n": 2
+      },
+      {
+       "t": 79,
+       "n": 3
+      },
+      {
+       "t": 85,
+       "n": 0
+      },
+      {
+       "t": 90,
+       "n": 3
+      },
+      {
+       "t": 99,
+       "n": 0
+      },
+      {
+       "t": 104,
+       "n": 0
+      },
+      {
+       "t": 109,
+       "n": 2
+      },
+      {
+       "t": 114,
+       "n": 0
+      },
+      {
+       "t": 118,
+       "n": 3
+      },
+      {
+       "t": 128,
+       "n": 0
+      },
+      {
+       "t": 132,
+       "n": 1
+      },
+      {
+       "t": 137,
+       "n": 1
+      },
+      {
+       "t": 148,
+       "n": 3
+      },
+      {
+       "t": 156,
+       "n": 0
+      },
+      {
+       "t": 159,
+       "n": 3
+      },
+      {
+       "t": 166,
+       "n": 0
+      },
+      {
+       "t": 169,
+       "n": 1
+      },
+      {
+       "t": 177,
+       "n": 1
+      },
+      {
+       "t": 185,
+       "n": 0
+      },
+      {
+       "t": 188,
+       "n": 3
+      },
+      {
+       "t": 205,
+       "n": 0
+      },
+      {
+       "t": 214,
+       "n": 0
+      },
+      {
+       "t": 221,
+       "n": 1
+      },
+      {
+       "t": 227,
+       "n": 1
+      },
+      {
+       "t": 230,
+       "n": 3
+      },
+      {
+       "t": 235,
+       "n": 1
+      },
+      {
+       "t": 240,
+       "n": 1
+      },
+      {
+       "t": 245,
+       "n": 0
+      },
+      {
+       "t": 252,
+       "n": 1
+      },
+      {
+       "t": 257,
+       "n": 0
+      },
+      {
+       "t": 260,
+       "n": 2
+      },
+      {
+       "t": 264,
+       "n": 1
+      },
+      {
+       "t": 269,
+       "n": 2
+      },
+      {
+       "t": 272,
+       "n": 2
+      },
+      {
+       "t": 277,
+       "n": 3
+      },
+      {
+       "t": 281,
+       "n": 0
+      },
+      {
+       "t": 285,
+       "n": 1
+      },
+      {
+       "t": 291,
+       "n": 0
+      },
+      {
+       "t": 294,
+       "n": 2
+      },
+      {
+       "t": 299,
+       "n": 0
+      },
+      {
+       "t": 302,
+       "n": 1
+      },
+      {
+       "t": 308,
+       "n": 0
+      }
+     ],
+     "peak": 3,
+     "last": 0
+    },
+    "memory": {
+     "analyze": {
+      "controld": {
+       "startAvg": 24711168,
+       "endAvg": 24195072,
+       "growthRatio": 0.979,
+       "handleGrowth": 29
+      },
+      "pty-daemon": {
+       "startAvg": 70847829,
+       "endAvg": 92256939,
+       "growthRatio": 1.302,
+       "handleGrowth": 92
+      },
+      "yanhuo": {
+       "startAvg": 54236774,
+       "endAvg": 59779755,
+       "growthRatio": 1.102,
+       "handleGrowth": -5
+      }
+     },
+     "plateau": {
+      "controld": 0.916,
+      "ptyDaemon": 1.062
+     },
+     "series": {
+      "controld": {
+       "samples": 34,
+       "firstRss": 23228416,
+       "lastRss": 23601152,
+       "peakRss": 27983872,
+       "firstHandles": 209,
+       "lastHandles": 239,
+       "peakHandles": 250,
+       "firstThreads": 13,
+       "lastThreads": 18,
+       "peakThreads": 18
+      },
+      "ptyDaemon": {
+       "samples": 34,
+       "firstRss": 75714560,
+       "lastRss": 64987136,
+       "peakRss": 112660480,
+       "firstHandles": 198,
+       "lastHandles": 251,
+       "peakHandles": 309,
+       "firstThreads": 23,
+       "lastThreads": 18,
+       "peakThreads": 27
+      },
+      "yanhuo": {
+       "samples": 33,
+       "firstRss": 51154944,
+       "lastRss": 59789312,
+       "peakRss": 65572864,
+       "firstHandles": 165,
+       "lastHandles": 155,
+       "peakHandles": 172,
+       "firstThreads": 33,
+       "lastThreads": 24,
+       "peakThreads": 33
+      }
+     },
+     "hostServiceGenerations": {
+      "hostsvc-gen1": {
+       "samples": 6,
+       "headAvgRss": 165490688,
+       "tailAvgRss": 183713792,
+       "growthRatio": 1.11,
+       "peakRss": 186748928
+      },
+      "hostsvc-gen2": {
+       "samples": 7,
+       "headAvgRss": 182779904,
+       "tailAvgRss": 195921920,
+       "growthRatio": 1.072,
+       "peakRss": 197111808
+      },
+      "hostsvc-gen3": {
+       "samples": 5,
+       "headAvgRss": 178585600,
+       "tailAvgRss": 189538304,
+       "growthRatio": 1.061,
+       "peakRss": 189538304
+      },
+      "hostsvc-gen4": {
+       "samples": 7,
+       "headAvgRss": 181938176,
+       "tailAvgRss": 200808448,
+       "growthRatio": 1.104,
+       "peakRss": 203968512
+      },
+      "hostsvc-gen5": {
+       "samples": 6,
+       "headAvgRss": 173969408,
+       "tailAvgRss": 179830784,
+       "growthRatio": 1.034,
+       "peakRss": 179830784
+      }
+     }
+    },
+    "pidEvents": [
+     {
+      "at": 1798734771773,
+      "kind": "pty-daemon-found",
+      "pid": 39484,
+      "all": [
+       39484,
+       42828
+      ]
+     },
+     {
+      "at": 1798734773095,
+      "kind": "yanhuo-found",
+      "pid": 43312,
+      "all": [
+       43312
+      ]
+     },
+     {
+      "at": 1798734782424,
+      "kind": "yanhuo-lost",
+      "pid": 43312,
+      "seen": [
+       38840,
+       29984
+      ]
+     }
+    ],
+    "sampleCount": 34,
+    "sampleTimeline": [
+     {
+      "t": 0,
+      "controld": "22MB/209h",
+      "pty-daemon": "72MB/198h",
+      "hostsvc-gen1": "158MB/264h"
+     },
+     {
+      "t": 9,
+      "controld": "24MB/215h",
+      "pty-daemon": "64MB/195h",
+      "yanhuo": "49MB/165h",
+      "hostsvc-gen1": "174MB/251h"
+     },
+     {
+      "t": 19,
+      "controld": "24MB/216h",
+      "pty-daemon": "67MB/202h",
+      "yanhuo": "53MB/168h",
+      "hostsvc-gen1": "176MB/270h"
+     },
+     {
+      "t": 29,
+      "controld": "24MB/219h",
+      "pty-daemon": "70MB/203h",
+      "yanhuo": "56MB/170h",
+      "hostsvc-gen1": "178MB/279h"
+     },
+     {
+      "t": 39,
+      "controld": "24MB/215h",
+      "pty-daemon": "65MB/212h",
+      "yanhuo": "49MB/169h",
+      "hostsvc-gen1": "169MB/281h"
+     },
+     {
+      "t": 49,
+      "controld": "24MB/217h",
+      "pty-daemon": "67MB/209h",
+      "yanhuo": "52MB/170h",
+      "hostsvc-gen1": "175MB/288h"
+     },
+     {
+      "t": 59,
+      "controld": "24MB/217h",
+      "pty-daemon": "79MB/222h",
+      "yanhuo": "52MB/164h"
+     },
+     {
+      "t": 68,
+      "controld": "24MB/228h",
+      "pty-daemon": "93MB/248h",
+      "yanhuo": "52MB/156h",
+      "hostsvc-gen2": "171MB/281h"
+     },
+     {
+      "t": 79,
+      "controld": "25MB/231h",
+      "pty-daemon": "94MB/251h",
+      "yanhuo": "54MB/167h",
+      "hostsvc-gen2": "177MB/291h"
+     },
+     {
+      "t": 89,
+      "controld": "25MB/226h",
+      "pty-daemon": "71MB/211h",
+      "yanhuo": "56MB/167h",
+      "hostsvc-gen2": "179MB/265h"
+     },
+     {
+      "t": 98,
+      "controld": "25MB/228h",
+      "pty-daemon": "85MB/237h",
+      "yanhuo": "56MB/168h",
+      "hostsvc-gen2": "182MB/264h"
+     },
+     {
+      "t": 107,
+      "controld": "25MB/246h",
+      "pty-daemon": "96MB/259h",
+      "yanhuo": "61MB/168h",
+      "hostsvc-gen2": "184MB/281h"
+     },
+     {
+      "t": 117,
+      "controld": "25MB/243h",
+      "pty-daemon": "76MB/220h",
+      "yanhuo": "57MB/163h",
+      "hostsvc-gen2": "186MB/283h"
+     },
+     {
+      "t": 126,
+      "controld": "25MB/241h",
+      "pty-daemon": "98MB/265h",
+      "yanhuo": "58MB/165h",
+      "hostsvc-gen2": "188MB/255h"
+     },
+     {
+      "t": 136,
+      "controld": "25MB/250h",
+      "pty-daemon": "107MB/295h",
+      "yanhuo": "58MB/169h",
+      "hostsvc-gen3": "170MB/281h"
+     },
+     {
+      "t": 146,
+      "controld": "25MB/246h",
+      "pty-daemon": "72MB/226h",
+      "yanhuo": "56MB/171h",
+      "hostsvc-gen3": "175MB/266h"
+     },
+     {
+      "t": 155,
+      "controld": "25MB/240h",
+      "pty-daemon": "72MB/229h",
+      "yanhuo": "56MB/166h",
+      "hostsvc-gen3": "176MB/258h"
+     },
+     {
+      "t": 165,
+      "controld": "25MB/246h",
+      "pty-daemon": "84MB/266h",
+      "yanhuo": "56MB/169h",
+      "hostsvc-gen3": "179MB/276h"
+     },
+     {
+      "t": 175,
+      "controld": "27MB/242h",
+      "pty-daemon": "73MB/235h",
+      "yanhuo": "57MB/168h",
+      "hostsvc-gen3": "181MB/257h"
+     },
+     {
+      "t": 191,
+      "controld": "24MB/248h",
+      "pty-daemon": "73MB/242h",
+      "yanhuo": "59MB/162h"
+     },
+     {
+      "t": 200,
+      "controld": "25MB/247h",
+      "pty-daemon": "97MB/287h",
+      "yanhuo": "61MB/156h",
+      "hostsvc-gen4": "171MB/273h"
+     },
+     {
+      "t": 208,
+      "controld": "25MB/248h",
+      "pty-daemon": "100MB/291h",
+      "yanhuo": "60MB/168h",
+      "hostsvc-gen4": "176MB/280h"
+     },
+     {
+      "t": 216,
+      "controld": "25MB/245h",
+      "pty-daemon": "86MB/271h",
+      "yanhuo": "63MB/169h",
+      "hostsvc-gen4": "181MB/269h"
+     },
+     {
+      "t": 225,
+      "controld": "25MB/243h",
+      "pty-daemon": "87MB/276h",
+      "yanhuo": "59MB/166h",
+      "hostsvc-gen4": "181MB/269h"
+     },
+     {
+      "t": 233,
+      "controld": "25MB/249h",
+      "pty-daemon": "98MB/291h",
+      "yanhuo": "59MB/169h",
+      "hostsvc-gen4": "184MB/273h"
+     },
+     {
+      "t": 242,
+      "controld": "25MB/241h",
+      "pty-daemon": "87MB/273h",
+      "yanhuo": "59MB/166h",
+      "hostsvc-gen4": "188MB/257h"
+     },
+     {
+      "t": 250,
+      "controld": "25MB/245h",
+      "pty-daemon": "100MB/297h",
+      "yanhuo": "61MB/172h",
+      "hostsvc-gen4": "195MB/274h"
+     },
+     {
+      "t": 258,
+      "controld": "25MB/246h",
+      "pty-daemon": "88MB/285h",
+      "yanhuo": "59MB/170h"
+     },
+     {
+      "t": 267,
+      "controld": "25MB/245h",
+      "pty-daemon": "96MB/302h",
+      "yanhuo": "58MB/168h",
+      "hostsvc-gen5": "166MB/275h"
+     },
+     {
+      "t": 275,
+      "controld": "23MB/245h",
+      "pty-daemon": "95MB/306h",
+      "yanhuo": "58MB/168h",
+      "hostsvc-gen5": "167MB/259h"
+     },
+     {
+      "t": 283,
+      "controld": "23MB/245h",
+      "pty-daemon": "95MB/308h",
+      "yanhuo": "56MB/164h",
+      "hostsvc-gen5": "168MB/253h"
+     },
+     {
+      "t": 291,
+      "controld": "23MB/244h",
+      "pty-daemon": "96MB/309h",
+      "yanhuo": "57MB/164h",
+      "hostsvc-gen5": "170MB/262h"
+     },
+     {
+      "t": 301,
+      "controld": "23MB/244h",
+      "pty-daemon": "84MB/292h",
+      "yanhuo": "56MB/162h",
+      "hostsvc-gen5": "172MB/253h"
+     },
+     {
+      "t": 309,
+      "controld": "23MB/239h",
+      "pty-daemon": "62MB/251h",
+      "yanhuo": "57MB/155h",
+      "hostsvc-gen5": "172MB/247h"
+     }
+    ],
+    "hostServiceLogs": {
+     "gen1": {
+      "totalLines": 21,
+      "interesting": [],
+      "tail": [
+       "2026-12-31T16:32:50.417Z [supervisor] bootstrap OK (org, pid, version, update pending): 90c3d8db-226c-4591-ad9f-13094da1ddf7 39484 0.3.10 false",
+       "2026-12-31T16:32:50.494Z [host-service] merged login-shell PATH entries into process env (count): 12",
+       "2026-12-31T16:33:50.173Z [host-service:vitals] {\"at\":\"2026-12-31T16:33:50.172Z\",\"pid\":35740,\"uptimeSeconds\":62,\"memoryMb\":{\"rss\":178.5,\"heapUsed\":42.3,\"heapTotal\":38.5,\"external\":15.6,\"arrayBuffers\":0",
+       "2026-12-31T16:32:49.935Z [host-service:db] Initialized (db, migrations): C:\\Users\\华为\\AppData\\Local\\Temp\\e2ev3-s12soak-rKhBSr\\hostdb\\host.db D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-de"
+      ]
+     },
+     "gen2": {
+      "totalLines": 21,
+      "interesting": [],
+      "tail": [
+       "2026-12-31T16:33:55.780Z [host-service:tunnel] control connected for 90c3d8db-226c-4591-ad9f-13094da1ddf7:6cfc64e9f3d829c0c7dde3ceeb30bffe",
+       "2026-12-31T16:33:56.045Z [host-service] merged login-shell PATH entries into process env (count): 12",
+       "2026-12-31T16:34:55.663Z [host-service:vitals] {\"at\":\"2026-12-31T16:34:55.662Z\",\"pid\":37164,\"uptimeSeconds\":63,\"memoryMb\":{\"rss\":186.6,\"heapUsed\":41.4,\"heapTotal\":35.3,\"external\":16.1,\"arrayBuffers\":0",
+       "2026-12-31T16:33:55.481Z [host-service:db] Initialized (db, migrations): C:\\Users\\华为\\AppData\\Local\\Temp\\e2ev3-s12soak-rKhBSr\\hostdb\\host.db D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-de"
+      ]
+     },
+     "gen3": {
+      "totalLines": 23,
+      "interesting": [
+       "error: timed out waiting for yanhuo daemon to start"
+      ],
+      "tail": [
+       "2026-12-31T16:36:03.880Z [host-service:vitals] {\"at\":\"2026-12-31T16:36:03.880Z\",\"pid\":34888,\"uptimeSeconds\":62,\"memoryMb\":{\"rss\":183,\"heapUsed\":41.2,\"heapTotal\":36.9,\"external\":15.3,\"arrayBuffers\":0.5",
+       "2026-12-31T16:35:03.687Z [host-service:db] Initialized (db, migrations): C:\\Users\\华为\\AppData\\Local\\Temp\\e2ev3-s12soak-rKhBSr\\hostdb\\host.db D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-de",
+       "2026-12-31T16:36:00.965Z [acp] acp agent exited (code 1)",
+       "error: timed out waiting for yanhuo daemon to start"
+      ]
+     },
+     "gen4": {
+      "totalLines": 21,
+      "interesting": [],
+      "tail": [
+       "2026-12-31T16:36:07.947Z [host-service:tunnel] control connected for 90c3d8db-226c-4591-ad9f-13094da1ddf7:6cfc64e9f3d829c0c7dde3ceeb30bffe",
+       "2026-12-31T16:36:08.422Z [host-service] merged login-shell PATH entries into process env (count): 12",
+       "2026-12-31T16:37:07.789Z [host-service:vitals] {\"at\":\"2026-12-31T16:37:07.789Z\",\"pid\":17156,\"uptimeSeconds\":62,\"memoryMb\":{\"rss\":192.5,\"heapUsed\":46.3,\"heapTotal\":39.8,\"external\":17.9,\"arrayBuffers\":1",
+       "2026-12-31T16:36:07.669Z [host-service:db] Initialized (db, migrations): C:\\Users\\华为\\AppData\\Local\\Temp\\e2ev3-s12soak-rKhBSr\\hostdb\\host.db D:\\我下载的\\vibe coding\\远程访问Windows临时魔改版\\yanhuo remote\\yanhuo-de"
+      ]
+     },
+     "gen5": {
+      "totalLines": 26,
+      "interesting": [
+       "error: timed out waiting for yanhuo daemon to start",
+       "error: timed out waiting for yanhuo daemon to start"
+      ],
+      "tail": [
+       "2026-12-31T16:37:26.589Z [acp] acp agent exited (code 1)",
+       "error: timed out waiting for yanhuo daemon to start",
+       "2026-12-31T16:37:30.171Z [acp] acp agent exited (code 1)",
+       "error: timed out waiting for yanhuo daemon to start"
+      ]
+     }
+    },
+    "subagentEvidence": {
+     "delegations": 32,
+     "childModelTurns": 32,
+     "parentFinalModelTurns": 32,
+     "journalCompletedToolCalls": 31,
+     "cleanupSemantics": "foreground delegate_subagent sessions reach a terminal/completed state before the parent turn completes; parent chat session is then closed through real chat-v3 closeSession"
+    },
+    "modelRequests": [
+     {
+      "t": 14,
+      "count": 1,
+      "ping": "w2-1-dccab0",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 14,
+      "count": 2,
+      "ping": "w1-1-4ce106",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 14,
+      "count": 3,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 15,
+      "count": 4,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 15,
+      "count": 5,
+      "ping": "w2-1-dccab0",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 15,
+      "count": 6,
+      "ping": "w1-1-4ce106",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 21,
+      "count": 7,
+      "ping": "w2-2-2bf95a",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 22,
+      "count": 8,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 22,
+      "count": 9,
+      "ping": "w2-2-2bf95a",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 25,
+      "count": 10,
+      "ping": "w1-2-68e6a7",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 26,
+      "count": 11,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 29,
+      "count": 12,
+      "ping": "w1-2-68e6a7",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 31,
+      "count": 13,
+      "ping": "w2-3-f23d62",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 31,
+      "count": 14,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 31,
+      "count": 15,
+      "ping": "w2-3-f23d62",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 39,
+      "count": 16,
+      "ping": "w1-3-66e9fe",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 40,
+      "count": 17,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 41,
+      "count": 18,
+      "ping": "w1-3-66e9fe",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 41,
+      "count": 19,
+      "ping": "w2-4-36917d",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 42,
+      "count": 20,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 42,
+      "count": 21,
+      "ping": "w2-4-36917d",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 51,
+      "count": 22,
+      "ping": "w2-5-6b6656",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 52,
+      "count": 23,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 52,
+      "count": 24,
+      "ping": "w1-4-3c1653",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 53,
+      "count": 25,
+      "ping": "w2-5-6b6656",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 53,
+      "count": 26,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 54,
+      "count": 27,
+      "ping": "w1-4-3c1653",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 61,
+      "count": 28,
+      "ping": "w2-6-d8bb29",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 61,
+      "count": 29,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 62,
+      "count": 30,
+      "ping": "w2-6-d8bb29",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 62,
+      "count": 31,
+      "ping": "w1-5-ff68bb",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 63,
+      "count": 32,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 63,
+      "count": 33,
+      "ping": "w1-5-ff68bb",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 81,
+      "count": 34,
+      "ping": "w2-8-760e99",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 81,
+      "count": 35,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 82,
+      "count": 36,
+      "ping": "w1-7-3da0c1",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 83,
+      "count": 37,
+      "ping": "w2-8-760e99",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 83,
+      "count": 38,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 83,
+      "count": 39,
+      "ping": "w1-7-3da0c1",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 91,
+      "count": 40,
+      "ping": "w2-9-d3664b",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 91,
+      "count": 41,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 92,
+      "count": 42,
+      "ping": "w2-9-d3664b",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 92,
+      "count": 43,
+      "ping": "w1-8-a7ad9d",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 93,
+      "count": 44,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 93,
+      "count": 45,
+      "ping": "w1-8-a7ad9d",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 100,
+      "count": 46,
+      "ping": "w2-10-206a7a",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 101,
+      "count": 47,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 101,
+      "count": 48,
+      "ping": "w2-10-206a7a",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 102,
+      "count": 49,
+      "ping": "w1-9-0c6c02",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 103,
+      "count": 50,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 104,
+      "count": 51,
+      "ping": "w1-9-0c6c02",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 110,
+      "count": 52,
+      "ping": "w2-11-210dd8",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 111,
+      "count": 53,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 111,
+      "count": 54,
+      "ping": "w2-11-210dd8",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 114,
+      "count": 55,
+      "ping": "w1-10-68cd22",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 118,
+      "count": 56,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 119,
+      "count": 57,
+      "ping": "w1-10-68cd22",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 120,
+      "count": 58,
+      "ping": "w2-12-3735d1",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 121,
+      "count": 59,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 122,
+      "count": 60,
+      "ping": "w2-12-3735d1",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 130,
+      "count": 61,
+      "ping": "w1-11-8d7420",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 130,
+      "count": 62,
+      "ping": "w2-13-0936f2",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 131,
+      "count": 63,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 131,
+      "count": 64,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 133,
+      "count": 65,
+      "ping": "w1-11-8d7420",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 133,
+      "count": 66,
+      "ping": "w2-13-0936f2",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 146,
+      "count": 67,
+      "ping": "w1-12-48c06e",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 148,
+      "count": 68,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 149,
+      "count": 69,
+      "ping": "w1-12-48c06e",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 151,
+      "count": 70,
+      "ping": "w2-15-c9b367",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 152,
+      "count": 71,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 156,
+      "count": 72,
+      "ping": "w2-15-c9b367",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 159,
+      "count": 73,
+      "ping": "w1-13-7ad3de",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 160,
+      "count": 74,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 161,
+      "count": 75,
+      "ping": "w1-13-7ad3de",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 170,
+      "count": 76,
+      "ping": "w2-16-5165ac",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 171,
+      "count": 77,
+      "ping": null,
+      "kind": "subagent-child"
+     },
+     {
+      "t": 177,
+      "count": 78,
+      "ping": "w2-16-5165ac",
+      "kind": "parent-after-tool"
+     },
+     {
+      "t": 180,
+      "count": 79,
+      "ping": "w1-14-d50441",
+      "kind": "parent-initial"
+     },
+     {
+      "t": 185,
+      "count": 80,
+      "ping": null,
+      "kind": "subagent-child"
+     }
+    ],
+    "failuresBeforeAssert": []
+   }
+  }
+ ]
+}

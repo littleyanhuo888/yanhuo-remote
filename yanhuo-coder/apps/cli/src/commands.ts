@@ -799,6 +799,17 @@ type AcpMainModule = {
     maxSteps?: number;
     maxTotalTokens?: number;
   }) => unknown;
+  runAcpStdioDaemon?: (options: {
+    homeDir?: string;
+    cwd?: string;
+    agentVersion?: string;
+    model?: string;
+    providerId?: string;
+    effort?: ReasoningEffort;
+    permissionMode?: PermissionMode;
+    maxSteps?: number;
+    maxTotalTokens?: number;
+  }) => Promise<unknown>;
 };
 
 function parseInstallArgs(argv: string[]): InstallActionOptions {
@@ -852,7 +863,9 @@ export async function uninstallCommand(parsed: ParsedInvocation): Promise<number
 }
 
 export async function acpCommand(parsed: ParsedInvocation): Promise<number> {
-  expectSubcommand(parseCommandArgs(parsed.args).positionals, [], "acp");
+  const acpArgs = parseCommandArgs(parsed.args, ["--daemon"]);
+  expectSubcommand(acpArgs.positionals, [], "acp");
+  const useDaemon = acpArgs.flags.has("--daemon");
   const cwd = requireWorkspace(parsed.options.cwd);
   let module: AcpMainModule;
   try {
@@ -860,9 +873,7 @@ export async function acpCommand(parsed: ParsedInvocation): Promise<number> {
   } catch (error) {
     throw new Error(`ACP server is not available yet: ${errorMessage(error)}`);
   }
-  if (typeof module.runAcpStdio !== "function") throw new Error("ACP server entry runAcpStdio is not available");
-  if (parsed.options.verbose) process.stderr.write("[debug] starting ACP stdio server\n");
-  module.runAcpStdio({
+  const options = {
     ...(parsed.options.home ? { homeDir: path.resolve(parsed.options.home) } : {}),
     cwd,
     agentVersion: CLI_VERSION,
@@ -872,6 +883,15 @@ export async function acpCommand(parsed: ParsedInvocation): Promise<number> {
     ...(parsed.options.permissionMode ? { permissionMode: parsed.options.permissionMode } : {}),
     ...(parsed.options.maxSteps !== undefined ? { maxSteps: parsed.options.maxSteps } : {}),
     ...(parsed.options.maxTotalTokens !== undefined ? { maxTotalTokens: parsed.options.maxTotalTokens } : {}),
-  });
+  };
+  if (useDaemon) {
+    if (typeof module.runAcpStdioDaemon !== "function") throw new Error("daemon-backed ACP entry runAcpStdioDaemon is not available");
+    if (parsed.options.verbose) process.stderr.write("[debug] starting daemon-backed ACP stdio server\n");
+    await module.runAcpStdioDaemon(options);
+    return 0;
+  }
+  if (typeof module.runAcpStdio !== "function") throw new Error("ACP server entry runAcpStdio is not available");
+  if (parsed.options.verbose) process.stderr.write("[debug] starting ACP stdio server\n");
+  module.runAcpStdio(options);
   return 0;
 }

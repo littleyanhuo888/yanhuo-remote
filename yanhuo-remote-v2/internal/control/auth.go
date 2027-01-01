@@ -255,7 +255,23 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 	if err := s.ensureUsersLocaleColumn(ctx); err != nil {
 		return err
 	}
-	return s.ensureAgentSessionEventDedupeColumn(ctx)
+	if err := s.ensureAgentSessionEventDedupeColumn(ctx); err != nil {
+		return err
+	}
+	for _, migrate := range []func(context.Context, *sql.DB) error{
+		migrateChatHistory,
+		migrateAPIKeys,
+		migrateHostSharing,
+		migrateAutomations,
+		migrateOrganizationProcedures,
+		migrateBotInbox,
+		migrateBotTurnUsageColumns,
+	} {
+		if err := migrate(ctx, s.db); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *AuthStore) ensureUsersLocaleColumn(ctx context.Context) error {
@@ -644,7 +660,7 @@ func createAccount(ctx context.Context, tx *sql.Tx, id, email, name, hash string
 
 func (s *AuthStore) OrganizationsForUser(ctx context.Context, userID string) ([]Organization, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT o.id,o.name,o.slug,o.logo,o.task_tracker,o.created_at FROM organizations o JOIN organization_members m ON m.organization_id=o.id WHERE m.user_id=? ORDER BY o.created_at`, userID)
+		`SELECT o.id,o.name,o.slug,o.logo,o.task_tracker,o.created_at FROM organizations o JOIN organization_members m ON m.organization_id=o.id WHERE m.user_id=? ORDER BY o.name`, userID)
 	if err != nil {
 		return nil, err
 	}

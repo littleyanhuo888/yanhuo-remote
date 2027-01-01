@@ -124,3 +124,24 @@ export async function startMockModelServer(handler: MockModelHandler): Promise<{
     },
   };
 }
+
+/**
+ * Faithful-mock message normalization for the merged ephemeral task-state wire
+ * format. The harness merges the ephemeral [Yanhuo task state block into a
+ * trailing user message (real content first, state trailing after a blank-line
+ * separator) instead of always appending a separate user message. A mock that
+ * wants to decide from the real user instruction strips the trailing state
+ * section; purely-ephemeral messages (the separate-message form used when the
+ * conversation tail is a tool result) are dropped wholesale.
+ */
+export function withoutTaskState<T extends { role?: string; content?: unknown }>(messages: T[]): T[] {
+  return messages
+    .map((message) => {
+      if (message.role === "user" && typeof message.content === "string") {
+        const markerIndex = message.content.indexOf("\n\n[Yanhuo task state");
+        if (markerIndex >= 0) return { ...message, content: message.content.slice(0, markerIndex) };
+      }
+      return message;
+    })
+    .filter((message) => !(message.role === "user" && typeof message.content === "string" && message.content.includes("[Yanhuo task state")));
+}

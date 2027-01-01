@@ -1,7 +1,10 @@
 import {
-  estimateTokens,
+  estimateImageTokens,
   truncate,
+  userContentHasImages,
+  userContentText,
   type ConversationMessage,
+  type UserContentPart,
 } from "../../shared/src/index";
 
 export interface ContextBudget {
@@ -28,6 +31,183 @@ export interface CompactionOptions {
   thresholdRatio?: number;
   maxSummaryInputChars?: number;
   overheadTokens?: number;
+}
+
+function isCjkOrWideTokenCodePoint(code: number): boolean {
+  return (
+    (code >= 0x2e80 && code <= 0x2eff) ||
+    (code >= 0x2f00 && code <= 0x2fdf) ||
+    (code >= 0x3000 && code <= 0x303f) ||
+    (code >= 0x3040 && code <= 0x30ff) ||
+    (code >= 0x3100 && code <= 0x31ff) ||
+    (code >= 0x3200 && code <= 0x4dbf) ||
+    (code >= 0x4e00 && code <= 0x9fff) ||
+    (code >= 0xac00 && code <= 0xd7af) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xfe10 && code <= 0xfe6f) ||
+    (code >= 0xff00 && code <= 0xffef) ||
+    (code >= 0x20000 && code <= 0x3ffff)
+  );
+}
+
+function isEmojiOrPictographCodePoint(code: number): boolean {
+  return code >= 0x1f000 && code <= 0x1faff;
+}
+
+function isAsciiLetter(code: number): boolean {
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+function isAsciiDigit(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
+}
+
+function isAsciiWhitespaceChar(char: string): boolean {
+  return char === " " || char === "\t" || char === "\r" || char === "\n";
+}
+
+function splitAsciiWordForTokenEstimate(word: string): string[] {
+  if (!word) return [];
+  const parts: string[] = [];
+  let start = 0;
+  for (let index = 1; index < word.length; index++) {
+    const current = word.charCodeAt(index);
+    const previous = word.charCodeAt(index - 1);
+    const next = index + 1 < word.length ? word.charCodeAt(index + 1) : 0;
+    const currentUpper = current >= 0x41 && current <= 0x5a;
+    const previousLower = previous >= 0x61 && previous <= 0x7a;
+    const previousUpper = previous >= 0x41 && previous <= 0x5a;
+    const nextLower = next >= 0x61 && next <= 0x7a;
+    // estimateTokens / XMLHTTPRequest-style identifier boundaries are token
+    // boundaries in common BPE vocabularies far more often than ordinary
+    // lowercase English words are.
+    if (currentUpper && (previousLower || (previousUpper && nextLower))) {
+      parts.push(word.slice(start, index));
+      start = index;
+    }
+  }
+  parts.push(word.slice(start));
+  return parts.filter(Boolean);
+}
+
+function estimateAsciiWordTokens(word: string): number {
+  let cost = 0;
+  for (const part of splitAsciiWordForTokenEstimate(word)) {
+    // Common English words and camel-case identifier components are usually
+    // single BPE tokens even when fairly long (for example Configuration).
+    // Very long concatenated/rare strings still scale instead of being flat.
+    cost += part.length <= 13 ? 1 : Math.ceil(part.length / 7);
+  }
+  return cost;
+}
+
+/**
+ * Layered token estimator used by context budgeting.
+ *
+ * This is intentionally not advertised as an exact tokenizer. It approximates
+ * modern BPE behaviour with separate layers for:
+ * - ASCII words/camel-case identifiers (token-dense code and JSON keys),
+ * - number runs, punctuation runs, ordinary spaces, newlines and indentation,
+ * - CJK/wide scripts, emoji, and other non-ASCII text.
+ *
+ * The previous estimator charged every ASCII byte as 1/4 token and every CJK
+ * codepoint as 1.5 tokens. That badly underestimated JSON punctuation and
+ * short string keys while badly overestimating ordinary simplified Chinese.
+ * The constants below are heuristic cl100k-style approximations validated by
+ * the repository's fixture corpus and tuned to avoid systematic low bias in
+ * mixed code/prose context budgeting.
+ * Keep the public signature compatible with the legacy shared estimator.
+ */
+export function estimateTokens(value: unknown): number {
+  if (value === undefined) return 0;
+  // Top-level ConversationMessage metadata is local journal/session bookkeeping
+  // and is not serialized into provider requests. Keep the generic object
+  // behaviour unchanged, but do not charge model context budget for that
+  // internal field when the input is recognizably a message array.
+  let imageTokens = 0;
+  const estimationInput = Array.isArray(value)
+    ? value.map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+      const copy = { ...(item as Record<string, unknown>) };
+      if (copy.role === "system" || copy.role === "user" || copy.role === "assistant" || copy.role === "tool") delete copy.metadata;
+      if (copy.role === "user" && Array.isArray(copy.content)) {
+        const parts = copy.content as UserContentPart[];
+        for (const part of parts) {
+          if (part?.type === "image") imageTokens += estimateImageTokens(part);
+        }
+        copy.content = userContentText(parts);
+      }
+      return copy;
+    })
+    : value;
+  const serialized = typeof estimationInput === "string" ? estimationInput : JSON.stringify(estimationInput);
+  if (!serialized) return imageTokens;
+
+  let tokens = 0;
+  let index = 0;
+  while (index < serialized.length) {
+    const code = serialized.codePointAt(index) ?? 0;
+    if (code > 0x7f) {
+      tokens += isEmojiOrPictographCodePoint(code)
+        ? 1.5
+        : isCjkOrWideTokenCodePoint(code)
+          ? 0.95
+          : 0.75;
+      index += code > 0xffff ? 2 : 1;
+      continue;
+    }
+
+    const char = serialized[index]!;
+    if (isAsciiLetter(code)) {
+      let end = index + 1;
+      while (end < serialized.length) {
+        const nextCode = serialized.charCodeAt(end);
+        if (!isAsciiLetter(nextCode)) break;
+        end++;
+      }
+      tokens += estimateAsciiWordTokens(serialized.slice(index, end));
+      index = end;
+      continue;
+    }
+
+    if (isAsciiDigit(code)) {
+      let end = index + 1;
+      while (end < serialized.length && isAsciiDigit(serialized.charCodeAt(end))) end++;
+      tokens += Math.max(1, Math.ceil((end - index) / 3));
+      index = end;
+      continue;
+    }
+
+    if (isAsciiWhitespaceChar(char)) {
+      let end = index + 1;
+      while (end < serialized.length && isAsciiWhitespaceChar(serialized[end]!)) end++;
+      const run = serialized.slice(index, end);
+      const newlineCount = (run.match(/\n/g) ?? []).length;
+      const afterFinalNewline = newlineCount ? run.slice(run.lastIndexOf("\n") + 1) : "";
+      const indentationChars = afterFinalNewline.length;
+      let indentationColumns = 0;
+      for (const indentChar of afterFinalNewline) indentationColumns += indentChar === "\t" ? 4 : 1;
+      const ordinaryWhitespace = Math.max(0, run.length - newlineCount - indentationChars);
+      // Spaces between words normally merge into the next BPE token, while
+      // line-leading indentation in JSON/code is much more token-dense.
+      tokens += newlineCount * 0.55 + ordinaryWhitespace * 0.025 + indentationColumns * 0.28;
+      index = end;
+      continue;
+    }
+
+    // Remaining ASCII is punctuation/symbol text. Runs such as `":"` often
+    // merge in JSON, but isolated structural punctuation is rarely free.
+    let end = index + 1;
+    while (end < serialized.length) {
+      const nextCode = serialized.charCodeAt(end);
+      const nextChar = serialized[end]!;
+      if (nextCode > 0x7f || isAsciiLetter(nextCode) || isAsciiDigit(nextCode) || isAsciiWhitespaceChar(nextChar)) break;
+      end++;
+    }
+    tokens += Math.max(0.75, (end - index) * 0.4);
+    index = end;
+  }
+  return Math.ceil(tokens) + imageTokens;
 }
 
 export function estimateMessageTokens(messages: ConversationMessage[]): number {
@@ -100,11 +280,12 @@ export function findSafeCompactionCut(messages: ConversationMessage[], desiredCu
 }
 
 function isCompactionMessage(message: ConversationMessage): boolean {
-  return message.role === "user" && (message.metadata?.compaction === true || message.content.startsWith("[Context compacted]"));
+  return message.role === "user" && (message.metadata?.compaction === true || userContentText(message.content).startsWith("[Context compacted]"));
 }
 
 function isRealUserMessage(message: ConversationMessage): boolean {
-  return message.role === "user" && Boolean(message.content.trim()) && !isCompactionMessage(message);
+  if (message.role !== "user" || isCompactionMessage(message)) return false;
+  return Boolean(userContentText(message.content).trim()) || userContentHasImages(message.content);
 }
 
 interface ContinuationState {
@@ -162,7 +343,7 @@ function latestStructuredCompactionState(messages: ConversationMessage[]): Parti
 
 function collectContinuationState(messages: ConversationMessage[]): ContinuationState {
   const prior = latestStructuredCompactionState(messages);
-  const userRows = messages.filter(isRealUserMessage).map((message) => truncate(message.content.replace(/\s+/g, " ").trim(), 420));
+  const userRows = messages.filter(isRealUserMessage).map((message) => truncate(userContentText(message.role === "user" ? message.content : "").replace(/\s+/g, " ").trim() || "[image]", 420));
   const firstDirect = userRows[0] ?? "";
   const constraintPattern = /\b(?:never|must|required|do not|don't|only use|must not)\b|禁止|不得|必须|只能|不要/i;
   const priorRequirements = prior.userRequirements ?? [];
@@ -215,7 +396,7 @@ function firstUserGoal(messages: ConversationMessage[]): string {
 
 function latestUserRequest(messages: ConversationMessage[]): string {
   const latest = [...messages].reverse().find(isRealUserMessage);
-  return latest?.role === "user" ? truncate(latest.content.trim(), 4000) : "";
+  return latest?.role === "user" ? truncate(userContentText(latest.content).trim() || (userContentHasImages(latest.content) ? "[image]" : ""), 4000) : "";
 }
 
 function userRequirementDigest(state: ContinuationState, latestRequest: string): string {
@@ -351,8 +532,17 @@ export class ContextManager {
   }): Promise<CompactionResult | null> {
     const beforeTokens = estimateMessageTokens(args.messages);
     const keepRecent = Math.max(4, args.keepRecentMessages ?? 14);
+    // The fold threshold must sit meaningfully below the hard tool-result storage
+    // cap (core truncates stored outputs at toolResultBudget*4 chars, itself capped
+    // at 32 KiB). The previous `contextWindow * 2` char budget exceeded that cap for
+    // every realistic window, so no stored output could ever grow large enough to be
+    // folded and folding was dead code in production. Half the per-tool budget keeps
+    // one aged output from dominating the post-compaction context while the two most
+    // recent messages stay fully intact.
+    const foldToolResultTokens = args.contextWindow ? Math.max(4096, Math.floor(args.contextWindow * 0.08)) : 4096;
+    const foldToolResultCharCap = Math.min(32 * 1024, Math.max(1200, foldToolResultTokens * 4));
     const initialFold = foldLargeToolOutputs(args.messages, {
-      maxChars: args.contextWindow ? Math.max(2400, Math.floor(args.contextWindow * 2)) : 8000,
+      maxChars: Math.max(2400, Math.floor(foldToolResultCharCap / 2)),
       protectLastMessages: 2,
     });
     const workingMessages = initialFold.messages;
@@ -381,6 +571,57 @@ export class ContextManager {
     }
 
     const source = workingMessages.slice(0, cut);
+    const targetTokens = args.contextWindow && args.contextWindow > 0
+      ? Math.floor(computeContextBudget([], args.contextWindow).inputBudget * 0.72)
+      : Number.POSITIVE_INFINITY;
+    const keepCandidates = [...new Set([
+      keepRecent,
+      Math.max(4, Math.floor(keepRecent * 0.75)),
+      Math.max(4, Math.floor(keepRecent * 0.5)),
+      4,
+    ])];
+    const applyFreePressurePasses = (messages: ConversationMessage[]): ConversationMessage[] => {
+      let compacted = messages;
+      if (args.contextWindow && args.contextWindow > 0) {
+        for (const maxChars of [6000, 3000, 1200]) {
+          if (estimateMessageTokens(compacted) <= targetTokens) break;
+          compacted = foldLargeToolOutputs(compacted, { maxChars, protectLastMessages: 0 }).messages;
+        }
+        if (estimateMessageTokens(compacted) > targetTokens && compacted[0]?.metadata?.compaction === true) {
+          const summaryCap = Math.max(2400, Math.floor(targetTokens * 3));
+          compacted = [{ ...compacted[0], content: truncate(userContentText(compacted[0].content), summaryCap) }, ...compacted.slice(1)];
+        }
+      }
+      return compacted;
+    };
+
+    // Economically important pre-check before the paid summarize call. Build
+    // the cheapest honest replacement (empty model summary plus the mandatory
+    // deterministic continuation/boilerplate) and apply every free folding or
+    // truncation pass that the real path can apply. A model summary can only
+    // add tokens to that floor; it cannot make a below-floor replacement free.
+    // If even that floor is not smaller than the input, summarization is
+    // guaranteed to be pure cost with zero possible token progress, so do not
+    // invoke it. compact() is deliberately stateless and cannot remember this
+    // decision per session: callers must treat null as stable until the message
+    // input changes. Borderline summaries can still disprove profitability only
+    // after one call; the authoritative afterTokens check below prevents that
+    // result from being applied.
+    let paidSummaryCanPlausiblyProfit = false;
+    for (const candidateKeep of keepCandidates) {
+      const minimumCostCandidate = buildCompactionReplacement({
+        messages: workingMessages,
+        summary: "",
+        keepRecentMessages: candidateKeep,
+      });
+      if (!minimumCostCandidate) continue;
+      if (estimateMessageTokens(applyFreePressurePasses(minimumCostCandidate.messages)) < beforeTokens) {
+        paidSummaryCanPlausiblyProfit = true;
+        break;
+      }
+    }
+    if (!paidSummaryCanPlausiblyProfit) return null;
+
     let summary: string;
     const scaledSummaryInput = args.contextWindow
       ? Math.min(args.maxSummaryInputChars ?? 60000, Math.max(12000, Math.floor(args.contextWindow * 2.5)))
@@ -391,15 +632,6 @@ export class ContextManager {
     } catch {
       summary = deterministicConversationSummary(source);
     }
-    const targetTokens = args.contextWindow && args.contextWindow > 0
-      ? Math.floor(computeContextBudget([], args.contextWindow).inputBudget * 0.72)
-      : Number.POSITIVE_INFINITY;
-    const keepCandidates = [...new Set([
-      keepRecent,
-      Math.max(4, Math.floor(keepRecent * 0.75)),
-      Math.max(4, Math.floor(keepRecent * 0.5)),
-      4,
-    ])];
     let replacement: { messages: ConversationMessage[]; removedCount: number; cutIndex: number } | null = null;
     let bestReplacement: { messages: ConversationMessage[]; removedCount: number; cutIndex: number } | null = null;
     let bestTokens = Number.POSITIVE_INFINITY;
@@ -423,23 +655,18 @@ export class ContextManager {
     replacement ??= bestReplacement;
     if (!replacement) return null;
 
-    let compactedMessages = replacement.messages;
-    if (args.contextWindow && args.contextWindow > 0) {
-      for (const maxChars of [6000, 3000, 1200]) {
-        if (estimateMessageTokens(compactedMessages) <= targetTokens) break;
-        compactedMessages = foldLargeToolOutputs(compactedMessages, { maxChars, protectLastMessages: 0 }).messages;
-      }
-      if (estimateMessageTokens(compactedMessages) > targetTokens && compactedMessages[0]?.metadata?.compaction === true) {
-        const summaryCap = Math.max(2400, Math.floor(targetTokens * 3));
-        compactedMessages = [{ ...compactedMessages[0], content: truncate(compactedMessages[0].content, summaryCap) }, ...compactedMessages.slice(1)];
-      }
-    }
+    const compactedMessages = applyFreePressurePasses(replacement.messages);
+    const afterTokens = estimateMessageTokens(compactedMessages);
+    // Compaction is only worth applying when it makes real token progress.
+    // Returning a zero/negative-progress replacement would cause the caller to
+    // retry this same paid operation on every subsequent step of the turn.
+    if (afterTokens >= beforeTokens) return null;
 
     return {
       messages: compactedMessages,
       summary,
       beforeTokens,
-      afterTokens: estimateMessageTokens(compactedMessages),
+      afterTokens,
       removedCount: replacement.removedCount,
     };
   }
